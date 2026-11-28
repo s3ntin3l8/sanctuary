@@ -3,6 +3,9 @@
 import hashlib
 import json
 
+import pytest
+import yaml
+
 from app.mcp import playbooks, skills
 from app.models.enums import ApiTokenAccess
 
@@ -117,6 +120,74 @@ def test_the_prompt_and_the_skill_share_one_text(
     assert skill.body == playbooks.audit_case(
         "{case_id}", skills.ANY_CASE, playbooks.EITHER_HINT
     )
+
+
+@pytest.mark.parametrize("name", [s.name for s in skills.SKILLS])
+def test_every_served_file_has_frontmatter_a_host_can_parse(
+    mcp_client, make_token, alice, name
+):
+    """SEP-2640: the host parses SKILL.md and compares it field by field with
+    the listed frontmatter; a parse failure means the skill is not loaded."""
+    secret = make_token(alice)
+    uri = f"skill://{name}/SKILL.md"
+    entry = _modern(mcp_client, secret, "skills/get", {"uri": uri})["result"]["skill"]
+    text = _modern(mcp_client, secret, "resources/read", {"uri": uri})["result"][
+        "contents"
+    ][0]["text"]
+    assert text.startswith("---\n")
+    header, _, body = text[4:].partition("\n---\n")
+    assert yaml.safe_load(header) == entry["frontmatter"]
+    assert body.strip()
+
+
+def test_resources_list_leads_with_the_skill_files(mcp_session, make_token, alice):
+    body = mcp_session(make_token(alice)).rpc("resources/list")
+    uris = [r["uri"] for r in body["result"]["resources"]]
+    assert uris[: len(skills.SKILLS)] == [s.uri for s in skills.SKILLS]
+
+
+@pytest.mark.parametrize(
+    ("prompt", "args", "expected"),
+    [
+        ("case_brief", {"case_id": "A-1"}, playbooks.case_brief("A-1", "case A-1")),
+        (
+            "review_document",
+            {"document_id": "{doc}"},
+            None,
+        ),
+        (
+            "audit_case",
+            {"case_id": "A-1"},
+            playbooks.audit_case("A-1", "case A-1", playbooks.WRITE_HINT),
+        ),
+        (
+            "deadline_check",
+            {"case_id": "A-1"},
+            playbooks.deadline_check("case A-1", "Call list_action_items for case A-1"),
+        ),
+        ("draft_reply", {"document_id": "{doc}"}, None),
+    ],
+)
+def test_every_prompt_renders_its_playbook(
+    mcp_session, make_token, make_case, alice, db_session, prompt, args, expected
+):
+    from app.models.database import Document
+
+    make_case("A-1", alice.id)
+    doc = Document(title="Brief", content="x", case_id="A-1", owner_id=alice.id)
+    db_session.add(doc)
+    db_session.commit()
+    args = {k: (str(doc.id) if v == "{doc}" else v) for k, v in args.items()}
+    if prompt == "review_document":
+        expected = playbooks.review_document(
+            str(doc.id), f"document #{doc.id}", playbooks.WRITE_HINT
+        )
+    elif prompt == "draft_reply":
+        expected = playbooks.draft_reply(str(doc.id), f"document #{doc.id}")
+    session = mcp_session(make_token(alice, access=ApiTokenAccess.READ_WRITE))
+    error, text = session.get_prompt(prompt, **args)
+    assert not error
+    assert text == expected
 
 
 def test_every_skill_name_matches_its_uri_and_stays_small():

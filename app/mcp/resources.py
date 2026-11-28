@@ -20,7 +20,14 @@ from mcp_types import INVALID_PARAMS, ListResourcesResult
 from mcp_types import Resource as MCPResource
 from sqlalchemy.orm import Session
 
-from app.mcp import playbooks, tools_analysis, tools_cases, tools_documents, tools_files
+from app.mcp import (
+    playbooks,
+    skills,
+    tools_analysis,
+    tools_cases,
+    tools_documents,
+    tools_files,
+)
 from app.mcp.db import run, run_for_token
 from app.mcp.principal import McpPrincipal
 from app.mcp.serializers import untrusted
@@ -273,6 +280,15 @@ def _case_resource(case: tools_cases.CaseSummary) -> MCPResource:
     )
 
 
+def _skill_resource(skill: skills.Skill) -> MCPResource:
+    return MCPResource(
+        uri=skill.uri,
+        name=skill.name,
+        description=skill.description,
+        mime_type=skills.MIME,
+    )
+
+
 class SanctuaryServer(MCPServer):
     """MCPServer whose resources/list shows only the cases the caller's token may read.
 
@@ -294,8 +310,11 @@ class SanctuaryServer(MCPServer):
         )
         page = fetched[:LIST_PAGE_SIZE]
         more = len(fetched) > LIST_PAGE_SIZE
+        # The skill files (no case data) lead the first page, so a host that
+        # browses resources finds them too; skills/list is their discovery.
+        leading = [_skill_resource(sk) for sk in skills.SKILLS] if start == 0 else []
         return ListResourcesResult(
-            resources=[_case_resource(c) for c in page],
+            resources=leading + [_case_resource(c) for c in page],
             next_cursor=(
                 tools_documents._encode_cursor(start + LIST_PAGE_SIZE) if more else None
             ),

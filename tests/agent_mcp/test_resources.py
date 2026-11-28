@@ -200,6 +200,11 @@ def test_resources_need_a_token(mcp_client):
     assert resp.status_code == 401
 
 
+def _case_uris(resources: list[dict]) -> list[str]:
+    """The case resources of a listing (the skill files are listed too)."""
+    return [r["uri"] for r in resources if r["uri"].startswith("sanctuary://case/")]
+
+
 def test_resource_list_shows_only_readable_cases(
     mcp_session, make_token, make_case, alice, bob
 ):
@@ -207,11 +212,11 @@ def test_resource_list_shows_only_readable_cases(
     make_case("A-2", alice.id)
     make_case("B-1", bob.id)
     scoped = mcp_session(make_token(alice, all_cases=False, case_ids=["A-1"]))
-    uris = [r["uri"] for r in scoped.rpc("resources/list")["result"]["resources"]]
+    uris = _case_uris(scoped.rpc("resources/list")["result"]["resources"])
     assert uris == ["sanctuary://case/A-1"]
     everything = mcp_session(make_token(alice))
-    uris = {r["uri"] for r in everything.rpc("resources/list")["result"]["resources"]}
-    assert uris == {"sanctuary://case/A-1", "sanctuary://case/A-2"}
+    uris = _case_uris(everything.rpc("resources/list")["result"]["resources"])
+    assert set(uris) == {"sanctuary://case/A-1", "sanctuary://case/A-2"}
 
 
 def test_resource_list_is_paginated(mcp_session, make_token, make_case, alice):
@@ -219,11 +224,12 @@ def test_resource_list_is_paginated(mcp_session, make_token, make_case, alice):
         make_case(f"C-{n:03d}", alice.id)
     s = mcp_session(make_token(alice))
     first = s.rpc("resources/list")["result"]
-    assert len(first["resources"]) == 50 and first["nextCursor"]
+    # 50 cases a page; the skill files lead the first page on top of them.
+    assert len(_case_uris(first["resources"])) == 50 and first["nextCursor"]
     assert first["nextCursor"] != "50"  # opaque, same format as list_documents
     second = s.rpc("resources/list", {"cursor": first["nextCursor"]})["result"]
     assert len(second["resources"]) == 5 and not second.get("nextCursor")
-    seen = {r["uri"] for r in first["resources"] + second["resources"]}
+    seen = set(_case_uris(first["resources"] + second["resources"]))
     assert len(seen) == 55
 
 

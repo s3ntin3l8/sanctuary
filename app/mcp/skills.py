@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Any
 
+import yaml
 from mcp.server.context import ServerRequestContext
 from mcp.server.extension import (
     Extension,
@@ -52,11 +53,17 @@ class Skill:
         return f"skill://{self.name}/SKILL.md"
 
     @cached_property
+    def frontmatter(self) -> dict[str, str]:
+        return {"name": self.name, "description": self.description}
+
+    @cached_property
     def content(self) -> str:
-        return (
-            f"---\nname: {self.name}\ndescription: {self.description}\n---\n\n"
-            f"{self.body.rstrip()}\n"
+        # Dumped, not interpolated: a description holding ": " would otherwise
+        # be invalid YAML, and a host must not load a skill it cannot parse.
+        header = yaml.safe_dump(
+            self.frontmatter, sort_keys=False, allow_unicode=True, width=10_000
         )
+        return f"---\n{header}---\n\n{self.body.rstrip()}\n"
 
     @cached_property
     def entry(self) -> dict[str, Any]:
@@ -64,7 +71,7 @@ class Skill:
         raw = self.content.encode()
         return {
             "uri": self.uri,
-            "frontmatter": {"name": self.name, "description": self.description},
+            "frontmatter": self.frontmatter,
             "resources": [
                 {
                     "uri": self.uri,
