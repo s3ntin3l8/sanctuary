@@ -10,9 +10,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from app.models.database import AiReviewFinding, Document
+from app.models.database import AiReviewFinding, AuditLog, Document
 from app.models.enums import (
     ApiTokenAccess,
+    AuditEventType,
     OriginatorType,
     ReviewerKind,
     ReviewFindingStatus,
@@ -147,6 +148,15 @@ def test_the_user_confirms_and_the_value_is_applied(
     assert _status(db_session, finding.id) == ReviewFindingStatus.CONFIRMED
     doc = db_session.get(Document, finding.document_id)
     assert doc.significance_tier == SignificanceTier.CRITICAL
+    audit = (
+        db_session.query(AuditLog)
+        .filter(AuditLog.event_type == AuditEventType.MCP_WRITE)
+        .one()
+    )
+    assert audit.payload["tool"] == "resolve_review_finding"
+    assert audit.payload["decision"] == "confirm"
+    assert audit.payload["via"] == "elicitation"
+    assert audit.target_id == str(finding.id)
 
 
 def test_dismiss_keeps_the_ai_value(mcp_client, make_token, alice, finding, db_session):
@@ -276,3 +286,61 @@ def test_an_older_protocol_client_is_refused_and_nothing_changes(
     )
     assert "error" in body or body["result"].get("isError")
     assert _status(db_session, finding.id) == ReviewFindingStatus.PENDING
+
+
+def test_an_answer_for_one_finding_cannot_resolve_another(
+    mcp_client, make_token, alice, finding, db_session
+):
+    """The sealed state records the exact question asked; replayed on another
+    finding the question differs, so the user is asked again."""
+    target = ai_review_service.resolve_target(
+        db_session,
+        ReviewTargetKind.DOCUMENT_FIELD,
+        document_id=finding.document_id,
+        field="document_type",
+    )
+    other = ai_review_service.record_finding(
+        db_session,
+        target,
+        reviewer_kind=ReviewerKind.VERIFIER,
+        agent_token_id=None,
+        verdict=ReviewVerdict.UNCERTAIN,
+        rationale="Could be an order or a notice.",
+        can_edit_case=lambda _c: True,
+    )
+    db_session.commit()
+    session = ModernCall(
+        mcp_client, make_token(alice, access=ApiTokenAccess.READ_WRITE)
+    )
+    first = session.call("resolve_review_finding", {"finding_id": finding.id})
+    body = session.call(
+        "resolve_review_finding", {"finding_id": other.id}, **_answer(first, "confirm")
+    )
+    assert "error" in body or body["result"].get("resultType") == "input_required"
+    assert _status(db_session, other.id) == ReviewFindingStatus.PENDING
+    assert _status(db_session, finding.id) == ReviewFindingStatus.PENDING
+
+
+def test_state_sealed_before_a_key_rotation_still_opens(monkeypatch):
+    """SECRETS_ENCRYPTION_KEY_PREVIOUS keeps an in-flight question answerable
+    across a key rotation."""
+    from cryptography.fernet import Fernet
+    from mcp.server.request_state import AESGCMRequestStateCodec, InvalidRequestState
+
+    from app import config
+    from app.mcp import server
+
+    old, new = Fernet.generate_key().decode(), Fernet.generate_key().decode()
+    monkeypatch.setattr(config, "SECRETS_ENCRYPTION_KEY", old)
+    monkeypatch.setattr(config, "SECRETS_ENCRYPTION_KEY_PREVIOUS", "")
+    token = AESGCMRequestStateCodec(server._request_state_keys()).seal(b"answer")
+
+    monkeypatch.setattr(config, "SECRETS_ENCRYPTION_KEY", new)
+    monkeypatch.setattr(config, "SECRETS_ENCRYPTION_KEY_PREVIOUS", old)
+    assert (
+        AESGCMRequestStateCodec(server._request_state_keys()).unseal(token) == b"answer"
+    )
+
+    monkeypatch.setattr(config, "SECRETS_ENCRYPTION_KEY_PREVIOUS", "")
+    with pytest.raises(InvalidRequestState):
+        AESGCMRequestStateCodec(server._request_state_keys()).unseal(token)

@@ -234,6 +234,13 @@ def _short(value: Any) -> str:
     return text if len(text) <= _SHORT else text[: _SHORT - 1] + "…"
 
 
+def _too_long(value: Any) -> bool:
+    if value is None:
+        return False
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    return len(" ".join(text.split())) > _SHORT
+
+
 def _resolvable(db: Session, p: McpPrincipal, finding_id: int) -> AiReviewFinding:
     """The pending finding this token may resolve; refused before anyone is asked."""
     if not p.can_write:
@@ -271,6 +278,16 @@ def _question(db: Session, p: McpPrincipal, finding_id: int) -> str:
     ]
     if finding.verdict == ReviewVerdict.DISAGREE:
         lines.append(f"Proposed: {_short(finding.proposed_value)}")
+    if _too_long(finding.ai_value) or _too_long(finding.proposed_value):
+        where = (
+            f"/document/{finding.document_id}"
+            if finding.document_id is not None
+            else f"/cases/{finding.case_id}"
+        )
+        lines.append(
+            f"The full values are too long for this form: read them in the app "
+            f"({where}, Second opinion) before you confirm."
+        )
     lines.append(f"Why: {_short(finding.rationale)}")
     lines.append(
         "Confirm applies the proposed value; dismiss keeps the AI's; later leaves it open."
@@ -292,6 +309,9 @@ def resolve_review_finding(
 ) -> ResolveOut:
     finding = _resolvable(db, p, finding_id)
     decision = answer.data.decision if answer.action == "accept" else None
+    # confirm()/dismiss() commit inside the service (they apply the target's
+    # own change); the MCP_WRITE row below is committed by run() right after,
+    # so a crash in between leaves a resolved finding without its audit row.
     outcome: Literal["confirmed", "dismissed", "unchanged"] = "unchanged"
     try:
         if decision == "confirm":
@@ -339,8 +359,9 @@ def register(mcp: MCPServer) -> None:
     ) -> FindingOut:
         """Record a second opinion on one piece of Sanctuary's AI output. Call it
         once per item you checked, `agree` included. `disagree` is a proposal
-        the user confirms or dismisses in the app; confirming applies
-        `proposed_value`. Quote the passage you relied on in `cited_excerpt`;
+        the user confirms or dismisses, in the app or right here: offer
+        resolve_review_finding, which asks the user in a form; confirming
+        applies `proposed_value`. Quote the passage you relied on in `cited_excerpt`;
         no probabilities. Calling again for the same open item updates it.
 
         Targets (identify with document_id, target_id or case_id; `field` where

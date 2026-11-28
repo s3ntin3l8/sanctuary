@@ -77,12 +77,22 @@ def _request_state_keys() -> list[bytes]:
     return keys or [os.urandom(32)]
 
 
-def _token_principal(ctx: ServerRequestContext[Any, Any]) -> str | None:
+def _token_principal(ctx: ServerRequestContext[Any, Any]) -> str:
     """Bind sealed state to the API token behind the request (set by the auth
-    gate), so one token can never replay another's recorded answer."""
+    gate), so one token can never replay another's recorded answer.
+
+    Never None: the SDK treats None as "not principal-bound". A tokenless call
+    is refused by ``run()`` anyway, but its state stays bound to a constant no
+    token request can match.
+    """
     scope = getattr(ctx.request, "scope", None) or {}
     token_id = scope.get("state", {}).get("api_token_id")
-    return f"api_token:{token_id}" if token_id is not None else None
+    return f"api_token:{token_id}" if token_id is not None else "api_token:none"
+
+
+# How long a question may wait for the user's answer: reading a legal form can
+# take a while, and the state holds only that one pending answer.
+REQUEST_STATE_TTL_SECONDS = 3600.0
 
 
 def create_server() -> MCPServer:
@@ -90,7 +100,9 @@ def create_server() -> MCPServer:
         "Sanctuary",
         instructions=INSTRUCTIONS,
         request_state_security=RequestStateSecurity(
-            keys=_request_state_keys(), bind_principal=_token_principal
+            keys=_request_state_keys(),
+            bind_principal=_token_principal,
+            ttl=REQUEST_STATE_TTL_SECONDS,
         ),
     )
     tools_cases.register(server)
