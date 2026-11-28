@@ -281,12 +281,7 @@ def _case_resource(case: tools_cases.CaseSummary) -> MCPResource:
 
 
 def _skill_resource(skill: skills.Skill) -> MCPResource:
-    return MCPResource(
-        uri=skill.uri,
-        name=skill.name,
-        description=skill.description,
-        mime_type=skills.MIME,
-    )
+    return MCPResource(**skill.resource_fields)
 
 
 class SanctuaryServer(MCPServer):

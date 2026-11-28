@@ -149,23 +149,35 @@ def test_resources_list_leads_with_the_skill_files(mcp_session, make_token, alic
 @pytest.mark.parametrize(
     ("prompt", "args", "expected"),
     [
-        ("case_brief", {"case_id": "A-1"}, playbooks.case_brief("A-1", "case A-1")),
+        (
+            "case_brief",
+            lambda doc: {"case_id": "A-1"},
+            lambda doc: playbooks.case_brief("A-1", "case A-1"),
+        ),
         (
             "review_document",
-            {"document_id": "{doc}"},
-            None,
+            lambda doc: {"document_id": str(doc)},
+            lambda doc: playbooks.review_document(
+                str(doc), f"document #{doc}", playbooks.WRITE_HINT
+            ),
         ),
         (
             "audit_case",
-            {"case_id": "A-1"},
-            playbooks.audit_case("A-1", "case A-1", playbooks.WRITE_HINT),
+            lambda doc: {"case_id": "A-1"},
+            lambda doc: playbooks.audit_case("A-1", "case A-1", playbooks.WRITE_HINT),
         ),
         (
             "deadline_check",
-            {"case_id": "A-1"},
-            playbooks.deadline_check("case A-1", "Call list_action_items for case A-1"),
+            lambda doc: {"case_id": "A-1"},
+            lambda doc: playbooks.deadline_check(
+                "case A-1", "Call list_action_items for case A-1"
+            ),
         ),
-        ("draft_reply", {"document_id": "{doc}"}, None),
+        (
+            "draft_reply",
+            lambda doc: {"document_id": str(doc)},
+            lambda doc: playbooks.draft_reply(str(doc), f"document #{doc}"),
+        ),
     ],
 )
 def test_every_prompt_renders_its_playbook(
@@ -177,17 +189,10 @@ def test_every_prompt_renders_its_playbook(
     doc = Document(title="Brief", content="x", case_id="A-1", owner_id=alice.id)
     db_session.add(doc)
     db_session.commit()
-    args = {k: (str(doc.id) if v == "{doc}" else v) for k, v in args.items()}
-    if prompt == "review_document":
-        expected = playbooks.review_document(
-            str(doc.id), f"document #{doc.id}", playbooks.WRITE_HINT
-        )
-    elif prompt == "draft_reply":
-        expected = playbooks.draft_reply(str(doc.id), f"document #{doc.id}")
     session = mcp_session(make_token(alice, access=ApiTokenAccess.READ_WRITE))
-    error, text = session.get_prompt(prompt, **args)
+    error, text = session.get_prompt(prompt, **args(doc.id))
     assert not error
-    assert text == expected
+    assert text == expected(doc.id)
 
 
 def test_every_skill_name_matches_its_uri_and_stays_small():

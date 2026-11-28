@@ -16,7 +16,7 @@ import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Any
+from typing import Any, TypedDict
 
 import yaml
 from mcp.server.context import ServerRequestContext
@@ -42,6 +42,13 @@ ANY_CASE = "the case the user names (find its id with list_cases if needed)"
 ANY_DOCUMENT = "the document the user names (find its id with list_documents or search)"
 
 
+class ResourceFields(TypedDict):
+    uri: str
+    name: str
+    description: str
+    mime_type: str
+
+
 @dataclass(frozen=True)
 class Skill:
     name: str
@@ -51,6 +58,14 @@ class Skill:
     @property
     def uri(self) -> str:
         return f"skill://{self.name}/SKILL.md"
+
+    @property
+    def resource_fields(self) -> ResourceFields:
+        """The metadata of the SKILL.md resource, wherever it is described
+        (the extension's binding and the resources/list entry)."""
+        return ResourceFields(
+            uri=self.uri, name=self.name, description=self.description, mime_type=MIME
+        )
 
     @cached_property
     def frontmatter(self) -> dict[str, str]:
@@ -177,15 +192,7 @@ class SkillsExtension(Extension):
 
     def resources(self) -> Sequence[ResourceBinding]:
         return tuple(
-            ResourceBinding(
-                TextResource(
-                    uri=s.uri,
-                    name=s.name,
-                    description=s.description,
-                    mime_type=MIME,
-                    text=s.content,
-                )
-            )
+            ResourceBinding(TextResource(**s.resource_fields, text=s.content))
             for s in SKILLS
         )
 
