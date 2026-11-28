@@ -20,6 +20,7 @@ from starlette.types import Receive, Scope, Send
 from app import config as app_config
 from app.mcp import (
     resources,
+    skills,
     tools_analysis,
     tools_cases,
     tools_documents,
@@ -48,7 +49,10 @@ and cost figures as recorded.
 when layout, handwriting, stamps or signatures matter.
 - Resources (sanctuary://case/{id}, …/truthmap, …/timeline, sanctuary://document/{id}) \
 hold the same data as the read tools as markdown, and prompts (case_brief, \
-review_document, audit_case, deadline_check, draft_reply) are ready-made instructions.
+review_document, audit_case, deadline_check, draft_reply) are ready-made instructions; \
+the same playbooks are published as skills (skills/list: reading-sanctuary, audit-case, \
+review-document, case-brief, deadline-check, draft-reply). Load reading-sanctuary \
+before analysing a case.
 - review_output records a second opinion on Sanctuary's own AI output (agree, \
 disagree, uncertain); the user decides on disagreements, in the app or through \
 resolve_review_finding, which asks the user in a form (you cannot answer it).
@@ -99,6 +103,7 @@ def create_server() -> MCPServer:
     server = resources.SanctuaryServer(
         "Sanctuary",
         instructions=INSTRUCTIONS,
+        extensions=[skills.SkillsExtension()],
         request_state_security=RequestStateSecurity(
             keys=_request_state_keys(),
             bind_principal=_token_principal,
