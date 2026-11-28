@@ -330,7 +330,7 @@ def _row_touches_document(
     return False
 
 
-def _target_of(db: Session, finding: AiReviewFinding) -> Target | None:
+def target_of(db: Session, finding: AiReviewFinding) -> Target | None:
     """The finding's target as it is now; None once it no longer exists."""
     try:
         if finding.target_kind == ReviewTargetKind.CASE_BRIEF:
@@ -837,7 +837,7 @@ def mark_stale(
     db.expire_all()
     changed = 0
     for finding in q.all():
-        target = _target_of(db, finding)
+        target = target_of(db, finding)
         if target is not None and _same_output(
             finding.target_kind, finding.ai_value, current_value(db, target)
         ):
@@ -907,7 +907,7 @@ def confirm(db: Session, user: User, finding: AiReviewFinding) -> AiReviewFindin
     has changed since it was recorded is marked stale instead (409).
     """
     _pending(finding)
-    target = _target_of(db, finding)
+    target = target_of(db, finding)
     if target is None or not _same_output(
         finding.target_kind, finding.ai_value, current_value(db, target)
     ):
