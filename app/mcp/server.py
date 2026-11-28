@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
+from mcp.server.context import ServerRequestContext
 from mcp.server.mcpserver import MCPServer
+from mcp.server.request_state import RequestStateSecurity
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.datastructures import Headers
@@ -45,14 +50,49 @@ when layout, handwriting, stamps or signatures matter.
 hold the same data as the read tools as markdown, and prompts (case_brief, \
 review_document, audit_case, deadline_check, draft_reply) are ready-made instructions.
 - review_output records a second opinion on Sanctuary's own AI output (agree, \
-disagree, uncertain); the user decides on disagreements in the app.
+disagree, uncertain); the user decides on disagreements, in the app or through \
+resolve_review_finding, which asks the user in a form (you cannot answer it).
 - A token may be read-only or limited to certain cases; a "not found" error can \
 also mean "outside this token's scope".
 """
 
 
+_REQUEST_STATE_LABEL = b"sanctuary/mcp/request-state/v1\0"
+
+
+def _request_state_keys() -> list[bytes]:
+    """Keys sealing the multi-round-trip ``requestState`` (an elicitation's answer
+    rides it between rounds), derived from the app secret so every web worker
+    and every restart agrees: the current key seals, retired ones still open.
+    A labelled hash keeps them apart from the Fernet use of the same secret."""
+    secrets = [app_config.SECRETS_ENCRYPTION_KEY or ""]
+    secrets += (app_config.SECRETS_ENCRYPTION_KEY_PREVIOUS or "").split(",")
+    keys = [
+        hashlib.sha256(_REQUEST_STATE_LABEL + s.strip().encode()).digest()
+        for s in secrets
+        if s.strip()
+    ]
+    # The web app refuses to start without the secret (secrets.require_key);
+    # a bare import (scripts, tooling) still gets sealed state, process-local.
+    return keys or [os.urandom(32)]
+
+
+def _token_principal(ctx: ServerRequestContext[Any, Any]) -> str | None:
+    """Bind sealed state to the API token behind the request (set by the auth
+    gate), so one token can never replay another's recorded answer."""
+    scope = getattr(ctx.request, "scope", None) or {}
+    token_id = scope.get("state", {}).get("api_token_id")
+    return f"api_token:{token_id}" if token_id is not None else None
+
+
 def create_server() -> MCPServer:
-    server = resources.SanctuaryServer("Sanctuary", instructions=INSTRUCTIONS)
+    server = resources.SanctuaryServer(
+        "Sanctuary",
+        instructions=INSTRUCTIONS,
+        request_state_security=RequestStateSecurity(
+            keys=_request_state_keys(), bind_principal=_token_principal
+        ),
+    )
     tools_cases.register(server)
     tools_documents.register(server)
     tools_analysis.register(server)

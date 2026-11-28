@@ -2,17 +2,20 @@
 
 ``review_output`` writes an ``AiReviewFinding`` (needs a read-write token and
 edit rights on the target); ``list_review_findings`` reads them. A
-disagreement is only a proposal: the user confirms or dismisses it in the app,
-there is no confirm or dismiss over MCP.
+disagreement is only a proposal: only the user resolves it, in the app or
+through ``resolve_review_finding``, which asks the user in a form the MCP
+client shows (elicitation) and applies only their answer. An agent cannot
+confirm or dismiss on its own.
 """
 
 from __future__ import annotations
 
 import json
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.resolve import Elicit, ElicitationResult, Resolve
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -203,6 +206,123 @@ def list_review_findings(
     return _out(db, ai_review_service.for_case(db, case.id, status))
 
 
+# --- Resolving through the user ---------------------------------------------
+
+
+class ResolveDecision(BaseModel):
+    """The form the user answers (elicitation: primitive fields only)."""
+
+    decision: Literal["confirm", "dismiss", "later"]
+
+
+class ResolveOut(BaseModel):
+    finding_id: int
+    # What happened: the user's decision, or "unchanged" (later / declined).
+    outcome: Literal["confirmed", "dismissed", "unchanged"]
+    status: str
+
+
+_SHORT = 300
+
+
+def _short(value: Any) -> str:
+    """A plain, bounded rendering for the form text (the user reads it)."""
+    if value is None:
+        return "—"
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    text = " ".join(text.split())
+    return text if len(text) <= _SHORT else text[: _SHORT - 1] + "…"
+
+
+def _resolvable(db: Session, p: McpPrincipal, finding_id: int) -> AiReviewFinding:
+    """The pending finding this token may resolve; refused before anyone is asked."""
+    if not p.can_write:
+        raise ToolError("This token is read-only.")
+    finding = db.get(AiReviewFinding, finding_id)
+    if finding is None:
+        raise ToolError(NOT_FOUND)
+    if finding.document_id is not None:
+        p.require_document(db, finding.document_id, write=True)
+    else:
+        p.require_case(db, finding.case_id, write=True)
+    target = ai_review_service.target_of(db, finding)
+    if target is not None:
+        _require_target(db, p, target)
+    if finding.status != ReviewFindingStatus.PENDING:
+        raise ToolError(
+            f"This finding is {finding.status.value}; only pending ones resolve."
+        )
+    return finding
+
+
+def _question(db: Session, p: McpPrincipal, finding_id: int) -> str:
+    finding = _resolvable(db, p, finding_id)
+    [view] = ai_review_service.views(db, [finding])
+    reviewer = (
+        "the verifier"
+        if finding.reviewer_kind == ReviewerKind.VERIFIER
+        else f"the agent {view.agent_token_name or ''}".rstrip()
+    )
+    lines = [
+        f"Second opinion from {reviewer} on {view.target_label}"
+        + (f" ({view.document_title})" if view.document_title else "")
+        + f": it {finding.verdict.value}s with Sanctuary's AI.",
+        f"AI value: {_short(finding.ai_value)}",
+    ]
+    if finding.verdict == ReviewVerdict.DISAGREE:
+        lines.append(f"Proposed: {_short(finding.proposed_value)}")
+    lines.append(f"Why: {_short(finding.rationale)}")
+    lines.append(
+        "Confirm applies the proposed value; dismiss keeps the AI's; later leaves it open."
+    )
+    return "\n".join(lines)
+
+
+async def _ask_user(finding_id: int, ctx: Context) -> Elicit[ResolveDecision]:
+    """Check access, then ask the user (never the agent) what to do."""
+    message = await run(ctx, lambda db, p: _question(db, p, finding_id))
+    return Elicit(message, ResolveDecision)
+
+
+def resolve_review_finding(
+    db: Session,
+    p: McpPrincipal,
+    finding_id: int,
+    answer: ElicitationResult[ResolveDecision],
+) -> ResolveOut:
+    finding = _resolvable(db, p, finding_id)
+    decision = answer.data.decision if answer.action == "accept" else None
+    outcome: Literal["confirmed", "dismissed", "unchanged"] = "unchanged"
+    try:
+        if decision == "confirm":
+            finding = ai_review_service.confirm(db, p.user, finding)
+            outcome = "confirmed"
+        elif decision == "dismiss":
+            finding = ai_review_service.dismiss(db, finding)
+            outcome = "dismissed"
+    except ai_review_service.ReviewFindingError as exc:
+        raise ToolError(exc.detail) from None
+    if outcome != "unchanged":
+        audit_service.record(
+            db,
+            AuditEventType.MCP_WRITE,
+            target_type="ai_review_finding",
+            target_id=str(finding.id),
+            payload={
+                "tool": "resolve_review_finding",
+                "api_token_id": p.token_id,
+                "finding_id": finding.id,
+                "decision": decision,
+                "via": "elicitation",
+            },
+            actor_user_id=p.user.id,
+            actor_label=p.audit_label,
+        )
+    return ResolveOut(
+        finding_id=finding.id, outcome=outcome, status=finding.status.value
+    )
+
+
 def register(mcp: MCPServer) -> None:
     @mcp.tool(name="review_output")
     async def _review_output(
@@ -261,6 +381,26 @@ def register(mcp: MCPServer) -> None:
                 proposed_value=proposed_value,
                 cited_excerpt=cited_excerpt,
             ),
+        )
+
+    @mcp.tool(name="resolve_review_finding")
+    async def _resolve_review_finding(
+        ctx: Context,
+        finding_id: int,
+        answer: Annotated[ElicitationResult[ResolveDecision], Resolve(_ask_user)],
+    ) -> ResolveOut:
+        """Let the user confirm or dismiss a pending second-opinion finding.
+
+        Sanctuary asks the user in a form your client shows (MCP elicitation):
+        confirm applies the proposed value through the app's own service,
+        dismiss keeps the AI's output, later leaves it open. You cannot answer
+        for the user; offer this for each pending disagreement you think they
+        should settle now. Needs a read-write token with edit access, and a
+        client that supports form elicitation (otherwise it fails with a
+        missing-capability error: the user can resolve it in the app).
+        """
+        return await run(
+            ctx, lambda db, p: resolve_review_finding(db, p, finding_id, answer)
         )
 
     @mcp.tool(name="list_review_findings")
