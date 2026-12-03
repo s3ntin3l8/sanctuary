@@ -12,9 +12,14 @@ name: Visual refresh
 # profile re-encodes on every run. The shared workflow refuses any changed file that is not a PNG (or JSON, with
 # `allow-json`), and a loop is never byte-identical, so listing the folder would fail the job on its first real
 # change. The loop is not shown in the README; regenerate it by hand with `make screenshots` when it is wanted.
-# The shared workflow shell-globs `paths`, so a PNG that was deleted or renamed is no longer reported by this job:
-# after renaming or removing a scene, delete its old PNG in `docs/screenshots` by hand.
+# The shared workflow shell-globs `paths`, so a screenshot PNG that was deleted or renamed is no longer reported by this
+# job: after renaming or removing a scene, delete its old PNG in `docs/screenshots` by hand. `visual/baselines` is a
+# folder, so a removed or renamed baseline is reported.
 # The shared tolerance applies (`max-diff-pixels: 20`): a re-render within 20 px keeps the committed image.
+#
+# Both targets run in one `make`, screenshots first: when `screenshots` fails the baselines are not refreshed either,
+# and the run goes red. That keeps the two in step (one pull request moves both); the baselines safety net then waits
+# for a working screenshots render, which a red weekly run asks for anyway.
 on:
   schedule:
     - cron: "47 5 * * 1"
