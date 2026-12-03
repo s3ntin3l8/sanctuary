@@ -156,7 +156,7 @@ make screenshots-audit AUDIT=2026-11-frontend-ui-ux   # every route in every for
 make visual-baseline                   # regenerate the committed baselines (visual/baselines): the scenes flagged "baseline": true
 ```
 
-`make visual-check` renders the merge base (a temporary worktree) and your working tree, diffs them, and reports axe violations, console errors, horizontal overflow and unnamed controls next to the pixel diff. The same check runs on pull requests that touch the UI (advisory; it comments the summary and uploads the report). A PR that moves a scene with a committed baseline gets a note: comment `/update-baselines` on it and CI regenerates `visual/baselines` onto the PR branch. A weekly workflow (`visual-refresh.yml`) re-renders the README screenshots and the baselines and opens a pull request only when an image changed. Needs Docker.
+`make visual-check` renders the merge base (a temporary worktree) and your working tree, diffs them, and reports axe violations, console errors, horizontal overflow and unnamed controls next to the pixel diff. The same check runs on pull requests that touch the UI (advisory; it comments the summary and uploads the report). A PR that moves a scene with a committed baseline gets a note: comment `/update-baselines` on it and CI regenerates `visual/baselines` onto the PR branch; a Dependabot visual-kit bump does that on its own. A weekly workflow (`visual-refresh.yml`) re-renders the README screenshots and the baselines and opens a pull request only when an image changed. Needs Docker.
 
 ## Seed Data
 
