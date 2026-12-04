@@ -4,8 +4,7 @@ name: Visual check
 # image and comments what changed (pixels, axe, console errors, overflow, unnamed controls). The report is
 # the `visual-check-report` artifact. Locally: `make visual-check ROUTES=/triage`.
 # `health-gate` adds a second, separate check (`visual / health`, not required) for new console errors and
-# serious axe nodes. `baselines-hint` adds a note to the comment when the PR moves a shot that has a committed
-# baseline (visual/baselines; `/update-baselines` regenerates them, see visual-baselines.yml).
+# serious axe nodes.
 on:
   pull_request:
     # ready_for_review: a PR opened as a draft is skipped below, and marking it ready is the event that should
@@ -55,4 +54,3 @@ jobs:
       timeout-minutes: 45
       # A main run judges drift (the PR it merged was health-gated already): the health gate is for pull requests.
       health-gate: ${{ github.event_name != 'push' }}
-      baselines-hint: true
