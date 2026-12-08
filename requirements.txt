@@ -34,7 +34,7 @@ docling-ibm-models==4.0.4
 docling-parse==7.23.0
 # doclang: base dep of docling-core 2.104+; transitive, not imported by this app,
 # pinned to keep the resolve deterministic.
-doclang==0.10.1
+doclang==0.9.0
 easygui==0.98.3
 ebcdic==2.0.1
 et_xmlfile==2.0.0
@@ -142,7 +142,7 @@ torch==2.15.0+cpu
 torchvision==0.29.2+cpu
 tqdm==4.70.1
 transformers==5.24.1
-tree-sitter==0.27.0
+tree-sitter==0.26.0
 tree-sitter-c==0.24.2
 tree-sitter-javascript==0.25.0
 tree-sitter-python==0.25.0
@@ -158,7 +158,7 @@ websockets==16.1.1
 xlsxwriter==3.3.4
 psycopg[binary]==3.3.9
 pgvector==0.5.1
-celery==5.7.0
+celery==5.6.3
 redis==8.2.0
 google-auth-oauthlib==1.5.0
 google-api-python-client==2.202.0
