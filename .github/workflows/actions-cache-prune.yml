@@ -9,7 +9,8 @@ name: Actions cache prune
 # ci-python.yml, and `e2e`) and a11y.yml under one shared key per requirements.txt hash. setup-python falls back to the
 # newest older entry on a new hash, so only the newest one is ever restored and the others are dead weight.
 # Not listed on purpose: `buildkit-blob` (the Docker layers themselves; see docker-publish.yml, which uses the shared
-# `cache-mode: min` default) and `visual-kit-base-` (12 MB each, and a PR may branch from any of those commits).
+# `cache-mode: min` default) and `visual-kit-base-` (12 MB each, and a PR may branch from any of those commits; the age
+# rule still drops one unused for `max-age-days`, as GitHub itself would after 7 days).
 on:
   schedule:
     - cron: "17 3 * * 1"
@@ -23,7 +24,7 @@ on:
         default: true
       max-age-days:
         # A string, so that "0" (age rule off) is not swallowed by the `||` fallback below.
-        description: "Delete entries unused for more than this many days (0 = off)"
+        description: "Delete entries unused for more than this many days (digits only, 0 = off)"
         type: string
         default: "7"
 
