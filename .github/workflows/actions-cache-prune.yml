@@ -1,0 +1,43 @@
+name: Actions cache prune
+
+# Keeps the Actions cache under GitHub's 10 GB limit, past which GitHub evicts least-recently-used entries, the visual
+# check's base renders included. The rules live in the shared workflow in s3ntin3l8/.github (actions-cache-prune.yml):
+# caches of closed pull requests and caches unused for `max-age-days` are deleted, and each listed prefix keeps only
+# its most recently used `keep` entries per ref.
+#
+# `setup-python-`: the pip cache of the whole ML stack (~700 MB), written by ci.yml (`type-and-test` through
+# ci-python.yml, and `e2e`) and a11y.yml under one shared key per requirements.txt hash. setup-python falls back to the
+# newest older entry on a new hash, so only the newest one is ever restored and the others are dead weight.
+# Not listed on purpose: `buildkit-blob` (the Docker layers themselves; see docker-publish.yml, which uses the shared
+# `cache-mode: min` default) and `visual-kit-base-` (12 MB each, and a PR may branch from any of those commits).
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Only log what would be deleted"
+        type: boolean
+        default: true
+      max-age-days:
+        # A string, so that "0" (age rule off) is not swallowed by the `||` fallback below.
+        description: "Delete entries unused for more than this many days (0 = off)"
+        type: string
+        default: "7"
+
+jobs:
+  prune:
+    # A fork's or Dependabot's closed-PR run may get a read-only token; the weekly run covers it.
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    permissions:
+      actions: write
+      pull-requests: read
+    uses: s3ntin3l8/.github/.github/workflows/actions-cache-prune.yml@main
+    with:
+      prune-prefixes: |
+        setup-python-
+      keep: 1
+      max-age-days: ${{ fromJSON(inputs.max-age-days || '7') }}
+      dry-run: ${{ inputs.dry-run || false }}
