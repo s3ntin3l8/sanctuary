@@ -43,6 +43,7 @@
     {
       "name": "case-review",
       "path": "/cases/ADV-024-A?view=review",
+      "serial": true,
       "tags": [
         "check",
         "audit"
@@ -51,6 +52,7 @@
     {
       "name": "case-graph",
       "path": "/cases/ADV-024-A?view=graph",
+      "serial": true,
       "tags": [
         "check",
         "audit",
@@ -60,6 +62,7 @@
     {
       "name": "case-truth",
       "path": "/cases/ADV-024-A?view=truth",
+      "serial": true,
       "tags": [
         "check",
         "audit",
@@ -69,6 +72,7 @@
     {
       "name": "case-calendar",
       "path": "/cases/ADV-024-A?view=timeline",
+      "serial": true,
       "tags": [
         "check",
         "audit"
@@ -77,6 +81,7 @@
     {
       "name": "case-costs",
       "path": "/cases/ADV-024-A?view=fin",
+      "serial": true,
       "tags": [
         "check",
         "audit"
@@ -85,6 +90,7 @@
     {
       "name": "case-brief-stale",
       "path": "/cases/ADV-031-B?view=review",
+      "serial": true,
       "tags": [
         "check",
         "audit"
@@ -163,6 +169,7 @@
     {
       "name": "case-vane",
       "path": "/cases/ADV-031-B",
+      "serial": true,
       "tags": [
         "audit"
       ]
@@ -170,6 +177,7 @@
     {
       "name": "case-draft",
       "path": "/cases/ADV-100-X",
+      "serial": true,
       "tags": [
         "audit"
       ]
@@ -304,6 +312,7 @@
     {
       "name": "case-views",
       "path": "/cases/ADV-024-A?view=graph",
+      "serial": true,
       "tags": [
         "presentation"
       ],
