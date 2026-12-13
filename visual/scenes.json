@@ -21,6 +21,7 @@
   "baseHarness": [
     "scripts/demo"
   ],
+  "workers": 8,
   "clock": "2026-10-01T09:00:00Z",
   "scenes": [
     {
