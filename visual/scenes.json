@@ -312,7 +312,6 @@
     {
       "name": "case-views",
       "path": "/cases/ADV-024-A?view=graph",
-      "serial": true,
       "tags": [
         "presentation"
       ],
