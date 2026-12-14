@@ -1,4 +1,4 @@
-// throwaway: visual-check timing measurement, never merged
+// throwaway: visual-check timing measurement, never merged (narrowed run)
 /**
  * Every date the SPA reads, compares or prints goes through here.
  *
