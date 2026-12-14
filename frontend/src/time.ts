@@ -1,3 +1,4 @@
+// throwaway: visual-check timing measurement, never merged
 /**
  * Every date the SPA reads, compares or prints goes through here.
  *
