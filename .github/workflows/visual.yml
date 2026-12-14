@@ -3,8 +3,8 @@ name: Visual check
 # Advisory: renders the routes a UI change touches on the merge base and on the PR in visual-kit's pinned
 # image and comments what changed (pixels, axe, console errors, overflow, unnamed controls). The report is
 # the `visual-check-report` artifact. Locally: `make visual-check ROUTES=/triage`.
-# `health-gate` adds a second, separate check (`visual / health`, not required) for new console errors and
-# serious axe nodes.
+# `health-gate` adds a second, separate check (`visual-check / health`, not required) for new console errors and
+# serious axe nodes. A pull request renders only part of the scenes (`narrow-prs`); a push to main renders all.
 on:
   pull_request:
     # ready_for_review: a PR opened as a draft is skipped below, and marking it ready is the event that should
@@ -52,5 +52,19 @@ jobs:
       python-version: "3.14"
       node-version: "26"
       timeout-minutes: 45
-      # A main run judges drift (the PR it merged was health-gated already): the health gate is for pull requests.
-      health-gate: ${{ github.event_name != 'push' }}
+      # On pull requests and on main: a narrowed pull request only health-checks the scenes it rendered, and drift-check
+      # reads pixels alone, so the main run (every scene, against the parent) is what flags a new console error or
+      # serious axe node on the others.
+      health-gate: true
+      # A pull request renders only the scenes in its `visual-expect` marker (PR body, else the closing issue) plus the
+      # smoke set. It renders every scene without a marker, with a name that is not a check scene, when it changes the
+      # render harness, or from a fork.
+      narrow-prs: true
+      # Comma-separated scene names (a path would select every scene under it). Each renders desktop and phone.
+      #   home         the app shell and icon-rail navigation, on the landing page
+      #   triage       the main work list (the inbox of bundles)
+      #   case-review  the primary detail view, the case dashboard. Also the first `serial` scene, so it records the
+      #                visit to ADV-024-A before any other case tab, as in the full base render (without it,
+      #                `case-graph` alone shows a false change)
+      #   document     the Document HUD, the other detail view (its phone shot covers the stacked reader layout)
+      smoke-routes: "home,triage,case-review,document"
