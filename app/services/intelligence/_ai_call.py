@@ -62,6 +62,10 @@ _DEFAULT_PASS1_MAX_TOKENS: int | None = None
 _SEPARATOR = "═" * 64
 _SECTION = "──"
 _LABEL_RE = re.compile(r"^(doc|batch|case)_(.+)_([^_]+)$")
+# A windowed stage appends ``-w<n>`` to its stage name (``doc_7_enricher-w2``).
+# No underscore, so ``_LABEL_RE`` still splits the id off the stage; the run
+# index drops it so every window of a stage groups under one stage name.
+_WINDOW_SUFFIX_RE = re.compile(r"-w\d+")
 
 
 def _parse_litellm_error_code(body: bytes) -> str | None:
@@ -321,6 +325,7 @@ def _stream_response(
     m = _LABEL_RE.match(debug_label)
     if m:
         kind, scope_id, stage = m.groups()
+        stage = _WINDOW_SUFFIX_RE.sub("", stage)
     else:
         kind, scope_id, stage = "misc", debug_label, debug_label
 

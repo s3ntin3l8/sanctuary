@@ -149,7 +149,7 @@ def _call_enricher_sync(
             user_prompt=prompt,
             options=STAGE_OPTIONS["enrich"],
             debug_label=f"doc_{doc.id}_enricher"
-            + (f"_p{window.index}" if window.is_part else ""),
+            + (f"-w{window.index}" if window.is_part else ""),
             schema=DocumentEnrichment,
             model=model or None,
             ingest_batch_id=doc.ingest_batch_id,
