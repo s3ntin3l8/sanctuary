@@ -1,0 +1,119 @@
+"""A cover letter that repeats its enclosure's invoice amount books nothing."""
+
+import pytest
+
+from app.models.database import Document, LegalCost
+from app.models.enums import CostStatus, DocumentRole
+from app.services.cost_service import materialize_cost_signal
+
+SIGNAL = {"kind": "invoice_court", "amount": 80.0, "description": "Kostenrechnung"}
+
+
+def _doc(db, case, title, *, role, parent=None):
+    doc = Document(
+        title=title,
+        content=title,
+        case_id=case.id,
+        role=role,
+        parent_id=parent.id if parent else None,
+    )
+    db.add(doc)
+    db.commit()
+    return doc
+
+
+def _family(db, case, enclosures=1):
+    cover = _doc(db, case, "cover", role=DocumentRole.COVER_LETTER)
+    encl = [
+        _doc(db, case, f"invoice {i}", role=DocumentRole.ENCLOSURE, parent=cover)
+        for i in range(enclosures)
+    ]
+    return cover, encl
+
+
+def _rows(db):
+    return db.query(LegalCost).order_by(LegalCost.id).all()
+
+
+@pytest.mark.unit
+def test_enclosure_first_then_cover(db_session, sample_case):
+    cover, (encl,) = _family(db_session, sample_case)
+    kept = materialize_cost_signal(encl, SIGNAL, db_session)
+    result = materialize_cost_signal(cover, SIGNAL, db_session)
+    db_session.commit()
+    assert result is kept
+    assert [r.source_document_id for r in _rows(db_session)] == [encl.id]
+
+
+@pytest.mark.unit
+def test_cover_first_then_enclosure(db_session, sample_case):
+    cover, (encl,) = _family(db_session, sample_case)
+    materialize_cost_signal(cover, SIGNAL, db_session)
+    materialize_cost_signal(encl, SIGNAL, db_session)
+    db_session.commit()
+    assert [r.source_document_id for r in _rows(db_session)] == [encl.id]
+
+
+@pytest.mark.unit
+def test_different_amounts_both_stay(db_session, sample_case):
+    cover, (encl,) = _family(db_session, sample_case)
+    materialize_cost_signal(cover, {**SIGNAL, "amount": 80.0}, db_session)
+    materialize_cost_signal(encl, {**SIGNAL, "amount": 80.01}, db_session)
+    db_session.commit()
+    assert len(_rows(db_session)) == 2
+
+
+@pytest.mark.unit
+def test_two_equal_enclosures_both_stay(db_session, sample_case):
+    cover, (a, b) = _family(db_session, sample_case, enclosures=2)
+    materialize_cost_signal(a, SIGNAL, db_session)
+    materialize_cost_signal(b, SIGNAL, db_session)
+    materialize_cost_signal(cover, SIGNAL, db_session)
+    db_session.commit()
+    assert sorted(r.source_document_id for r in _rows(db_session)) == sorted(
+        [a.id, b.id]
+    )
+
+
+@pytest.mark.unit
+def test_paid_cover_row_stays(db_session, sample_case):
+    cover, (encl,) = _family(db_session, sample_case)
+    row = materialize_cost_signal(cover, SIGNAL, db_session)
+    row.amount_paid = 80.0
+    row.status = CostStatus.BEZAHLT
+    db_session.commit()
+    materialize_cost_signal(encl, SIGNAL, db_session)
+    db_session.commit()
+    assert len(_rows(db_session)) == 2
+
+
+@pytest.mark.unit
+def test_user_created_cover_row_stays(db_session, sample_case):
+    cover, (encl,) = _family(db_session, sample_case)
+    row = materialize_cost_signal(cover, SIGNAL, db_session)
+    row.auto_created = False
+    db_session.commit()
+    materialize_cost_signal(encl, SIGNAL, db_session)
+    db_session.commit()
+    assert len(_rows(db_session)) == 2
+
+
+@pytest.mark.unit
+def test_offset_link_moves_to_kept_row(db_session, sample_case):
+    cover, (encl,) = _family(db_session, sample_case)
+    cover_row = materialize_cost_signal(cover, SIGNAL, db_session)
+    vorschuss = LegalCost(
+        case_id=sample_case.id,
+        category=cover_row.category,
+        title="Vorschuss",
+        amount_net=50.0,
+        amount_gross=50.0,
+        offsets_cost_id=cover_row.id,
+    )
+    db_session.add(vorschuss)
+    db_session.commit()
+    kept = materialize_cost_signal(encl, SIGNAL, db_session)
+    db_session.commit()
+    db_session.refresh(vorschuss)
+    assert vorschuss.offsets_cost_id == kept.id
+    assert len(_rows(db_session)) == 2

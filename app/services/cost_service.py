@@ -11,6 +11,7 @@ from app.models.enums import (
     CostCategory,
     CostSignalType,
     CostStatus,
+    DocumentRole,
     OriginatorType,
 )
 from app.repositories.legal_cost import LegalCostRepository
@@ -168,7 +169,21 @@ def _ensure_ledger_row(
         existing.category = category
         _derive_status(existing)
         db.flush()
+        if doc.role == DocumentRole.COVER_LETTER:
+            kept = _enclosure_row_twin(doc, existing, db)
+            if kept is not None and _fold_cover_row(existing, kept, db):
+                return kept
+        else:
+            _fold_cover_rows(doc, existing, db)
         return existing
+
+    if doc.role == DocumentRole.COVER_LETTER:
+        # The cover letter repeats what its enclosure already booked.
+        twin = _enclosure_row_twin(
+            doc, _Probe(category=category, amount_gross=amount_gross), db
+        )
+        if twin is not None:
+            return twin
 
     row = LegalCost(
         case_id=doc.case_id,
@@ -200,7 +215,87 @@ def _ensure_ledger_row(
             prior.offsets_cost_id = row.id
             db.flush()
 
+    if doc.role != DocumentRole.COVER_LETTER:
+        _fold_cover_rows(doc, row, db)
     return row
+
+
+@dataclass(frozen=True)
+class _Probe:
+    category: CostCategory
+    amount_gross: float
+
+
+def _same_amount(a: float | None, b: float | None) -> bool:
+    return round(a or 0.0, 2) == round(b or 0.0, 2)
+
+
+def _is_untouched_auto_row(row: LegalCost) -> bool:
+    """An automatic row nobody has worked on: safe to remove or skip."""
+    return (
+        row.auto_created
+        and (row.amount_paid or 0.0) <= 0
+        and (row.amount_reimbursed or 0.0) <= 0
+        and row.status == CostStatus.OFFEN
+    )
+
+
+def _family_rows(doc: Document, db: Session, *, cover: bool) -> list[LegalCost]:
+    """Automatic rows of the family's cover letters (cover=True) or of its
+    other documents (cover=False), excluding ``doc`` itself."""
+    from app.services.family_context import family_members
+
+    ids = [
+        m.id
+        for m in family_members(db, doc)
+        if m.id != doc.id and (m.role == DocumentRole.COVER_LETTER) == cover
+    ]
+    if not ids:
+        return []
+    return (
+        db.query(LegalCost)
+        .filter(
+            LegalCost.source_document_id.in_(ids),
+            LegalCost.auto_created.is_(True),
+        )
+        .order_by(LegalCost.id)
+        .all()
+    )
+
+
+def _enclosure_row_twin(
+    doc: Document, row: LegalCost | _Probe, db: Session
+) -> LegalCost | None:
+    """An enclosure's automatic row with the cover letter's category and gross."""
+    for other in _family_rows(doc, db, cover=False):
+        if other.category == row.category and _same_amount(
+            other.amount_gross, row.amount_gross
+        ):
+            return other
+    return None
+
+
+def _fold_cover_row(cover_row: LegalCost, kept: LegalCost, db: Session) -> bool:
+    """Remove an untouched cover-letter row in favour of ``kept``; offset links
+    that pointed at it move to ``kept``. False when the row must stay."""
+    if cover_row.id == kept.id or not _is_untouched_auto_row(cover_row):
+        return False
+    db.query(LegalCost).filter(LegalCost.offsets_cost_id == cover_row.id).update(
+        {LegalCost.offsets_cost_id: kept.id}, synchronize_session="fetch"
+    )
+    db.delete(cover_row)
+    db.flush()
+    return True
+
+
+def _fold_cover_rows(doc: Document, kept: LegalCost, db: Session) -> None:
+    """``kept`` belongs to an enclosure: drop the family's cover-letter rows
+    that book the same category and gross amount."""
+    for cover_row in _family_rows(doc, db, cover=True):
+        if cover_row.category == kept.category and _same_amount(
+            cover_row.amount_gross, kept.amount_gross
+        ):
+            _fold_cover_row(cover_row, kept, db)
 
 
 def _ensure_cost_signal(
