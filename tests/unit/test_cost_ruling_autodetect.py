@@ -265,3 +265,54 @@ def test_keep_role_decisions_lets_the_enricher_state_a_role():
     new = {"loser": 1.0, "client_role": "loser"}
     old = {"loser": 1.0, "client_role": "winner", "auto_detected": True}
     assert _keep_role_decisions(old, new) == new
+
+
+@pytest.mark.unit
+def test_role_decided_during_the_model_call_is_not_overwritten(
+    db_session, sample_case, ruling
+):
+    result = _result({"loser": 1.0})
+
+    def fake_call(**kwargs):
+        # the user decides while the model is still answering
+        signal = _signal(db_session, ruling)
+        set_client_role(db_session, signal, "loser")
+        return CostRulingSide(client_role="winner", rationale="Antragsgegner trägt")
+
+    with (
+        patch("app.config.SessionLocal", return_value=db_session),
+        patch.object(db_session, "close"),
+        patch(
+            "app.services.intelligence.document_enricher._call_enricher_sync",
+            return_value=result,
+        ),
+        patch.object(cost_ruling_sider, "call_json_ai", side_effect=fake_call),
+    ):
+        enrich(ruling.id)
+    db_session.expire_all()
+
+    alloc = _signal(db_session, ruling).allocation
+    assert alloc["client_role"] == "loser"
+    assert alloc.get("auto_detected") is None
+    assert alloc["client_role_user_set"] is True
+
+
+@pytest.mark.unit
+def test_save_detected_allocation_refuses_a_decided_signal(db_session, ruling):
+    from app.services.cost_service import save_detected_allocation
+
+    result = _result({"loser": 1.0})
+    _enrich(db_session, ruling, result, verdict="unknown")
+    signal = _signal(db_session, ruling)
+    set_client_role(db_session, signal, "loser")
+    before = dict(signal.allocation)
+
+    new_alloc = {"loser": 1.0, "client_role": "winner", "auto_detected": True}
+    assert (
+        save_detected_allocation(
+            db_session, signal, new_alloc, only_if_undetermined=True
+        )
+        is False
+    )
+    db_session.expire_all()
+    assert _signal(db_session, ruling).allocation == before
