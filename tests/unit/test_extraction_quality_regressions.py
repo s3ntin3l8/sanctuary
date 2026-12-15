@@ -552,6 +552,9 @@ def test_citation_with_date_before_file_number_is_still_ignored():
     [
         "Das Gericht folgt BVerfG, 1 BvR 2306/96, 27.10.1998.",
         "Die Rüge bleibt erfolglos (BVerfG, 1 BvR 2306/96, 27.10.1998).",
+        "Das Gericht folgt BVerfG, Az. 1 BvR 2306/96, 27.10.1998.",
+        "Die Rüge bleibt erfolglos (BVerfG, Aktenzeichen 1 BvR 2306/96, 27.10.1998).",
+        "Das Gericht folgt BVerfG, Gz. 1 BvR 2306/96, 27.10.1998.",
     ],
 )
 def test_docket_first_citation_without_vgl_is_ignored(content):

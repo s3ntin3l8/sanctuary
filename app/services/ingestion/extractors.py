@@ -270,11 +270,15 @@ def _is_cited_vom(text: str, match: re.Match[str]) -> bool:
 
 
 # A date right after a file number: "BVerfG, 1 BvR 2306/96, 27.10.1998". A file number
-# the line labels as its own ("Az. 5 C 123/26, 10.06.2026") is not a citation.
+# the line opens with as its own label ("Az. 5 C 123/26, 10.06.2026") is not a citation;
+# a label mid-sentence ("BVerfG, Az. 1 BvR 2306/96, 27.10.1998") is.
 _DOCKET_THEN_END_RE = re.compile(
     rf"((?:Az\.?|Aktenzeichen|Geschäftszeichen|Gz\.?)[\s*_:]*)?{_DOCKET}[\s,;:–-]*$",
     re.IGNORECASE,
 )
+
+
+_LINE_PREFIX_RE = re.compile(r"^[\s#*_|>-]*$")
 
 
 def _blank_cited_dates(line: str) -> str:
@@ -290,7 +294,10 @@ def _blank_cited_dates(line: str) -> str:
         if m.start() >= mark_end or _FILE_NUMBER_AFTER_RE.match(after):
             return " " * len(m.group(0))
         docket = _DOCKET_THEN_END_RE.search(line[: m.start()])
-        if docket and not docket.group(1):
+        own = (
+            docket and docket.group(1) and _LINE_PREFIX_RE.match(line[: docket.start()])
+        )
+        if docket and not own:
             return " " * len(m.group(0))
         return m.group(0)
 
