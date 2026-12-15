@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import {
@@ -67,7 +67,20 @@ function SlicingReview() {
           scope.id,
         )
       : '/triage'
-  const leaveBack = () => navigate(backTo, { state: backState })
+  // Leaving (Escape, breadcrumb) or unmounting ends the sequence: a lookup still in flight must
+  // not pull the user into the next review afterwards.
+  const active = useRef(true)
+  const [advancing, setAdvancing] = useState(false)
+  useEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
+  const leaveBack = () => {
+    active.current = false
+    navigate(backTo, { state: backState })
+  }
 
   // Opened from a triage row with several held PDFs: after this one is decided, the next held PDF
   // of the same email (read from the server now, not from a list taken at the start) is next.
@@ -76,6 +89,7 @@ function SlicingReview() {
   const sequence = scope.kind === 'document' && origin !== null ? state?.sequence : undefined
   async function proceed(leave: () => void) {
     if (!sequence || scope.kind !== 'document') return leave()
+    setAdvancing(true)
     try {
       const next = (
         await queryClient.fetchQuery({
@@ -85,12 +99,17 @@ function SlicingReview() {
           staleTime: 0,
         })
       ).find((id) => id !== scope.id)
+      if (!active.current) return
       if (next === undefined) return leave()
       await startNext.mutateAsync(next)
+      if (!active.current) return
       navigate(`/document/${next}/slice`, { state })
     } catch (e) {
+      if (!active.current) return
       toast(e instanceof Error ? e.message : 'Could not open the next split review', 'error')
       leave()
+    } finally {
+      if (active.current) setAdvancing(false)
     }
   }
 
@@ -135,7 +154,7 @@ function SlicingReview() {
       else if (e.key.toLowerCase() === 'l') setKind(cursor, 'letter')
       else if (e.key.toLowerCase() === 'a') setKind(cursor, 'attachment')
       else if (e.key.toLowerCase() === 'd') toggleDiscard(cursor + 1)
-      else if (e.key === 'Enter' && !confirm.isPending) submit()
+      else if (e.key === 'Enter' && !confirm.isPending && !advancing) submit()
       else if (e.key === 'Escape') leaveBack()
     }
     window.addEventListener('keydown', onKey)
@@ -236,7 +255,7 @@ function SlicingReview() {
           {scope.kind === 'document' && view.held_for_split && (
             <Button
               variant="secondary"
-              disabled={keep.isPending}
+              disabled={keep.isPending || advancing}
               title="Keep this PDF as one document; the email's processing continues"
               onClick={() =>
                 keep.mutate(scope.id, {
@@ -283,7 +302,7 @@ function SlicingReview() {
                 <Icon name="replay" size={16} /> Re-run proposal
               </Button>
               <Button
-                disabled={confirm.isPending || partCount === 0}
+                disabled={confirm.isPending || advancing || partCount === 0}
                 title={partCount === 0 ? 'Every page is discarded' : undefined}
                 onClick={submit}
               >

@@ -992,6 +992,57 @@ test('with several held PDFs each decision opens the next, the last returns to t
   ])
 })
 
+function sequenceFetch(failNext = false) {
+  let held = [2211, 2212]
+  const fetch = vi.fn(async (request: Request) => {
+    const { pathname } = new URL(request.url)
+    const key = `${request.method} ${pathname}`
+    if (key === 'GET /api/v1/triage') return Response.json(heldView(held))
+    if (key === 'GET /api/v1/documents/2211/review') return Response.json(documentReview)
+    const doc = /\/slicing\/documents\/(\d+)/.exec(pathname)?.[1]
+    if (doc && request.method === 'GET')
+      return Response.json({ ...sliceView, document_id: Number(doc), held_for_split: true })
+    if (doc && key.endsWith('/confirm')) {
+      held = held.filter((id) => id !== Number(doc))
+      return Response.json({ document_ids: [3001, 3002] })
+    }
+    if (doc && request.method === 'POST') {
+      if (failNext && doc === '2212')
+        return Response.json({ detail: 'no slicer', code: 'x' }, { status: 502 })
+      return Response.json({ ...sliceView, document_id: Number(doc), held_for_split: true })
+    }
+    throw new Error(`unexpected request: ${key}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+
+test('confirming the first of two held PDFs opens the second', async () => {
+  sequenceFetch()
+  renderTriageWithSplit('/triage')
+  const user = userEvent.setup()
+  const row = (await screen.findByText('Klageerwiderung')).closest('li')
+  if (!row) throw new Error('row')
+  await user.click(within(row).getByRole('button', { name: 'Split, 2 waiting' }))
+  expect(await screen.findByText('Split d-2211')).toBeVisible()
+  await user.click(await screen.findByRole('button', { name: /^Confirm/ }))
+  expect(await screen.findByText('Split d-2212')).toBeVisible()
+})
+
+test('when the next split review cannot be started the error shows and triage returns', async () => {
+  sequenceFetch(true)
+  renderTriageWithSplit('/triage')
+  const user = userEvent.setup()
+  const row = (await screen.findByText('Klageerwiderung')).closest('li')
+  if (!row) throw new Error('row')
+  await user.click(within(row).getByRole('button', { name: 'Split, 2 waiting' }))
+  expect(await screen.findByText('Split d-2211')).toBeVisible()
+  await user.click(await screen.findByRole('button', { name: /^Confirm/ }))
+  expect(await screen.findByText('no slicer')).toBeVisible()
+  expect(await screen.findByTestId('search')).toHaveTextContent('bundle=batch-42')
+  expect(screen.queryByText('Split d-2212')).toBeNull()
+})
+
 test('a held packet explains the wait in its review and can be kept whole', async () => {
   const fetch = stub({
     'GET /api/v1/triage': { body: heldView([2211]) },

@@ -76,7 +76,7 @@ export function DocumentReview({ docId, onOpenHud, routing }: Props) {
   if (!review) return <QueryState error={query.error} pending={query.isPending} />
   return (
     <div className="text-[12px]">
-      <Header review={review} onOpenHud={onOpenHud} />
+      <Header review={review} onOpenHud={onOpenHud} bundleKey={routing?.bundle.key} />
       <ReviewSections review={review} routing={routing} />
     </div>
   )
@@ -96,7 +96,7 @@ export function ReviewSections({
 }) {
   return (
     <>
-      <PacketHint review={review} />
+      <PacketHint review={review} bundleKey={routing?.bundle.key} />
       <ReviewChecklist review={review} bundle={routing?.bundle} />
       <Pipeline review={review} />
       <SecondOpinion review={review} />
@@ -203,7 +203,7 @@ function SecondOpinion({ review }: { review: Review }) {
 }
 
 /** The page text shows another letter starting inside this PDF: say where, and offer the split. */
-function PacketHint({ review }: { review: Review }) {
+function PacketHint({ review, bundleKey }: { review: Review; bundleKey?: string }) {
   const starts = review.packet_starts
   if (starts.length === 0) return null
   return (
@@ -221,7 +221,7 @@ function PacketHint({ review }: { review: Review }) {
           ? 'Nothing in this email is read by the AI until you split it or keep it as one.'
           : 'The AI reads it as one document until it is split.'}
       </p>
-      <SplitButton docId={review.id} />
+      <SplitButton docId={review.id} bundleKey={bundleKey} />
       {review.held_for_split && <KeepWholeButton docId={review.id} />}
     </section>
   )
@@ -311,7 +311,15 @@ export function KeepWholeButton({ docId, compact = false }: { docId: number; com
   )
 }
 
-function Header({ review, onOpenHud }: { review: Review; onOpenHud?: (id: number) => void }) {
+function Header({
+  review,
+  onOpenHud,
+  bundleKey,
+}: {
+  review: Review
+  onOpenHud?: (id: number) => void
+  bundleKey?: string
+}) {
   const setTitle = useSetTitle()
   const toast = useToast()
   const [editing, setEditing] = useState(false)
@@ -373,7 +381,7 @@ function Header({ review, onOpenHud }: { review: Review; onOpenHud?: (id: number
       {review.page_count > 1 &&
         review.packet_starts.length === 0 &&
         review.original_filename?.toLowerCase().endsWith('.pdf') && (
-          <SplitButton docId={review.id} />
+          <SplitButton docId={review.id} bundleKey={bundleKey} />
         )}
       {onOpenHud && (
         <Button variant="secondary" size="sm" onClick={() => onOpenHud(review.id)}>
