@@ -1,4 +1,5 @@
 import logging
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -122,6 +123,22 @@ def materialize_cost_signal(
     return None
 
 
+def _amount_printed(text: str | None, amount: float) -> bool:
+    """True when `amount` is printed in `text` in German (1.190,00 / 1190,00)
+    or plain (1190.00) notation, not as part of a longer number."""
+    if not text:
+        return False
+    whole, cents = f"{amount:.2f}".split(".")
+    grouped = f"{int(whole):,}".replace(",", ".")
+    forms = {f"{grouped},{cents}", f"{whole},{cents}", f"{whole}.{cents}"}
+    pattern = (
+        r"(?<![\d.,])(?:"
+        + "|".join(re.escape(f) for f in sorted(forms, key=len, reverse=True))
+        + r")(?![.,]?\d)"
+    )
+    return re.search(pattern, text) is not None
+
+
 def _ensure_ledger_row(
     doc: Document, cost_delta: dict, db: Session
 ) -> LegalCost | None:
@@ -140,24 +157,18 @@ def _ensure_ledger_row(
         return None
     amount = float(amount)
 
-    # Determine net/gross from vat_included flag
-    vat_included = cost_delta.get("vat_included")
-    if vat_included is True:
-        # AI says amount already includes VAT
-        amount_gross = amount
-        amount_net = round(amount / (1 + default_vat), 2) if default_vat > 0 else amount
-    elif vat_included is False:
-        # AI says amount is net
+    # The amount is the invoice's final payable total (gross) unless the
+    # document itself prints the gross it would come to with VAT added.
+    if default_vat <= 0:
+        amount_net = amount_gross = amount
+    elif cost_delta.get("vat_included") is False and _amount_printed(
+        doc.content, round(amount * (1 + default_vat), 2)
+    ):
         amount_net = amount
         amount_gross = round(amount * (1 + default_vat), 2)
     else:
-        # Unknown — treat as gross for court fees (no VAT), net for lawyer fees
-        if default_vat > 0:
-            amount_net = amount
-            amount_gross = round(amount * (1 + default_vat), 2)
-        else:
-            amount_net = amount
-            amount_gross = amount
+        amount_gross = amount
+        amount_net = round(amount / (1 + default_vat), 2)
 
     _lock_family(doc, db)
 
