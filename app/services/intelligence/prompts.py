@@ -4,7 +4,7 @@ import re
 
 # Bump when any prompt in this module changes.
 # Used to correlate AI debug log entries to prompt versions.
-PROMPT_VERSION = "2026-11-27.1"
+PROMPT_VERSION = "2026-12-15.1"
 # Bumping convention: every commit that edits a system prompt or user-suffix
 # string in this file bumps PROMPT_VERSION in the same commit. Format
 # `YYYY-MM-DD.N` (N starts at 1 each day, increments within the day). The
@@ -304,9 +304,9 @@ Extract these fields:
       * {"each_own": true}                       — each party bears its own costs (typical §81 FamFG outcome)
       * {"own": 0.5, "opposing": 0.5, "client_role": "shared"} — costs apportioned by explicit fractions
     Always emit client_role when the ruling identifies a loser; resolve which side is the loser by matching the role labels in the tenor ("Die Antragstellerin trägt …", "die Beklagte hat … zu tragen", etc.) to the user's role.
-  - "invoice_lawyer"   — lawyer Kostennote / RVG-Rechnung. amount = invoice total in EUR. direction = "outgoing". vat_included: true if amount is gross (incl. MwSt.), false if net.
+  - "invoice_lawyer"   — lawyer Kostennote / RVG-Rechnung. amount = the final payable invoice total in EUR (the figure to pay, VAT included). direction = "outgoing". vat_included: true whenever VAT is already part of amount (the normal case); false only when amount is a net figure and the document prints no total with VAT.
   - "invoice_court"    — court Gerichtskostenrechnung. amount = invoice total in EUR. direction = "outgoing". No VAT on court fees.
-  - "vorschuss_lawyer" — advance payment requested by lawyer. amount = EUR. direction = "outgoing".
+  - "vorschuss_lawyer" — advance payment requested by lawyer. amount = the final payable total in EUR. direction = "outgoing". vat_included: true whenever VAT is already part of amount.
   - "vorschuss_court"  — Gerichtskostenvorschuss (court advance). amount = EUR. direction = "outgoing".
   - "pkh_grant"        — Prozesskostenhilfe granted. amount = null (or monthly rate if stated). direction = "incoming".
   - "pkh_denied"       — Prozesskostenhilfe denied. amount = null.
