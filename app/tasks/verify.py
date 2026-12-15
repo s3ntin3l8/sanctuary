@@ -134,8 +134,9 @@ def maybe_verify_case_brief(case_id: str) -> None:
         )
 
 
-def maybe_verify_document(doc_id: int) -> None:
+def maybe_verify_document(doc_id: int) -> bool:
     """After CLAIMS: queue the document's verification when it is in scope.
+    Returns whether it was queued.
 
     Checked here too (not only in the task), so an out-of-scope document is
     never even queued. Never raises: the claims stage must finish regardless.
@@ -157,9 +158,48 @@ def maybe_verify_document(doc_id: int) -> None:
             db.close()
         if in_scope:
             verify_document_task.delay(doc_id)
+        return in_scope
     except Exception as exc:
         logger.error(
             "Doc #%d: could not queue verification: %s",
+            doc_id,
+            describe_exception(exc),
+        )
+        return False
+
+
+def maybe_verify_skipped_document(doc_id: int) -> None:
+    """A document whose CLAIMS stage ended skipped: queue its verification once
+    per summary. No stage output marks such a run, so a retry, a bundle retry or
+    a redelivered task would otherwise send the same unchanged output to the
+    verifier again (and re-create findings the user already settled). The marker
+    is `meta["verification_queued_for"]`, the summary's timestamp; a new ENRICH
+    result (new timestamp) is checked again, and EXTRACT, which replaces `meta`,
+    resets it."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.dependencies import get_db_session
+    from app.models.database import Document
+
+    try:
+        db = get_db_session()
+        try:
+            doc = db.get(Document, doc_id)
+            if doc is None or doc.ai_summary_created_at is None:
+                return
+            key = doc.ai_summary_created_at.isoformat()
+            if (doc.meta or {}).get("verification_queued_for") == key:
+                return
+            if not maybe_verify_document(doc_id):
+                return
+            doc.meta = {**(doc.meta or {}), "verification_queued_for": key}
+            flag_modified(doc, "meta")
+            db.commit()
+        finally:
+            db.close()
+    except Exception as exc:
+        logger.error(
+            "Doc #%d: could not record queued verification: %s",
             doc_id,
             describe_exception(exc),
         )

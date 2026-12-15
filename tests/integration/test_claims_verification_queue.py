@@ -108,3 +108,114 @@ def test_gate_is_the_verifier_scope(db_session, sample_case, enriched):
     ):
         extract_claims_task(enriched.id)
     delay.assert_not_called()
+
+
+def _verifier_on(db, case_ids):
+    from app.services import ai_config
+    from app.services.ai_config import VerifierSettings
+
+    ai_config.save_instance(
+        db,
+        {
+            "id": "inst_cloud",
+            "label": "Anthropic",
+            "base_url": "https://api.anthropic.com",
+            "provider": "auto",
+            "api_key": "sk-test",  # pragma: allowlist secret
+        },
+    )
+    ai_config.save_verifier_settings(
+        db,
+        VerifierSettings(
+            enabled=True,
+            instance_id="inst_cloud",
+            model="claude-test",
+            groups=tuple(ai_config.VERIFIER_GROUPS),
+            all_cases=False,
+            case_ids=tuple(case_ids),
+        ),
+    )
+
+
+def _run_real_gate(doc_id, *, extract_result="document_type:relay", copy=False):
+    from app.tasks.extract_claims import extract_claims_task
+
+    with (
+        patch(
+            "app.services.intelligence.claim_extractor.extract",
+            return_value=extract_result,
+        ),
+        patch("app.services.intelligence.copy_detector.is_copy", return_value=copy),
+        patch("app.services.intelligence.orchestrator.trigger_case_brief_if_ready"),
+    ):
+        extract_claims_task(doc_id)
+
+
+@pytest.mark.parametrize("copy", [False, True])
+def test_in_scope_skip_queues_once_per_summary(db_session, sample_case, enriched, copy):
+    """Real gate, verifier on for the case: a re-dispatched CLAIMS (retry,
+    redelivery) does not send the same output again; a new summary does."""
+    _verifier_on(db_session, [sample_case.id])
+    with patch("app.tasks.verify.verify_document_task.delay") as delay:
+        _run_real_gate(enriched.id, copy=copy)
+        _run_real_gate(enriched.id, copy=copy)
+        delay.assert_called_once_with(enriched.id)
+
+        db_session.expire_all()
+        doc = db_session.get(Document, enriched.id)
+        doc.ai_summary_created_at = datetime(2026, 3, 9, tzinfo=UTC)
+        db_session.commit()
+        _run_real_gate(enriched.id, copy=copy)
+        assert delay.call_count == 2
+
+
+def test_out_of_scope_skip_queues_nothing(db_session, sample_case, enriched):
+    _verifier_on(db_session, ["SOME-OTHER-CASE"])
+    with patch("app.tasks.verify.verify_document_task.delay") as delay:
+        _run_real_gate(enriched.id)
+    delay.assert_not_called()
+    db_session.expire_all()
+    assert "verification_queued_for" not in (
+        db_session.get(Document, enriched.id).meta or {}
+    )
+
+
+def test_copy_linked_by_enrich_queues_once(db_session, sample_case):
+    """A copy ENRICH links never reaches the claims task: ENRICH queues it."""
+    from sqlalchemy import text
+
+    from app.tasks.enrich_document import enrich_document_task
+
+    doc = _doc(db_session, sample_case.id)
+    db_session.execute(
+        text(
+            "INSERT INTO document_pipeline_stages (document_id, stage, status) "
+            "VALUES (:d, 'batch_analysis', 'completed'), (:d, 'enrich', 'pending')"
+        ),
+        {"d": doc.id},
+    )
+    db_session.commit()
+    _verifier_on(db_session, [sample_case.id])
+    with (
+        patch("app.dependencies.get_db_session", return_value=db_session),
+        patch("app.services.intelligence.document_enricher.enrich"),
+        patch("app.tasks.enrich_document._link_copies", return_value=doc.id + 1),
+        patch("app.tasks.enrich_document._dispatch_relationships"),
+        patch("app.tasks.enrich_document._dispatch_if_pending") as dispatch,
+        patch("app.tasks.enrich_document.release_relationship_gate"),
+        patch("app.tasks.enrich_document._trigger_cost_rollup"),
+        patch.object(db_session, "close", return_value=None),
+        patch("app.tasks.verify.verify_document_task.delay") as delay,
+    ):
+        enrich_document_task.run(doc.id)
+        db_session.execute(
+            text(
+                "UPDATE document_pipeline_stages SET status='pending' "
+                "WHERE document_id=:d AND stage='enrich'"
+            ),
+            {"d": doc.id},
+        )
+        db_session.commit()
+        enrich_document_task.run(doc.id)
+    delay.assert_called_once_with(doc.id)
+    assert all(c.args[1] != PipelineStage.CLAIMS for c in dispatch.call_args_list)
