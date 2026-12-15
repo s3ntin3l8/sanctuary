@@ -37,6 +37,7 @@ from app.core.async_utils import run_async
 from app.core.safe_error import describe_exception, sanitize_error_text
 from app.models.database import (
     ActionItem,
+    AiReviewFinding,
     Case,
     Claim,
     ClaimEvidence,
@@ -709,6 +710,42 @@ def verify_case_brief(db: Session, case_id: str) -> VerifyResult:
         dropped,
     )
     return VerifyResult(called=True, recorded=recorded, dropped=dropped)
+
+
+def brief_already_checked(db: Session, case_id: str) -> bool:
+    """True when the verifier already checked the brief as it reads now.
+
+    Decided from stored data: every brief field has a verifier finding (any
+    status) whose newest ``ai_value`` snapshot equals the field's current text,
+    so a regeneration that produced the same brief costs no second request.
+    Only the latest check of a field decides: a brief that went A, B, A is
+    checked again.
+    """
+    case = db.get(Case, case_id)
+    if case is None or not case.ai_brief:
+        return False
+    current = {
+        fld: case.ai_brief[fld]
+        for fld in ai_review_service.BRIEF_FIELDS
+        if case.ai_brief.get(fld) is not None
+    }
+    if not current:
+        return False
+    rows = (
+        db.query(AiReviewFinding.field, AiReviewFinding.ai_value)
+        .filter(
+            AiReviewFinding.case_id == case_id,
+            AiReviewFinding.document_id.is_(None),
+            AiReviewFinding.target_kind == ReviewTargetKind.CASE_BRIEF,
+            AiReviewFinding.reviewer_kind == ReviewerKind.VERIFIER,
+        )
+        .order_by(AiReviewFinding.id.desc())
+        .all()
+    )
+    newest: dict[str, object] = {}
+    for fld, v in rows:
+        newest.setdefault(fld, v)
+    return all(fld in newest and newest[fld] == value for fld, value in current.items())
 
 
 def case_document_ids(db: Session, case_id: str) -> list[int]:

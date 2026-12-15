@@ -651,3 +651,119 @@ def test_verify_case_task_checks_brief_and_queues_each_document(
     assert result["brief_checked"] is True
     assert len(fake_api.messages()) == 1  # the brief; documents run in their own tasks
     assert sorted(c.args[0] for c in delay.call_args_list) == [d.id for d in docs]
+
+
+# --- Brief verification after generation ------------------------------------------
+
+
+def _brief_agree(fake_api) -> None:
+    fake_api.findings = [
+        {
+            "target_kind": "case_brief",
+            "target_id": None,
+            "field": fld,
+            "verdict": "agree",
+            "proposed_value": None,
+            "rationale": "Fits the documents.",
+            "cited_excerpt": None,
+        }
+        for fld in ("posture", "next_move")
+    ]
+
+
+def _generate_with(task_name: str, case_id: str):
+    """Run a brief task with generation stubbed; the verifier call is real."""
+    from app.tasks import generate_case_brief as tasks
+
+    task = getattr(tasks, task_name)
+    with (
+        patch("app.services.intelligence.case_brief_generator.generate"),
+        patch("app.tasks.generate_case_brief._release_brief_claim"),
+        patch("app.tasks.verify.verify_case_brief_task.delay") as delay,
+    ):
+        try:
+            task.run(case_id)
+        except Exception:
+            pass
+    return delay
+
+
+@pytest.mark.parametrize(
+    "task_name", ["generate_case_brief_task", "refresh_case_brief_task"]
+)
+def test_brief_task_queues_verification_when_in_scope(
+    db_session, sample_case, task_name
+):
+    _configure(db_session, groups=("brief",))
+    sample_case.ai_brief = {"posture": "Defensive.", "next_move": "Wait."}
+    db_session.commit()
+    _generate_with(task_name, sample_case.id).assert_called_once_with(sample_case.id)
+
+
+@pytest.mark.parametrize(
+    "task_name", ["generate_case_brief_task", "refresh_case_brief_task"]
+)
+@pytest.mark.parametrize("scenario", ["off", "group", "scope"])
+def test_brief_task_queues_nothing_out_of_scope(
+    db_session, sample_case, task_name, scenario
+):
+    if scenario == "off":
+        _configure(db_session, enabled=False, groups=("brief",))
+    elif scenario == "group":
+        _configure(db_session, groups=("claims",))
+    else:
+        _configure(db_session, case_ids=("OTHER-002",), groups=("brief",))
+    sample_case.ai_brief = {"posture": "Defensive."}
+    db_session.commit()
+    _generate_with(task_name, sample_case.id).assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "task_name", ["generate_case_brief_task", "refresh_case_brief_task"]
+)
+def test_failed_generation_queues_nothing(db_session, sample_case, task_name):
+    from app.tasks import generate_case_brief as tasks
+
+    _configure(db_session, groups=("brief",))
+    sample_case.ai_brief = {"posture": "Defensive."}
+    db_session.commit()
+    task = getattr(tasks, task_name)
+    with (
+        patch(
+            "app.services.intelligence.case_brief_generator.generate",
+            side_effect=RuntimeError("boom"),
+        ),
+        patch("app.services.intelligence.case_brief_generator.mark_brief_failed"),
+        patch("app.tasks.generate_case_brief._release_brief_claim"),
+        patch("app.tasks.verify.verify_case_brief_task.delay") as delay,
+        patch.object(task, "retry", side_effect=RuntimeError("retry")),
+    ):
+        with pytest.raises(RuntimeError):
+            task.run(sample_case.id)
+    delay.assert_not_called()
+
+
+def test_unchanged_brief_costs_no_second_request(db_session, sample_case, fake_api):
+    from app.tasks.verify import verify_case_brief_task
+
+    _configure(db_session, groups=("brief",))
+    sample_case.ai_brief = {"posture": "Defensive.", "next_move": "Wait."}
+    db_session.commit()
+    _brief_agree(fake_api)
+    assert verify_case_brief_task(sample_case.id)["status"] == "done"
+    assert len(fake_api.messages()) == 1
+    # Regenerated to the same text: not queued, and the task itself skips.
+    _generate_with("generate_case_brief_task", sample_case.id).assert_not_called()
+    assert verify_case_brief_task(sample_case.id)["status"] == "skipped"
+    assert len(fake_api.messages()) == 1
+    # A changed brief is checked again.
+    sample_case.ai_brief = {"posture": "Offensive.", "next_move": "Wait."}
+    db_session.commit()
+    _generate_with("refresh_case_brief_task", sample_case.id).assert_called_once()
+    assert verify_case_brief_task(sample_case.id)["status"] == "done"
+    assert len(fake_api.messages()) == 2
+    # Back to the first text: only the latest check counts, so it is checked
+    # again rather than matched against the older snapshot.
+    sample_case.ai_brief = {"posture": "Defensive.", "next_move": "Wait."}
+    db_session.commit()
+    _generate_with("generate_case_brief_task", sample_case.id).assert_called_once()

@@ -565,6 +565,8 @@ def mock_phase4_celery_tasks():
         "app.tasks.verify.verify_document_task.apply_async",
         "app.tasks.verify.verify_case_task.delay",
         "app.tasks.verify.verify_case_task.apply_async",
+        "app.tasks.verify.verify_case_brief_task.delay",
+        "app.tasks.verify.verify_case_brief_task.apply_async",
     ]
     with ExitStack() as stack:
         for target in targets:
