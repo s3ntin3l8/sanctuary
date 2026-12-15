@@ -489,7 +489,8 @@ def _apply_enrichment(doc: Document, result: dict, db=None) -> None:
 
 def _apply_relay_filing(db: Session, doc: Document) -> None:
     """File a relay's family under the relay's proceeding, now that ENRICH knows
-    the cover letter is one.
+    the cover letter is one; a cover letter without an Aktenzeichen of its own
+    takes its enclosures' proceeding instead (``adopt_enclosures_proceeding``).
 
     METADATA and BATCH_ANALYSIS propagate before ``document_type``/``court_relay``
     exist, so the ordinary "own Aktenzeichen wins" rule ran. Runs for the relay
@@ -500,10 +501,11 @@ def _apply_relay_filing(db: Session, doc: Document) -> None:
     """
     from app.services.proceeding_rematch import sync_batch_proceeding
 
-    if family_context.relay_head(db, doc) is None:
-        return
     db.flush()
-    family_context.propagate(db, doc)
+    if family_context.relay_head(db, doc) is not None:
+        family_context.propagate(db, doc)
+    elif not family_context.adopt_enclosures_proceeding(db, doc):
+        return
     if doc.ingest_batch_id:
         sync_batch_proceeding(db, db.get(IngestBatch, doc.ingest_batch_id))
 

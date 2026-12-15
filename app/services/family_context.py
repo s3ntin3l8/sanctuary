@@ -289,6 +289,53 @@ def propagate(db: Session, doc: Document) -> list[Document]:
     return list(changed.values())
 
 
+def adopt_enclosures_proceeding(db: Session, doc: Document) -> bool:
+    """File a cover letter that prints no Aktenzeichen under its enclosures'
+    proceeding, then let the members without one follow it.
+
+    A lawyer's cover letter often carries only the firm's file number while the
+    court document it encloses prints the Aktenzeichen: the enclosure is filed,
+    the head is not. The head takes the proceeding of its direct enclosures when
+    it is a ``COVER_LETTER`` of type ``correspondence`` or ``relay`` (never a
+    motion or statement: its exhibits may copy rulings from other matters), has
+    no proceeding, no Aktenzeichen of its own and no confirmation, is in a case,
+    and the enclosures that have a proceeding all name the same one, inside that
+    case. Only an existing proceeding is used: nothing is created, forked or
+    closed. ``doc`` may be the head or any member of its family. Returns True
+    when the head was filed. Does not commit.
+    """
+    from app.services.ingestion.service import apply_review_reasons
+
+    head = family_root(doc)
+    if (
+        head.role != DocumentRole.COVER_LETTER
+        or head.document_type not in (DocumentType.CORRESPONDENCE, DocumentType.RELAY)
+        or head.proceeding_id is not None
+        or own_az(head)
+        or head.confirmed_at is not None
+        or not has_case(head)
+    ):
+        return False
+
+    proceeding_ids = set()
+    for m in family_members(db, head):
+        if m.parent_id != head.id or m.role != DocumentRole.ENCLOSURE:
+            continue
+        if m.proceeding_id is not None:
+            proceeding_ids.add(m.proceeding_id)
+    if len(proceeding_ids) != 1:
+        return False
+    proc = db.get(Proceeding, proceeding_ids.pop())
+    if proc is None or proc.case_id != head.case_id:
+        return False
+
+    head.proceeding_id = proc.id
+    db.flush()
+    apply_review_reasons(head)
+    propagate(db, head)
+    return True
+
+
 def propagate_batch(db: Session, batch_id: int) -> list[Document]:
     """Run :func:`propagate` for every family of a batch.
 
