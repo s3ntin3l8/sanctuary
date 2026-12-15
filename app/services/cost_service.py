@@ -2,7 +2,7 @@ import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -139,6 +139,25 @@ def _amount_printed(text: str | None, amount: float) -> bool:
     return re.search(pattern, text) is not None
 
 
+def _payment_dates(
+    doc: Document, cost_delta: dict
+) -> tuple[datetime | None, datetime | None]:
+    """(issued_at, due_at) for a booked invoice. The due date is dropped when it
+    is unreadable or falls before the document's own date; the cost is booked
+    either way."""
+    issued = doc.issued_date
+    due: datetime | None = None
+    raw = cost_delta.get("due_date")
+    if isinstance(raw, str):
+        try:
+            due = datetime.strptime(raw.strip(), "%Y-%m-%d").replace(tzinfo=UTC)
+        except ValueError:
+            due = None
+    if due is not None and issued is not None and due.date() < issued.date():
+        due = None
+    return issued, due
+
+
 def _ensure_ledger_row(
     doc: Document, cost_delta: dict, db: Session
 ) -> LegalCost | None:
@@ -170,6 +189,8 @@ def _ensure_ledger_row(
         amount_gross = amount
         amount_net = round(amount / (1 + default_vat), 2)
 
+    issued_at, due_at = _payment_dates(doc, cost_delta)
+
     _lock_family(doc, db)
 
     # Check for existing row
@@ -182,6 +203,11 @@ def _ensure_ledger_row(
         existing.amount_gross = amount_gross
         existing.vat_rate = default_vat
         existing.category = category
+        # Only fill what is empty: a date the user set stays.
+        if existing.issued_at is None:
+            existing.issued_at = issued_at
+        if existing.due_at is None:
+            existing.due_at = due_at
         if was_untouched:
             # A row somebody worked on keeps the status they gave it.
             _derive_status(existing)
@@ -216,6 +242,8 @@ def _ensure_ledger_row(
         amount_paid=0.0,
         amount_reimbursed=0.0,
         status=CostStatus.OFFEN,
+        issued_at=issued_at,
+        due_at=due_at,
         source_document_id=doc.id,
         auto_created=True,
     )

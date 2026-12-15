@@ -290,7 +290,7 @@ Extract these fields:
   * At least one (ideally all) passages MUST be taken from the **Lead Document**.
   * Do NOT compute or include character offsets — the system locates passages by matching the text.
 - cost_delta: if the document introduces a cost-relevant signal, object with:
-  {"kind": "...", "amount": float_or_null, "direction": "incoming|outgoing|ruling|none", "description": "..."}
+  {"kind": "...", "amount": float_or_null, "direction": "incoming|outgoing|ruling|none", "description": "...", "due_date": "YYYY-MM-DD or null"}
 
   kind must be exactly one of:
   - "streitwert"       — document EXPLICITLY sets a Verfahrenswert / Streitwert via a court Streitwertfestsetzung or Streitwertbeschluss. Typical phrasing: "Der Streitwert wird auf X EUR festgesetzt", "Der Verfahrenswert beträgt X EUR", "Verfahrenswert: X EUR". amount = the fixed EUR value. Do NOT emit `kind="streitwert"` for:
@@ -316,6 +316,7 @@ Extract these fields:
   - Only one cost_delta per document. Pick the most important signal.
   - Do NOT use "streitwert" for actual invoice amounts — a Streitwert drives fee calculations, it is not itself a payment.
   - For invoice_lawyer, if you see a prior Vorschuss mentioned, set offsets_signal_id to the doc.id of that Vorschuss document if you know it; otherwise omit.
+  - due_date: only for invoice_lawyer, invoice_court, vorschuss_lawyer and vorschuss_court: the date by which the amount must be paid ("zahlbar bis", "fällig am", "bitte überweisen Sie bis zum"), as YYYY-MM-DD. Null when the document names no payment date; do not compute one from a period such as "binnen 14 Tagen" unless the document gives the start date it counts from.
   - direction: "incoming" = money owed to us / received, "outgoing" = money we must pay, "ruling" = allocation decision, "none" = no direction.
 - management_summary: three-bullet executive summary:
   {"legal_significance": "1-2 sentences on legal meaning", "required_action": "what needs to be done and by when", "financial_impact": "direct financial implications or 'None'"}

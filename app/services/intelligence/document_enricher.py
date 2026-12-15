@@ -412,6 +412,9 @@ def _apply_enrichment(doc: Document, result: dict, db=None) -> None:
                 allocation=cost_delta.get("allocation"),
                 vat_included=cost_delta.get("vat_included"),
                 offsets_signal_id=cost_delta.get("offsets_signal_id"),
+                due_date=cost_delta["due_date"]
+                if isinstance(cost_delta.get("due_date"), str)
+                else None,
             )
             # Route the validated signal to its destination: LegalCost for
             # invoice/vorschuss kinds, CostSignal for streitwert/cost_ruling/pkh.

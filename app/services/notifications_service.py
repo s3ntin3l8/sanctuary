@@ -15,7 +15,7 @@ Each group carries its full count and at most ``ITEMS_PER_GROUP`` rows;
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
@@ -99,6 +99,19 @@ def build_notifications(db: Session, user: User) -> NotificationsView:
     )
     if visible is not None:
         costs_q = costs_q.filter(LegalCost.case_id.in_(visible))
+    cost_rows = costs_due(costs_q.all(), now, within_days=0)
+    # A payment_due action item with the same date already raises this reminder.
+    doc_ids = {d.cost.source_document_id for d in cost_rows} - {None}
+    announced: set[tuple[int | None, date]] = set()
+    if doc_ids:
+        announced = {
+            (a.source_document_id, a.due_date.date())
+            for a in db.query(ActionItem).filter(
+                ActionItem.source_document_id.in_(doc_ids),
+                ActionItem.action_type == ActionItemType.PAYMENT_DUE,
+                ActionItem.status == ActionItemStatus.OPEN,
+            )
+        }
     overdue_costs = [
         NotificationItem(
             id=d.cost.id,
@@ -111,7 +124,9 @@ def build_notifications(db: Session, user: User) -> NotificationsView:
             case_title=d.cost.case.title if d.cost.case else None,
             link="/costs",
         )
-        for d in costs_due(costs_q.all(), now, within_days=0)
+        for d in cost_rows
+        if d.cost.due_at is None
+        or (d.cost.source_document_id, d.cost.due_at.date()) not in announced
     ]
 
     groups = [
