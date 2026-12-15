@@ -1812,6 +1812,9 @@ class LegalCost(Base):
     )
     # True when this row was auto-materialized by cost_service.materialize_cost_signal
     auto_created: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # True once a user paid, reimbursed or edited the row: automatic dedup never
+    # removes it (``auto_created`` stays, so it still counts as the invoice's row)
+    user_edited: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     ingest_date: Mapped[datetime] = mapped_column(
         DateTime, default=_utcnow, nullable=False

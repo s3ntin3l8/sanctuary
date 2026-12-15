@@ -233,4 +233,5 @@ def test_patch_cost_marks_automatic_row_as_user_edited(
     resp = app_client.patch(f"/api/v1/costs/{row.id}", json={"notes": "checked"})
     assert resp.status_code == 200, resp.text
     db_session.refresh(row)
-    assert row.auto_created is False
+    assert row.user_edited is True
+    assert row.auto_created is True

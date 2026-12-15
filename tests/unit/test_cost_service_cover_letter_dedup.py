@@ -4,7 +4,7 @@ import pytest
 
 from app.models.database import Document, LegalCost
 from app.models.enums import CostStatus, DocumentRole
-from app.services.cost_service import materialize_cost_signal
+from app.services.cost_service import CostService, materialize_cost_signal
 
 SIGNAL = {"kind": "invoice_court", "amount": 80.0, "description": "Kostenrechnung"}
 
@@ -91,7 +91,7 @@ def test_paid_cover_row_stays(db_session, sample_case):
 def test_user_created_cover_row_stays(db_session, sample_case):
     cover, (encl,) = _family(db_session, sample_case)
     row = materialize_cost_signal(cover, SIGNAL, db_session)
-    row.auto_created = False
+    row.user_edited = True
     db_session.commit()
     materialize_cost_signal(encl, SIGNAL, db_session)
     db_session.commit()
@@ -151,3 +151,23 @@ def test_paid_then_unpaid_cover_row_survives(db_session, sample_case):
     materialize_cost_signal(encl, SIGNAL, db_session)
     db_session.commit()
     assert len(_rows(db_session)) == 2
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("unpay", [False, True])
+def test_worked_enclosure_row_still_suppresses_cover_row(
+    db_session, sample_case, unpay
+):
+    cover, (encl,) = _family(db_session, sample_case)
+    row = materialize_cost_signal(encl, SIGNAL, db_session)
+    db_session.commit()
+    service = CostService(db_session)
+    service.mark_as_paid(row.id)
+    if unpay:
+        service.mark_as_unpaid(row.id)
+    db_session.commit()
+    materialize_cost_signal(cover, SIGNAL, db_session)
+    db_session.commit()
+    rows = _rows(db_session)
+    assert [r.source_document_id for r in rows] == [encl.id]
+    assert rows[0].auto_created is True and rows[0].user_edited is True

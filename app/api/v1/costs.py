@@ -182,7 +182,7 @@ def update_cost(
     if not data:
         raise ApiError(422, "empty_update", "Nothing to update.")
     # A user edit makes the row theirs: automatic dedup never removes it.
-    cost.auto_created = False
+    cost.user_edited = True
     if (title := data.get("title")) is not None:
         cost.title = title.strip() or cost.title
     if (category := data.get("category")) is not None:

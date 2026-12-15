@@ -242,6 +242,7 @@ def _is_untouched_auto_row(row: LegalCost) -> bool:
     """An automatic row nobody has worked on: safe to remove or skip."""
     return (
         row.auto_created
+        and not row.user_edited
         and (row.amount_paid or 0.0) <= 0
         and (row.amount_reimbursed or 0.0) <= 0
         and row.status == CostStatus.OFFEN
@@ -544,7 +545,7 @@ class CostService:
         """Update cost payment status."""
         cost = self.cost_repo.update_status(cost_id, status, paid_at)
         if cost is not None:
-            cost.auto_created = False  # a user decision: dedup never removes it
+            cost.user_edited = True  # a user decision: dedup never removes it
         return cost
 
     def mark_as_paid(self, cost_id: int) -> LegalCost | None:
@@ -558,7 +559,7 @@ class CostService:
         if not cost:
             return None
         cost.amount_paid = cost.amount_gross or 0.0
-        cost.auto_created = False
+        cost.user_edited = True
         cost.status = CostStatus.BEZAHLT
         cost.paid_at = now_utc()
         self.db.flush()
@@ -570,7 +571,7 @@ class CostService:
         cost = self.cost_repo.get(cost_id)
         if cost:
             cost.amount_reimbursed = amount
-            cost.auto_created = False
+            cost.user_edited = True
             cost.status = CostStatus.ERSTATTET
             self.db.flush()
             self.db.refresh(cost)
@@ -585,7 +586,7 @@ class CostService:
             return None
         cost.amount_paid = 0.0
         cost.paid_at = None
-        cost.auto_created = False
+        cost.user_edited = True
         _derive_status(cost)
         self.db.flush()
         self.db.refresh(cost)
@@ -599,7 +600,7 @@ class CostService:
         if not cost:
             return None
         cost.amount_reimbursed = 0.0
-        cost.auto_created = False
+        cost.user_edited = True
         _derive_status(cost)
         self.db.flush()
         self.db.refresh(cost)
@@ -619,7 +620,7 @@ class CostService:
             cost.amount_paid = amount_paid
         if amount_reimbursed is not None:
             cost.amount_reimbursed = amount_reimbursed
-        cost.auto_created = False
+        cost.user_edited = True
         _derive_status(cost)
         self.db.flush()
         self.db.refresh(cost)
