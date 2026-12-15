@@ -173,17 +173,18 @@ def relay_head(db: Session, doc: Document) -> Document | None:
 def lock_family(db: Session, doc: Document) -> list[Document]:
     """Serialise writers of one family and refresh what they read.
 
-    Locks the family's head rows (``FOR UPDATE``, in id order, so two writers
-    cannot deadlock) and reloads every member, so a change committed while this
-    transaction waited (a confirmation, a proceeding) is seen, not overwritten.
-    Call before the transaction writes anything: a row this transaction already
-    dirtied would be locked before the heads and invite a deadlock. Returns the
-    refreshed members (``doc`` included).
+    Locks every member row (``FOR UPDATE``, in id order, so two writers cannot
+    deadlock) and reloads them, so a change committed while this transaction
+    waited (a confirmation, a proceeding) is seen, and one that arrives later
+    (a single-document confirmation touching only its own row) queues behind
+    this transaction instead of being overwritten. Call before the transaction
+    writes anything: a row this transaction already dirtied would be locked out
+    of order and invite a deadlock. Returns the refreshed members (``doc``
+    included).
     """
     members = family_members(db, doc)
-    ids = sorted({doc.id, *(m.id for m in members)})
-    head_ids = sorted({r.id for r in _roots(members)} | {family_root(doc).id})
-    db.query(Document.id).filter(Document.id.in_(head_ids)).order_by(
+    ids = sorted({doc.id, family_root(doc).id, *(m.id for m in members)})
+    db.query(Document.id).filter(Document.id.in_(ids)).order_by(
         Document.id
     ).with_for_update().all()
     return db.query(Document).filter(Document.id.in_(ids)).populate_existing().all()
