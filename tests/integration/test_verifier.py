@@ -883,3 +883,24 @@ def test_noop_unset_proposal_creates_no_pending_finding(
     result = verifier.verify_document(db_session, doc.id)
     assert result.recorded == 0 and result.dropped == 1
     assert _findings(db_session) == []
+
+
+def test_noop_summary_proposal_creates_no_pending_finding(
+    db_session, sample_case, fake_api
+):
+    _configure(db_session, groups=("summary",))
+    doc = _doc(db_session, sample_case.id)
+    fake_api.findings = [
+        {
+            "target_kind": "summary",
+            "target_id": doc.id,
+            "field": "required_action",
+            "verdict": "disagree",
+            "proposed_value": "Keine.",
+            "rationale": "Says the same.",
+            "cited_excerpt": None,
+        }
+    ]
+    result = verifier.verify_document(db_session, doc.id)
+    assert result.recorded == 0 and result.dropped == 1
+    assert _findings(db_session) == []

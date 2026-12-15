@@ -618,6 +618,21 @@ def _record_all(
             db, ReviewTargetKind.SUMMARY, document_id=document_id, case_id=case_id
         )
         proposed_summary = dict(ai_review_service.current_value(db, target) or {})
+        kept: list[VerifierItem] = []
+        for i in summary_items:
+            current_bullet = proposed_summary.get(i.field or "")
+            if (
+                i.verdict == "disagree"
+                and isinstance(i.proposed_value, str)
+                and isinstance(current_bullet, str)
+                and current_bullet == i.proposed_value.strip()
+            ):
+                dropped += 1  # proposes what the bullet already says
+                continue
+            kept.append(i)
+        summary_items = kept
+        if not summary_items:
+            return recorded, dropped
         for i in summary_items:
             if i.verdict == "disagree" and i.proposed_value:
                 proposed_summary[i.field or ""] = i.proposed_value
