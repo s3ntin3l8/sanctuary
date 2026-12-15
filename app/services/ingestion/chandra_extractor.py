@@ -420,6 +420,9 @@ def extract_with_chandra(
             attempt = 0
             while True:
                 attempt += 1
+                # Per attempt: a failure logged by an earlier attempt must not
+                # hide a later failure after a successful HTTP call.
+                logged = False
                 try:
                     # Global cross-document slot, held only for the network
                     # call — this is what lets N single-page documents (each

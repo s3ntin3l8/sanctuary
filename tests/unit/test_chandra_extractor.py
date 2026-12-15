@@ -632,4 +632,36 @@ def test_a_failure_after_the_http_call_is_logged(caplog):
         pytest.raises(Exception, match="failed OCR"),
     ):
         _run_with_transport(handler)
-    assert any("chandra OCR failed on page 1" in r.getMessage() for r in caplog.records)
+    assert any(
+        "chandra OCR failed on page 1" in r.getMessage()
+        and "RecursionError" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+@pytest.mark.unit
+def test_a_failure_after_a_retried_http_call_is_logged(caplog):
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json=_OK_BODY)
+
+    with (
+        caplog.at_level("WARNING"),
+        patch(
+            "app.services.ingestion.chandra_extractor._html_to_markdown",
+            side_effect=RecursionError("deep"),
+        ),
+        pytest.raises(Exception, match="failed OCR"),
+    ):
+        _run_with_transport(handler)
+    assert len(calls) == 2
+    assert any(
+        "RecursionError" in r.getMessage() and "retrying" not in r.getMessage()
+        for r in caplog.records
+    )
