@@ -41,11 +41,14 @@ def _move_action_items(db: Session, doc: Document) -> None:
     A derived item whose twin already sits in the destination case is the same
     deadline noticed twice: it goes, unless an agent wrote it (then it stays).
     """
+    case_id = doc.case_id
+    if not case_id:
+        return
     items = (
         db.query(ActionItem)
         .filter(
             ActionItem.source_document_id == doc.id,
-            ActionItem.case_id != doc.case_id,
+            ActionItem.case_id != case_id,
         )
         .all()
     )
@@ -54,7 +57,7 @@ def _move_action_items(db: Session, doc: Document) -> None:
     taken = {
         (d, t)
         for d, t in db.query(ActionItem.due_date, ActionItem.action_type).filter(
-            ActionItem.case_id == doc.case_id
+            ActionItem.case_id == case_id
         )
     }
     for item in items:
@@ -64,7 +67,7 @@ def _move_action_items(db: Session, doc: Document) -> None:
                 db.delete(item)
             continue
         taken.add(key)
-        item.case_id = doc.case_id
+        item.case_id = case_id
     db.flush()
 
 
