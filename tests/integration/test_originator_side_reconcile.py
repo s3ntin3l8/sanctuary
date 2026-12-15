@@ -35,6 +35,8 @@ def _setup(
     own_parties=(OWN_FIRM,),
     sender=None,
     doc_type=None,
+    encl_case="same",
+    legacy=False,
 ):
     if parties:
         set_party_identity(
@@ -60,7 +62,7 @@ def _setup(
     encl = Document(
         title="Antrag.pdf",
         content="Es wird beantragt, den Antrag abzuweisen.",
-        case_id=sample_case.id,
+        case_id=sample_case.id if encl_case == "same" else encl_case,
         ingest_batch_id=batch.id,
         originator_type=current,
         extraction_confidence=marks,
@@ -71,6 +73,19 @@ def _setup(
     db_session.commit()
 
     def fake_call(docs, batch_id, **kwargs):
+        if legacy:
+            return {
+                "cover_letter_doc_id": cover.id,
+                "is_cover_letter": True,
+                "enclosed_descriptions": [
+                    {
+                        "description": "Antrag",
+                        "matched_filename": encl.title,
+                        "attributed_originator": attributed,
+                        "originator_type": "unknown",
+                    }
+                ],
+            }
         return {
             "bundles": [
                 {
@@ -212,3 +227,34 @@ def test_correction_log_has_no_names(db_session, sample_case, monkeypatch, caplo
     logged = " ".join(r.getMessage() for r in caplog.records)
     assert "corrected own→opposing" in logged
     assert "Quellmalz" not in logged
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("encl_case", [None, "_TRIAGE"])
+def test_enclosure_inheriting_its_case_is_corrected(
+    db_session, sample_case, monkeypatch, encl_case
+):
+    """The enclosure has no real case until the family propagates it."""
+    encl = _setup(
+        db_session,
+        sample_case,
+        monkeypatch,
+        current=OriginatorType.OWN,
+        attributed=OPPOSING,
+        encl_case=encl_case,
+    )
+    assert encl.case_id == sample_case.id
+    assert encl.originator_type == OriginatorType.OPPOSING
+
+
+@pytest.mark.integration
+def test_legacy_format_is_corrected(db_session, sample_case, monkeypatch):
+    encl = _setup(
+        db_session,
+        sample_case,
+        monkeypatch,
+        current=OriginatorType.OWN,
+        attributed=OPPOSING,
+        legacy=True,
+    )
+    assert encl.originator_type == OriginatorType.OPPOSING
