@@ -295,9 +295,12 @@ def infer_court_level(court_name: str | None) -> ProceedingCourtLevel | None:
     return None
 
 
-# An addressee header ("An", "An:", "An das …"), not prose that starts with "An der …".
+# An addressee header ("An", "An:", "An das …", "An Amtsgericht …", "An Herrn …"), not
+# prose that starts with "An der …" or "An dieser …" (lowercase word after "An").
 _RECIPIENT_LINE_RE = re.compile(
-    r"^[#*_>\s]*An(?:[\s*_]*:|[\s*_]*$|[*_]*\s+(?:das|den|die|dem)\b[^.!?]{0,60}$)",
+    r"^[#*_>\s]*An(?:[\s*_]*:|[\s*_]*$"
+    r"|[*_]*\s+(?:das|den|die|dem)\b.{0,80}$"
+    r"|[*_]*\s+(?-i:[A-ZÄÖÜ])[^\n]{0,80}$)",
     re.IGNORECASE,
 )
 _VON_HEADER_RE = re.compile(

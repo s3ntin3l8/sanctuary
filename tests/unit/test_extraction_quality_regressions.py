@@ -263,6 +263,27 @@ def test_sender_prose_starting_with_an_is_not_a_recipient_block():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "text",
+    [
+        "An Amtsgericht Musterstadt\n\nKanzlei Beispiel",
+        "An Rechtsanwalt Muster\n\nKanzlei Beispiel",
+        "An Herrn Rechtsanwalt Muster\n\nKanzlei Beispiel",
+        "An das Amtsgericht Musterstadt.\n\nKanzlei Beispiel",
+    ],
+)
+def test_sender_recipient_block_without_article_is_skipped(text):
+    # The addressee line and the line after it are skipped, so no recipient is returned.
+    assert extract_sender(text)["value"] is None
+
+
+@pytest.mark.unit
+def test_sender_recipient_block_with_numbered_chamber_is_skipped():
+    text = "An die 4. Zivilkammer\nAmtsgericht Musterstadt\n\nKanzlei Beispiel"
+    assert extract_sender(text)["value"] == "Kanzlei Beispiel"
+
+
+@pytest.mark.unit
 def test_sender_drops_text_before_the_name_and_inline_markers():
     result = extract_sender("Seite 2 **Amtsgericht Musterstadt**\n\nAz. 1 C 2/26")
     assert result["value"] == "Amtsgericht Musterstadt"
