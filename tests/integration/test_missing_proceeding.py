@@ -219,3 +219,23 @@ def test_metadata_extraction_filing_the_document_clears_the_reason(db_session):
     )
     assert doc.proceeding_id == proc.id
     assert REASON not in doc.review_reasons
+
+
+def test_enrich_clears_the_reason_of_family_members_following_the_lead(db_session):
+    """A member that prints no Aktenzeichen follows the lead into the proceeding."""
+    from app.services.ai_summary import enrich_document_with_ai
+
+    owner, proc = _case(db_session)
+    batch = _batch(db_session, owner)
+    lead = _doc(db_session, owner, batch, title="Lead")
+    member = _doc(db_session, owner, batch, title="Anlage", parent_id=lead.id)
+    refresh_review_reasons(member, db_session)
+    assert REASON in member.review_reasons
+
+    enrich_document_with_ai(
+        lead,
+        {"is_court_document": True, "az_court": proc.az_court},
+        db_session,
+    )
+    assert member.proceeding_id == proc.id
+    assert REASON not in member.review_reasons
