@@ -767,3 +767,140 @@ def test_unchanged_brief_costs_no_second_request(db_session, sample_case, fake_a
     sample_case.ai_brief = {"posture": "Defensive.", "next_move": "Wait."}
     db_session.commit()
     _generate_with("generate_case_brief_task", sample_case.id).assert_called_once()
+
+
+# --- Which side the user is on ----------------------------------------------------
+
+OWN_NAME = "Erika Beispiel"
+OWN_FIRM = "Kanzlei Muster"
+OPPOSING = "Gegenseite GmbH"
+
+
+def _set_parties(db, case: Case) -> None:
+    from app.services.user_settings_service import set_party_identity
+
+    set_party_identity({"own_self": OWN_NAME, "own_parties": [OWN_FIRM]}, db)
+    case.opposing_parties = [OPPOSING]
+    db.commit()
+
+
+def _body(fake_api) -> str:
+    (request,) = fake_api.messages()
+    return request.content.decode()
+
+
+def _cost_signal(db, doc: Document, signal_type, allocation=None):
+    from app.models.database import CostSignal
+
+    signal = CostSignal(
+        case_id=doc.case_id,
+        source_document_id=doc.id,
+        signal_type=signal_type,
+        allocation=allocation,
+    )
+    db.add(signal)
+    db.commit()
+    return signal
+
+
+def test_document_request_carries_the_party_block(db_session, sample_case, fake_api):
+    _configure(db_session, groups=("summary",))
+    _set_parties(db_session, sample_case)
+    doc = _doc(db_session, sample_case.id)
+    assert verifier.verify_document(db_session, doc.id).called is True
+    body = _body(fake_api)
+    for name in (OWN_NAME, OWN_FIRM, OPPOSING):
+        assert name in body
+    assert "- YOUR SIDE" in body and "- OPPOSING SIDE" in body
+    assert "originator_type" not in body.split("Items to check")[0]
+
+
+def test_no_party_block_without_parties(db_session, sample_case, fake_api):
+    _configure(db_session, groups=("summary",))
+    doc = _doc(db_session, sample_case.id)
+    verifier.verify_document(db_session, doc.id)
+    assert "- YOUR SIDE" not in _body(fake_api)
+
+
+def test_case_brief_request_carries_the_party_block(db_session, sample_case, fake_api):
+    _configure(db_session, groups=("brief",))
+    _set_parties(db_session, sample_case)
+    sample_case.ai_brief = {"posture": "Defensive."}
+    db_session.commit()
+    verifier.verify_case_brief(db_session, sample_case.id)
+    body = _body(fake_api)
+    assert OPPOSING in body and OWN_NAME in body
+
+
+def test_party_names_stay_home_when_out_of_scope(db_session, sample_case, fake_api):
+    _configure(db_session, case_ids=("OTHER-002",))
+    _set_parties(db_session, sample_case)
+    sample_case.ai_brief = {"posture": "Defensive."}
+    db_session.commit()
+    doc = _doc(db_session, sample_case.id)
+    assert verifier.verify_document(db_session, doc.id).called is False
+    assert verifier.verify_case_brief(db_session, sample_case.id).called is False
+    assert fake_api.requests == []
+
+
+def test_only_cost_rulings_are_offered_and_a_missing_role_is_unset(
+    db_session, sample_case, fake_api
+):
+    from app.models.enums import CostSignalType
+
+    _configure(db_session, groups=("action_items",))
+    doc = _doc(db_session, sample_case.id)
+    streitwert = _cost_signal(db_session, doc, CostSignalType.STREITWERT)
+    ruling = _cost_signal(db_session, doc, CostSignalType.COST_RULING, {"loser": 1.0})
+    verifier.verify_document(db_session, doc.id)
+    prompt = json.loads(_body(fake_api))["messages"][0]["content"]
+    prompt = prompt if isinstance(prompt, str) else prompt[0]["text"]
+    items = json.loads(prompt.split("<ai_extracted>")[1].split("</ai_extracted>")[0])
+    offered = [i for i in items if i["target_kind"] == "cost_signal"]
+    assert [(i["target_id"], i["value"]) for i in offered] == [(ruling.id, "unset")]
+    assert streitwert.id not in [i["target_id"] for i in offered]
+
+
+def test_noop_unset_proposal_creates_no_pending_finding(
+    db_session, sample_case, fake_api
+):
+    from app.models.enums import CostSignalType
+
+    _configure(db_session, groups=("action_items",))
+    doc = _doc(db_session, sample_case.id)
+    ruling = _cost_signal(db_session, doc, CostSignalType.COST_RULING, {"loser": 1.0})
+    fake_api.findings = [
+        {
+            "target_kind": "cost_signal",
+            "target_id": ruling.id,
+            "field": "client_role",
+            "verdict": "disagree",
+            "proposed_value": "unset",
+            "rationale": "Role is not stated.",
+            "cited_excerpt": None,
+        }
+    ]
+    result = verifier.verify_document(db_session, doc.id)
+    assert result.recorded == 0 and result.dropped == 1
+    assert _findings(db_session) == []
+
+
+def test_noop_summary_proposal_creates_no_pending_finding(
+    db_session, sample_case, fake_api
+):
+    _configure(db_session, groups=("summary",))
+    doc = _doc(db_session, sample_case.id)
+    fake_api.findings = [
+        {
+            "target_kind": "summary",
+            "target_id": doc.id,
+            "field": "required_action",
+            "verdict": "disagree",
+            "proposed_value": "Keine.",
+            "rationale": "Says the same.",
+            "cited_excerpt": None,
+        }
+    ]
+    result = verifier.verify_document(db_session, doc.id)
+    assert result.recorded == 0 and result.dropped == 1
+    assert _findings(db_session) == []

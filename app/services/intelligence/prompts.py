@@ -756,6 +756,8 @@ Each finding has:
 - rationale: one or two plain sentences saying why. No probabilities, no scores.
 - cited_excerpt: the exact passage of the document you relied on, copied verbatim (at most a few sentences); null if none applies.
 
+When the request starts with a "Known parties" block, the sides it names are established facts: the user is on YOUR SIDE, the other party on the OPPOSING SIDE. Use them to judge anything that depends on who the user is (who bears costs, whose task a deadline is, which side wins or loses). Do not answer "uncertain" or "disagree" only because the document does not say which party the user represents.
+
 Judge only what the text supports. Do not disagree over style or wording that says the same thing. Return JSON {"findings": [...]}."""
 
 VERIFIER_DOCUMENT_FIELDS = """Section "document_fields" (target_kind "document_field", target_id null, field = the item's field):

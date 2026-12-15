@@ -5,6 +5,8 @@ def format_party_context(
     own_self: str,
     own_parties: list[str],
     opposing_parties: list[str],
+    *,
+    for_verifier: bool = False,
 ) -> str:
     """Return a prompt-injection block for party-identity context.
 
@@ -14,6 +16,9 @@ def format_party_context(
 
     Returns an empty string when no parties are configured so callers can
     safely prepend it without adding noise to an unconfigured instance.
+
+    ``for_verifier`` words the block for the second-opinion model, which judges
+    already extracted values and sets no originator_type itself.
     """
     own_self = (own_self or "").strip()
     own_parties = [p.strip() for p in (own_parties or []) if p and str(p).strip()]
@@ -23,6 +28,21 @@ def format_party_context(
         return ""
 
     own_names = [n for n in ([own_self] + own_parties) if n]
+
+    if for_verifier:
+        lines = [
+            "### Known parties (authoritative — the user's side and the other side):"
+        ]
+        if own_names:
+            lines.append(
+                f"- YOUR SIDE (the user and their own counsel): {', '.join(own_names)}"
+            )
+        if opposing:
+            lines.append(
+                "- OPPOSING SIDE (the other party and their counsel): "
+                f"{', '.join(opposing)}"
+            )
+        return "\n".join(lines)
 
     lines = [
         "### Known Party Identity (authoritative — use these to set originator_type):"
