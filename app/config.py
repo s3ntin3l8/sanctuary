@@ -131,6 +131,14 @@ AI_READ_TIMEOUT = float(os.getenv("AI_READ_TIMEOUT", "600"))
 CHANDRA_DOCUMENT_DEADLINE_SECONDS = float(
     os.getenv("CHANDRA_DOCUMENT_DEADLINE_SECONDS", "1500")
 )  # 25 min
+# A page whose OCR call fails with a transient error (connection error,
+# timeout, HTTP 429 or 5xx) is retried this many times, waiting
+# CHANDRA_PAGE_RETRY_BACKOFF_SECONDS * 2**n between attempts. A permanent
+# error (other 4xx) is never retried. Retries stop at the document deadline.
+CHANDRA_PAGE_RETRIES = int(os.getenv("CHANDRA_PAGE_RETRIES", "2"))
+CHANDRA_PAGE_RETRY_BACKOFF_SECONDS = float(
+    os.getenv("CHANDRA_PAGE_RETRY_BACKOFF_SECONDS", "2")
+)
 
 # AI Provider Configuration. Registered instances always store "auto" (the UI
 # no longer exposes a manual picker — API shape is probed at runtime); this env

@@ -12,6 +12,7 @@ const LABELS: Record<string, string> = {
   contests_existing_claim: 'claim links to confirm',
   contradiction_detected: 'contradiction to review',
   ocr_unverified: 'OCR text to check',
+  ocr_pages_failed: 'OCR failed on some pages',
   ai_review_disagreement: 'second opinion disagrees',
 }
 

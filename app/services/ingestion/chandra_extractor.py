@@ -34,7 +34,12 @@ import httpx
 import pypdfium2 as pdfium
 from markdownify import markdownify
 
-from app.config import AI_READ_TIMEOUT, CHANDRA_DOCUMENT_DEADLINE_SECONDS
+from app.config import (
+    AI_READ_TIMEOUT,
+    CHANDRA_DOCUMENT_DEADLINE_SECONDS,
+    CHANDRA_PAGE_RETRIES,
+    CHANDRA_PAGE_RETRY_BACKOFF_SECONDS,
+)
 from app.core.safe_error import describe_exception
 from app.services.ai_config import OcrConfig
 from app.services.ingestion import ocr_crosscheck
@@ -209,6 +214,15 @@ def _render_pages(file_path: str, *, dpi: int = CHANDRA_DPI) -> Generator[bytes]
             yield png
     finally:
         pdf.close()
+
+
+def _is_transient(exc: BaseException) -> bool:
+    """Connection errors, timeouts, HTTP 429 and 5xx are worth another try;
+    any other HTTP error (a bad request, a rejected key) will fail again."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return status == 429 or status >= 500
+    return isinstance(exc, httpx.TransportError)
 
 
 def _ocr_one_page(
@@ -400,29 +414,67 @@ def extract_with_chandra(
                 0.0,
                 TimeoutError("document deadline exceeded"),
             )
+        attempts = 1 + max(0, CHANDRA_PAGE_RETRIES)
         try:
-            # Global cross-document slot, held only for the network call —
-            # this is what lets N single-page documents (each with a
-            # thread pool of 1) still saturate N slots together, and lets
-            # a mixed batch (e.g. 1-page + 8-page) split the remaining
-            # slots instead of the big doc hogging up to 8 on its own.
-            with ocr_slot(label=f"{file_path}:page:{idx}"):
-                if abandoned.is_set():
-                    return (
-                        idx,
-                        "",
-                        f"<!-- chandra page {idx} skipped: "
-                        "document deadline exceeded -->",
-                        time.perf_counter() - page_started,
-                        TimeoutError("document deadline exceeded"),
+            attempt = 0
+            while True:
+                attempt += 1
+                try:
+                    # Global cross-document slot, held only for the network
+                    # call — this is what lets N single-page documents (each
+                    # with a thread pool of 1) still saturate N slots
+                    # together, and lets a mixed batch (e.g. 1-page + 8-page)
+                    # split the remaining slots instead of the big doc
+                    # hogging up to 8 on its own. Released before any retry
+                    # backoff below, so a waiting page never holds a slot.
+                    with ocr_slot(label=f"{file_path}:page:{idx}"):
+                        if abandoned.is_set():
+                            return (
+                                idx,
+                                "",
+                                f"<!-- chandra page {idx} skipped: "
+                                "document deadline exceeded -->",
+                                time.perf_counter() - page_started,
+                                TimeoutError("document deadline exceeded"),
+                            )
+                        html = _ocr_one_page(
+                            png,
+                            url=url,
+                            headers=headers,
+                            model=ocr_config.ocr_model,
+                            timeout=timeout,
+                        )
+                    break
+                except Exception as exc:  # noqa: BLE001 — per-page resilience
+                    will_retry = (
+                        attempt < attempts
+                        and _is_transient(exc)
+                        and not abandoned.is_set()
                     )
-                html = _ocr_one_page(
-                    png,
-                    url=url,
-                    headers=headers,
-                    model=ocr_config.ocr_model,
-                    timeout=timeout,
-                )
+                    status = (
+                        exc.response.status_code
+                        if isinstance(exc, httpx.HTTPStatusError)
+                        else None
+                    )
+                    logger.warning(
+                        "chandra OCR failed on page %d of %s "
+                        "(attempt %d/%d, HTTP status %s, %s): %s",
+                        idx,
+                        file_path,
+                        attempt,
+                        attempts,
+                        status or "none",
+                        "retrying" if will_retry else "giving up",
+                        describe_exception(exc),
+                    )
+                    if not will_retry:
+                        raise
+                    # Event.wait, not sleep: the document deadline sets
+                    # `abandoned`, which ends the backoff at once.
+                    if abandoned.wait(
+                        CHANDRA_PAGE_RETRY_BACKOFF_SECONDS * 2 ** (attempt - 1)
+                    ):
+                        raise
             md = _html_to_markdown(html)
             if (
                 not abandoned.is_set()
@@ -431,12 +483,6 @@ def extract_with_chandra(
                 second_readings[idx] = second
             return idx, html, md, time.perf_counter() - page_started, None
         except Exception as exc:  # noqa: BLE001 — per-page resilience
-            logger.warning(
-                "chandra OCR failed on page %d of %s: %s",
-                idx,
-                file_path,
-                describe_exception(exc),
-            )
             return (
                 idx,
                 "",
