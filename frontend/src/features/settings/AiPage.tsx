@@ -726,8 +726,9 @@ function VerifierForm({
           >
             <Icon name="warning" size={16} />
             <span>
-              {instance.label} is on the public internet: document text, party names and the local AI's output
-              for the chosen stages and cases leave this machine whenever the verifier runs.
+              {instance.label} is on the public internet: document text, party names and the local
+              AI's output for the chosen stages and cases leave this machine whenever the verifier
+              runs.
             </span>
           </p>
         )}
