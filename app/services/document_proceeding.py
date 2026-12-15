@@ -25,13 +25,47 @@ def sync_derived_case(db: Session, doc: Document) -> None:
     for model, extra in (
         (CostSignal, []),
         (LegalCost, [LegalCost.auto_created.is_(True)]),
-        (ActionItem, []),
     ):
         db.query(model).filter(
             model.source_document_id == doc.id,
             model.case_id != doc.case_id,
             *extra,
         ).update({"case_id": doc.case_id}, synchronize_session="fetch")
+    _move_action_items(db, doc)
+
+
+def _move_action_items(db: Session, doc: Document) -> None:
+    """Move the document's action items; a duplicate of one the case has is dropped.
+
+    ``uq_action_items_case_due_type`` allows one item per (case, due date, type).
+    A derived item whose twin already sits in the destination case is the same
+    deadline noticed twice: it goes, unless an agent wrote it (then it stays).
+    """
+    items = (
+        db.query(ActionItem)
+        .filter(
+            ActionItem.source_document_id == doc.id,
+            ActionItem.case_id != doc.case_id,
+        )
+        .all()
+    )
+    if not items:
+        return
+    taken = {
+        (d, t)
+        for d, t in db.query(ActionItem.due_date, ActionItem.action_type).filter(
+            ActionItem.case_id == doc.case_id
+        )
+    }
+    for item in items:
+        key = (item.due_date, item.action_type)
+        if key in taken:
+            if item.agent_token_id is None:
+                db.delete(item)
+            continue
+        taken.add(key)
+        item.case_id = doc.case_id
+    db.flush()
 
 
 def set_proceeding(db: Session, doc: Document, new_id: int | None) -> None:

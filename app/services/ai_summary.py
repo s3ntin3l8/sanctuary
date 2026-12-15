@@ -14,7 +14,7 @@ from app.models.enums import OriginatorType, ProceedingCourtLevel, ProceedingSta
 from app.services import family_context
 from app.services.ai_config import get_chat_config
 from app.services.content_text import condense_image_descriptions
-from app.services.document_proceeding import set_proceeding
+from app.services.document_proceeding import set_proceeding, sync_derived_case
 from app.services.ingestion.extractors import (
     EMAIL_HEADER_CONFIDENCE,
     date_in_text,
@@ -758,6 +758,7 @@ def enrich_document_with_ai(doc: Document, summary_data: dict, db: Session) -> N
 
         if matching_case:
             doc.case_id = matching_case.id
+            sync_derived_case(db, doc)
             if matching_proceeding:
                 set_proceeding(db, doc, matching_proceeding.id)
             logger.info(
@@ -802,6 +803,7 @@ def enrich_document_with_ai(doc: Document, summary_data: dict, db: Session) -> N
             )
             db.flush()
             doc.case_id = draft_case.id
+            sync_derived_case(db, doc)
             if draft_proc:
                 set_proceeding(db, doc, draft_proc.id)
             family_context.mark_case(doc, None)

@@ -216,3 +216,24 @@ def test_signal_survives_the_deletion_of_the_unused_draft(db_session, filed):
     assert db_session.get(Proceeding, draft_id) is None
     signal = db_session.get(CostSignal, signal_id)
     assert signal is not None and signal.proceeding_id == p2.id
+
+
+@pytest.mark.integration
+def test_filing_a_triage_document_drops_an_action_item_the_case_already_has(
+    db_session, filed
+):
+    from app.services.document_proceeding import sync_derived_case
+
+    case, doc = filed["case"], filed["doc"]
+    twin = _item(db_session, case, doc, None)
+    twin.source_document_id = None  # the case's own earlier item
+    mine = _item(db_session, case, doc, None)
+    mine.case_id = "_TRIAGE"
+    db_session.flush()
+    mine_id = mine.id
+
+    sync_derived_case(db_session, doc)
+    db_session.commit()
+
+    assert db_session.get(ActionItem, mine_id) is None
+    assert db_session.get(ActionItem, twin.id) is not None

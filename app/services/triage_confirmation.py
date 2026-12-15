@@ -15,6 +15,7 @@ import logging
 from datetime import datetime
 
 from sqlalchemy import func
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
 from app.core.timezone import now_utc
@@ -344,7 +345,10 @@ def confirm_bundle(
 
         # Cascade case/proceeding to ActionItems still parked under _TRIAGE.
         for item in orphaned:
-            item.case_id = case_id
+            # sync_derived_case moved them (or dropped a duplicate the case
+            # already had); one it left behind stays where it is.
+            if sa_inspect(item).was_deleted or item.case_id != case_id:
+                continue
             if proceeding_id is not None and item.proceeding_id is None:
                 item.proceeding_id = proceeding_id
 
