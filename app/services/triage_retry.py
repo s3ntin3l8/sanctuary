@@ -281,7 +281,9 @@ def reset_batch_for_retry(batch, db):
         if doc.proceeding_id:
             p = db.query(Proceeding).filter(Proceeding.id == doc.proceeding_id).first()
             if not p or p.is_draft:
-                doc.proceeding_id = None
+                from app.services.document_proceeding import set_proceeding
+
+                set_proceeding(db, doc, None)
 
         db.execute(
             _text(

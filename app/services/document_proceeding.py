@@ -25,6 +25,11 @@ def set_proceeding(db: Session, doc: Document, new_id: int | None) -> None:
     doc.proceeding_id = new_id
     if doc.id is None:
         return  # not flushed yet: nothing derived from it exists
+    values: dict = {"proceeding_id": new_id}
+    if doc.case_id:
+        # Filed out of the triage inbox: the derived rows were written under
+        # _TRIAGE and the cost views filter by case.
+        values["case_id"] = doc.case_id
 
     for model, extra in (
         (CostSignal, []),
@@ -38,7 +43,7 @@ def set_proceeding(db: Session, doc: Document, new_id: int | None) -> None:
         )
         db.query(model).filter(
             model.source_document_id == doc.id, follows, *extra
-        ).update({"proceeding_id": new_id}, synchronize_session="fetch")
+        ).update(values, synchronize_session="fetch")
 
     # A draft proceeding deleted next must not cascade over a stale collection.
     if old_id is not None:

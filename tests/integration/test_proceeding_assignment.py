@@ -238,3 +238,30 @@ def test_pre_trial_correspondence_attaches_to_existing_out_of_court_proceeding(
 
     assert doc.case_id == case.id
     assert doc.proceeding_id == proc.id
+
+
+def test_set_proceeding_moves_case_of_derived_rows_filed_from_triage(setup):
+    from app.models.database import CostSignal
+    from app.models.enums import CostSignalType
+    from app.services.document_proceeding import set_proceeding
+
+    db, proc, _batch, doc = setup
+    d = doc(DocumentRole.STANDALONE)
+    d.case_id = "_TRIAGE"
+    db.flush()
+    sig = CostSignal(
+        case_id="_TRIAGE",
+        proceeding_id=None,
+        source_document_id=d.id,
+        signal_type=CostSignalType.STREITWERT,
+        amount=1000.0,
+    )
+    db.add(sig)
+    db.flush()
+
+    d.case_id = "PA-1"
+    set_proceeding(db, d, proc.id)
+    db.flush()
+    db.refresh(sig)
+
+    assert (sig.case_id, sig.proceeding_id) == ("PA-1", proc.id)
