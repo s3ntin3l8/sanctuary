@@ -31,7 +31,10 @@ re-resolves every batch that names it as an ancestor, by header or by thread.
 A reply that names no case of its own is filed where its header ancestor is
 (``_inherit_case``): the case is *inherited*, so an Aktenzeichen the reply later
 turns out to print still wins. Only the headers prove "same matter"; the Gmail
-thread fallback never carries a case.
+thread fallback never carries a case. The ancestor's proceeding is a separate
+decision: a reply that ends up in the ancestor's case (inherited, or because it
+already had that case itself) and has no proceeding, no Aktenzeichen of its own
+and is not confirmed takes it, and its family and batch follow.
 """
 
 import logging
@@ -57,6 +60,7 @@ from app.repositories.document_relationship import insert_edge_if_absent, is_rej
 from app.repositories.ingest_batch import IngestBatchRepository
 from app.services import access_service, family_context
 from app.services.intelligence.thread_open_scanner import recompute_thread_open
+from app.services.proceeding_rematch import sync_batch_proceeding
 
 logger = logging.getLogger(__name__)
 
@@ -192,23 +196,23 @@ def _resolve_parent(db: Session, batch: IngestBatch) -> _Parent | None:
 def _inherit_case(
     db: Session, batch: IngestBatch, lead: Document, parent: _Parent
 ) -> None:
-    """File a case-less reply into the case of the ancestor its headers name.
+    """File a reply where the ancestor its headers name is.
 
-    Never through the Gmail-thread fallback, never over a case the reply has
-    (its own reference, inherited from elsewhere, or set by the user), and only
-    into a case the batch's owner may edit.
+    Two decisions, both only through the headers (never the Gmail-thread
+    fallback), never over an edge the user rejected, and only into a case the
+    batch's owner may edit:
+
+    * the case: a case-less reply takes the ancestor's; one with a case of its
+      own (own reference, user) keeps it, one inherited follows the nearest
+      ancestor;
+    * the proceeding: whenever the reply ends up in the ancestor's case, however
+      it got there, and has no proceeding, prints no Aktenzeichen of its own and
+      is not confirmed, it takes the ancestor's proceeding.
     """
     if parent.note == _THREAD_NOTE:
         return
     ancestor = parent.lead
     if not family_context.has_case(ancestor):
-        return
-    # A case the reply earned itself (own reference, user) is final; one it
-    # inherited follows the nearest ancestor, so edge and case stay in step.
-    source = family_context.case_source(lead)
-    if source in ("own", "user") or (
-        source == "inherited" and lead.case_id == ancestor.case_id
-    ):
         return
     # An edge the user rejected says this reply is not part of that matter.
     if is_rejected(
@@ -224,16 +228,32 @@ def _inherit_case(
         return
     if db.get(Case, ancestor.case_id) is None:
         return
-    lead.case_id = ancestor.case_id
-    family_context.mark_case(lead, "inherited")
+
+    # A case the reply earned itself (own reference, user) is final; one it
+    # inherited follows the nearest ancestor, so edge and case stay in step.
+    source = family_context.case_source(lead)
+    keeps_case = source in ("own", "user") or (
+        source == "inherited" and lead.case_id == ancestor.case_id
+    )
+    changed = False
+    if not keeps_case:
+        lead.case_id = ancestor.case_id
+        family_context.mark_case(lead, "inherited")
+        changed = True
     # The ancestor's proceeding is only the reply's when it names none of its own.
     if (
-        ancestor.proceeding_id is not None
+        lead.case_id == ancestor.case_id
+        and ancestor.proceeding_id is not None
         and lead.proceeding_id is None
         and family_context.own_az(lead) is None
+        and lead.confirmed_at is None
     ):
         lead.proceeding_id = ancestor.proceeding_id
+        changed = True
+    if not changed:
+        return
     family_context.propagate_batch(db, batch.id)
+    sync_batch_proceeding(db, batch)
     # "No case assigned" was derived from the old state; the document is filed now.
     from app.services.ingestion.service import refresh_review_reasons
 

@@ -580,3 +580,182 @@ def test_filing_a_reply_clears_its_no_case_review_reason(
 
     assert reply.case_id == case.id
     assert "missing_case_id" not in (reply.review_reasons or [])
+
+
+# --- the parent's proceeding reaches a reply that already has the case ------
+
+
+def _proceeding_parent(db, sample_case, sample_user):
+    from app.models.database import Proceeding
+    from app.models.enums import ProceedingCourtLevel, ProceedingStatus
+
+    case = _owned_case(db, sample_case, sample_user)
+    proc = Proceeding(
+        case_id=case.id,
+        court_name="Amtsgericht Ingolstadt",
+        court_level=ProceedingCourtLevel.AG,
+        az_court="3 C 1/26",
+        status=ProceedingStatus.ACTIVE,
+    )
+    db.add(proc)
+    db.commit()
+    _filed_parent(db, case, sample_user, proceeding_id=proc.id)
+    return case, proc
+
+
+def _reply(db, owner, case_id, **kwargs):
+    reply_b = _batch(db, "<r@x>", in_reply_to="<p@x>", owner_id=owner.id)
+    reply = _doc(db, reply_b, case_id, "reply", **kwargs)
+    return reply_b, reply
+
+
+@pytest.mark.unit
+def test_a_reply_with_its_own_matching_case_takes_the_parents_proceeding(
+    db_session, sample_case, sample_user
+):
+    from app.services import family_context
+
+    case, proc = _proceeding_parent(db_session, sample_case, sample_user)
+    reply_b, reply = _reply(db_session, sample_user, case.id)
+    child = _doc(db_session, reply_b, case.id, "attachment", parent_id=reply.id)
+
+    link_batch(db_session, reply_b.id)
+    db_session.commit()
+    db_session.refresh(reply)
+    db_session.refresh(child)
+    db_session.refresh(reply_b)
+
+    assert family_context.case_source(reply) == "own"  # the case is untouched
+    assert reply.proceeding_id == proc.id
+    assert child.proceeding_id == proc.id
+    assert reply_b.proceeding_id == proc.id
+
+
+@pytest.mark.unit
+def test_a_reply_with_a_user_set_case_takes_the_parents_proceeding(
+    db_session, sample_case, sample_user
+):
+    from app.services import family_context
+
+    case, proc = _proceeding_parent(db_session, sample_case, sample_user)
+    _, reply = _reply(db_session, sample_user, case.id)
+    family_context.mark_case(reply, "user_set")
+    db_session.commit()
+
+    link_batch(db_session, reply.ingest_batch_id)
+    db_session.commit()
+    db_session.refresh(reply)
+
+    assert family_context.case_source(reply) == "user"
+    assert reply.proceeding_id == proc.id
+
+
+@pytest.mark.unit
+def test_a_reply_in_another_case_gets_no_proceeding(
+    db_session, sample_case, sample_user
+):
+    from app.models.database import Case
+    from app.models.enums import CaseStatus, Jurisdiction
+
+    _proceeding_parent(db_session, sample_case, sample_user)
+    db_session.add(
+        Case(
+            id="OTHER-3",
+            title="Other",
+            status=CaseStatus.INTAKE,
+            jurisdiction=Jurisdiction.DE,
+            owner_id=sample_user.id,
+        )
+    )
+    db_session.commit()
+    _, reply = _reply(db_session, sample_user, "OTHER-3")
+
+    link_batch(db_session, reply.ingest_batch_id)
+    db_session.commit()
+    db_session.refresh(reply)
+
+    assert reply.case_id == "OTHER-3"
+    assert reply.proceeding_id is None
+
+
+@pytest.mark.unit
+def test_a_reply_with_its_own_az_or_proceeding_or_confirmation_keeps_its_state(
+    db_session, sample_case, sample_user
+):
+    from datetime import datetime
+
+    from app.models.database import Proceeding
+    from app.models.enums import ProceedingCourtLevel, ProceedingStatus
+
+    case, proc = _proceeding_parent(db_session, sample_case, sample_user)
+    mine = Proceeding(
+        case_id=case.id,
+        court_name="OLG",
+        court_level=ProceedingCourtLevel.OLG,
+        az_court="1 U 5/26",
+        status=ProceedingStatus.ACTIVE,
+    )
+    db_session.add(mine)
+    db_session.commit()
+
+    az_b = _batch(db_session, "<r1@x>", in_reply_to="<p@x>", owner_id=sample_user.id)
+    with_az = _doc(db_session, az_b, case.id, "az", az_court="9 C 9/26")
+    has_b = _batch(db_session, "<r2@x>", in_reply_to="<p@x>", owner_id=sample_user.id)
+    has = _doc(db_session, has_b, case.id, "has", proceeding_id=mine.id)
+    conf_b = _batch(db_session, "<r3@x>", in_reply_to="<p@x>", owner_id=sample_user.id)
+    confirmed = _doc(
+        db_session, conf_b, case.id, "confirmed", confirmed_at=datetime(2026, 1, 1)
+    )
+
+    for b in (az_b, has_b, conf_b):
+        link_batch(db_session, b.id)
+    db_session.commit()
+    for d in (with_az, has, confirmed):
+        db_session.refresh(d)
+
+    assert with_az.proceeding_id != proc.id
+    assert has.proceeding_id == mine.id
+    assert confirmed.proceeding_id is None
+
+
+@pytest.mark.unit
+def test_a_rejected_edge_gives_no_proceeding(db_session, sample_case, sample_user):
+    from app.repositories.document_relationship import reject_edge
+
+    case, proc = _proceeding_parent(db_session, sample_case, sample_user)
+    reply_b, reply = _reply(db_session, sample_user, case.id)
+    link_batch(db_session, reply_b.id)
+    db_session.commit()
+    db_session.refresh(reply)
+    assert reply.proceeding_id == proc.id
+
+    (edge,) = _edges(db_session)
+    reject_edge(db_session, edge)
+    reply.proceeding_id = None
+    db_session.commit()
+
+    link_batch(db_session, reply_b.id)
+    db_session.commit()
+    db_session.refresh(reply)
+    assert reply.proceeding_id is None
+
+
+@pytest.mark.unit
+def test_the_gmail_thread_fallback_gives_no_proceeding(
+    db_session, sample_case, sample_user
+):
+    from app.services.intelligence import thread_header_linker as linker
+
+    case, _ = _proceeding_parent(db_session, sample_case, sample_user)
+    parent = db_session.query(Document).filter_by(title="original").one()
+    reply_b = _batch(db_session, "<r@x>", owner_id=sample_user.id)
+    reply = _doc(db_session, reply_b, case.id, "reply")
+
+    linker._inherit_case(
+        db_session,
+        reply_b,
+        reply,
+        linker._Parent(parent, RelationshipType.REFERENCES, linker._THREAD_NOTE),
+    )
+
+    assert reply.proceeding_id is None
