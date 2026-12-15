@@ -37,6 +37,7 @@ class TriageDocument(BaseModel):
     reference_inherited: bool
     exhibit_label: str | None
     held_for_split: bool
+    proceeding_id: int | None
 
 
 class TriageSubGroup(BaseModel):
@@ -177,6 +178,10 @@ class TriageConfirm(BaseModel):
     new_case_id: str | None = Field(default=None, max_length=64)
     new_case_title: str | None = Field(default=None, max_length=255)
     proceeding_id: int | None = None
+    # With ``batch_id`` and ``assign_case``: file only this document of the
+    # bundle under ``proceeding_id`` (the pick is kept against automatic
+    # re-filing). Absent: the whole bundle follows the pick.
+    document_id: int | None = None
 
 
 class ConfirmedCase(BaseModel):
@@ -185,9 +190,22 @@ class ConfirmedCase(BaseModel):
     action: Literal["created", "assigned", "ratified"]
 
 
+class ConfirmedProceeding(BaseModel):
+    """How a proceeding pick came out, for the toast."""
+
+    id: int
+    az_court: str | None
+    scope: Literal["document", "bundle"]
+    # Documents of the bundle now in the proceeding / in another one / in total.
+    filed: int
+    kept_own: int
+    total: int
+
+
 class TriageConfirmResult(BaseModel):
     bundle: TriageBundle | None
     case: ConfirmedCase
+    proceeding: ConfirmedProceeding | None = None
 
 
 class BatchKeys(BaseModel):

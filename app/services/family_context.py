@@ -29,7 +29,11 @@ from sqlalchemy.orm import Session
 
 from app.models.database import Document, IngestBatch, Proceeding
 from app.models.enums import DocumentRole, DocumentStatus, DocumentType, OriginatorType
-from app.services.document_proceeding import set_proceeding, sync_derived_case
+from app.services.document_proceeding import (
+    proceeding_user_set,
+    set_proceeding,
+    sync_derived_case,
+)
 from app.services.ingestion.extractors import normalize_az_court
 
 CaseSource = Literal["own", "inherited", "user"]
@@ -253,8 +257,11 @@ def propagate(db: Session, doc: Document) -> list[Document]:
         before = m.proceeding_id
         current = db.get(Proceeding, m.proceeding_id) if m.proceeding_id else None
         if current is not None and current.case_id != case_id:
-            set_proceeding(db, m, None)
+            # A choice in another case is void once the document moved here.
+            set_proceeding(db, m, None, by_user=True)
             current = None
+        if proceeding_user_set(m):
+            continue
         az = own_az(m)
         # Only when the relay itself has a proceeding; without one the members
         # fall through to the observed-AZ rule below.
@@ -399,7 +406,12 @@ def propagate_batch(db: Session, batch_id: int) -> list[Document]:
     # letter, another bundle, an action item, a cost) keeps it for the exhibit.
     seeded: dict[int, tuple[Proceeding, list[Document]]] = {}
     for d in docs:
-        if d.proceeding_id is None or not is_exhibit(d) or d.confirmed_at:
+        if (
+            d.proceeding_id is None
+            or not is_exhibit(d)
+            or d.confirmed_at
+            or proceeding_user_set(d)
+        ):
             continue
         proc = db.get(Proceeding, d.proceeding_id)
         if proc is not None and proc.is_draft and proc.az_court == own_az(d):
