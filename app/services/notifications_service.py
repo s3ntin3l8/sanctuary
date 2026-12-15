@@ -110,6 +110,8 @@ def build_notifications(db: Session, user: User) -> NotificationsView:
                 ActionItem.source_document_id.in_(doc_ids),
                 ActionItem.action_type == ActionItemType.PAYMENT_DUE,
                 ActionItem.status == ActionItemStatus.OPEN,
+                ActionItem.superseded.is_(False),
+                or_(ActionItem.addressee == "user", ActionItem.addressee.is_(None)),
             )
         }
     overdue_costs = [
