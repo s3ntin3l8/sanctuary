@@ -362,6 +362,30 @@ def test_party_line_birth_date_is_ignored():
 
 
 @pytest.mark.unit
+def test_cited_decision_is_not_picked_by_the_last_resort_scan():
+    for content in (
+        "Die Rüge bleibt erfolglos (vgl. BVerfG, Beschluss vom 27.10.1998 - 1 BvR 2306/96).",
+        "Nach dem Urteil des BVerfG vom 27.10.1998 ist die Klage abzuweisen.",
+        "BVerfG, 1 BvR 2306/96 vom 27.10.1998",
+    ):
+        assert extract_issued_date(content, "scan.pdf")["value"] is None
+
+
+@pytest.mark.unit
+def test_closing_line_with_contact_text_is_not_a_party_line():
+    content = "Bad Tölz, 20.02.2026, Tel. 08171 12345"
+    assert extract_issued_date(content, "x.pdf")["value"] == _day(2026, 2, 20)
+    assert date_in_text(_day(2026, 2, 20), content)
+    content = "Ihr Schreiben, 03.04.2026, Az. 3 C 12/26"
+    assert extract_issued_date(content, "x.pdf")["value"] == _day(2026, 4, 3)
+
+
+@pytest.mark.unit
+def test_implausible_filename_date_is_not_used_alone():
+    assert extract_issued_date("no dates", "Anlage_12_09_1981.pdf")["value"] is None
+
+
+@pytest.mark.unit
 def test_own_heading_beschluss_vom_keeps_working():
     content = (
         "## Beschluss vom 12.03.2026\n\nIn der Sache ... Beschluss vom 01.02.2025 ..."
@@ -426,7 +450,7 @@ def test_extraction_then_metadata_apply_agree_on_the_filename_date(db_session):
 @pytest.mark.unit
 def test_weak_text_date_yields_to_model_date_the_filename_confirms(db_session):
     doc = _extracted_doc(db_session, _CITING, "scan.pdf")
-    assert doc.issued_date == _day(1998, 10, 27)  # last resort, no file name date
+    assert doc.issued_date is None  # the cited date is no candidate, no file name date
 
     # the file is renamed (or the stored date predates the file-name rule)
     doc.original_filename = "letter_15_06_26.pdf"

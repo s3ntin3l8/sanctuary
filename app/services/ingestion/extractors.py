@@ -138,11 +138,13 @@ _BIRTHDATE_RE = re.compile(
 
 # A party line prints the birth date between name and address without a label:
 # "Erika Muster, 06.09.1981, Musterweg 1". Two capitalised words, the date, then a
-# street + number or a postcode; the name and the comma stay.
+# street (a street-type suffix) + number or a postcode; the name and the comma stay.
+# Label-plus-number text ("Tel. 08171", "Az. 3 C", "Betrag 100") is no address.
 _PARTY_BIRTHDATE_RE = re.compile(
     r"([A-ZÄÖÜ][\wäöüß-]+[ \t]+[A-ZÄÖÜ][\wäöüß-]+[ \t]*,[ \t]*)"
     r"\d{1,2}\.\d{1,2}\.\d{4}"
-    r"(?=[ \t]*,[ \t]*(?:[A-ZÄÖÜ][\wäöüß.-]*(?:[ \t]+[\wäöüß.-]+)*?[ \t]+\d|\d{5}\b))"
+    r"(?=[ \t]*,[ \t]*(?:(?i:[^\n,\d]{0,40}?(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|stieg|pfad))"
+    r"[ \t]*\d|\d{5}\b))"
 )
 
 
@@ -227,13 +229,23 @@ _AM_FOLGENDEN_RE = re.compile(
 _VOM_RE = re.compile(rf"\b(?:vom|from){_ANCHOR_GAP}({_DATE_NUM})", re.IGNORECASE)
 
 
+# A file number before the date: "BVerfG, 1 BvR 2306/96 vom 27.10.1998", "Az. 3 C 12/26 vom".
+_FILE_NUMBER_BEFORE_RE = re.compile(
+    r"\bAz\.|\b\d{1,3}\s?[A-Za-zÄÖÜäöü]{1,5}\s?\d{1,5}\s?/\s?\d{2,4}\b"
+)
+
+
 def _is_cited_vom(text: str, match: re.Match[str]) -> bool:
     """Whether a "vom <date>" names another decision instead of dating this one."""
     line_start = text.rfind("\n", 0, match.start()) + 1
     before = text[line_start : match.start()]
     if _OWN_HEADING_RE.match(before):
         return False  # the document's own heading
-    if _CITATION_MARK_RE.search(before) or _DECISION_NOUN_RE.search(before):
+    if (
+        _CITATION_MARK_RE.search(before)
+        or _DECISION_NOUN_RE.search(before)
+        or _FILE_NUMBER_BEFORE_RE.search(before)
+    ):
         return True
     return bool(_FILE_NUMBER_AFTER_RE.match(text[match.end() : match.end() + 40]))
 
@@ -310,10 +322,16 @@ def extract_issued_date(content: str, filename: str) -> DateExtractionResult:
     own = _AM_FOLGENDEN_RE.search(text)
     if own:
         candidates.append(own.group(1))
+    # Cited dates are blanked so the last-resort scan cannot pick them up again.
+    masked = text
+    own_vom_found = False
     for match in _VOM_RE.finditer(text):
-        if not _is_cited_vom(text, match):
+        if _is_cited_vom(text, match):
+            start, end = match.span(1)
+            masked = masked[:start] + " " * (end - start) + masked[end:]
+        elif not own_vom_found:
             candidates.append(match.group(1))
-            break
+            own_vom_found = True
 
     for raw in candidates:
         value = _utc_date(raw)
@@ -339,7 +357,7 @@ def extract_issued_date(content: str, filename: str) -> DateExtractionResult:
     # A file name with a plausible date beats it: the first date of a letter is
     # often a cited decision.
     if not value:
-        first = re.search(rf"({_DATE_NUM})", text)
+        first = re.search(rf"({_DATE_NUM})", masked)
         if first:
             value = _utc_date(first.group(1))
             if value:
@@ -351,7 +369,7 @@ def extract_issued_date(content: str, filename: str) -> DateExtractionResult:
                     confidence = "low"
 
     if not value:
-        value = _filename_date(filename)
+        value = plausible_filename_date(filename)
         if value:
             confidence = "low"
             weak = True
@@ -364,16 +382,16 @@ def issued_date_is_weak(content: str, filename: str, current: datetime | None) -
     the text (no anchor, no closing line) or the file name's."""
     if current is None:
         return False
+    from_name = plausible_filename_date(filename)
+    if from_name is not None and from_name.date() == current.date():
+        return True
     from_text = extract_issued_date(content, "")
     text_date = from_text["value"]
-    if (
+    return bool(
         from_text["weak"]
         and text_date is not None
         and text_date.date() == current.date()
-    ):
-        return True
-    from_name = _filename_date(filename or "")
-    return from_name is not None and from_name.date() == current.date()
+    )
 
 
 _LETTERHEAD_RE = re.compile(
