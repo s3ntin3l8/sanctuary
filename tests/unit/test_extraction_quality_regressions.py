@@ -244,6 +244,22 @@ def test_sender_strips_single_underscore_and_split_bold_label():
         extract_sender("Amtsgericht Musterstadt _")["value"]
         == "Amtsgericht Musterstadt"
     )
+    assert (
+        extract_sender("_Amtsgericht Musterstadt_")["value"]
+        == "Amtsgericht Musterstadt"
+    )
+    assert (
+        extract_sender("Seite 2 __Amtsgericht Musterstadt__")["value"]
+        == "Amtsgericht Musterstadt"
+    )
+
+
+@pytest.mark.unit
+def test_sender_prose_starting_with_an_is_not_a_recipient_block():
+    assert (
+        extract_sender("An der Immobilie\nAmtsgericht Musterstadt")["value"]
+        == "Amtsgericht Musterstadt"
+    )
 
 
 @pytest.mark.unit

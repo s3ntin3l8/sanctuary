@@ -267,11 +267,11 @@ def extract_issued_date(content: str, filename: str) -> DateExtractionResult:
 
 
 _LETTERHEAD_RE = re.compile(
-    r"^.{0,120}?\b("
+    r"^.{0,120}?(?<![^\W_])("
     r"Amtsgericht|Landgericht|Oberlandesgericht|Bundesgerichtshof|"
     r"Verwaltungsgericht|Finanzgericht|Sozialgericht|Arbeitsgericht|"
     r"Rechtsanw(?:alt|ältin|älte)|Kanzlei|Notar(?:iat)?"
-    r")\b.*$",
+    r")(?![^\W_]).*$",
     re.MULTILINE | re.IGNORECASE,
 )
 
@@ -295,7 +295,11 @@ def infer_court_level(court_name: str | None) -> ProceedingCourtLevel | None:
     return None
 
 
-_RECIPIENT_LINE_RE = re.compile(r"^[#*_>\s]*An\b", re.IGNORECASE)
+# An addressee header ("An", "An:", "An das …"), not prose that starts with "An der …".
+_RECIPIENT_LINE_RE = re.compile(
+    r"^[#*_>\s]*An(?:[\s*_]*:|[\s*_]*$|[*_]*\s+(?:das|den|die|dem)\b[^.!?]{0,60}$)",
+    re.IGNORECASE,
+)
 _VON_HEADER_RE = re.compile(
     r"^[ \t>*_#]*von[ \t*_#]*:[ \t*_]*([^\n\r]+)", re.IGNORECASE | re.MULTILINE
 )
