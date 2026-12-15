@@ -578,7 +578,6 @@ export function useSlicingConfirm(scope: SliceScope) {
     // The source is gone and its parts are new: the page navigates by router, so refresh what
     // a full page load used to.
     onSuccess: () => {
-      queryClient.removeQueries({ queryKey: ['slicing', scope.kind, scope.id] })
       for (const key of ['triage', 'case', 'document', 'shell', 'worker-queue']) {
         queryClient.invalidateQueries({ queryKey: [key] })
       }

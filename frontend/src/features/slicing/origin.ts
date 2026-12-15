@@ -39,7 +39,15 @@ export function crumbLabel(path: string): string {
   const hud = /^\/document\/(\d+)/.exec(name)
   if (hud) return `d-${hud[1]} ›`
   const kase = /^\/cases\/([^/]+)/.exec(name)
-  if (kase?.[1]) return `${decodeURIComponent(kase[1])} ›`
+  if (kase?.[1]) {
+    let id = kase[1]
+    try {
+      id = decodeURIComponent(id)
+    } catch {
+      // A malformed escape keeps the raw segment.
+    }
+    return `${id} ›`
+  }
   if (name === '/triage') return 'Triage ›'
   return 'Back ›'
 }
