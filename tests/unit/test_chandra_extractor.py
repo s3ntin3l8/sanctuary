@@ -422,3 +422,246 @@ def _done(value):
     fut: Future = Future()
     fut.set_result(value)
     return fut
+
+
+# ---------------------------------------------------------------------------
+# Page retries (stubbed HTTP transport)
+# ---------------------------------------------------------------------------
+
+_OK_BODY = {"choices": [{"message": {"content": "<p>page text</p>"}}]}
+
+
+def _run_with_transport(handler, *, page_count=1, backoff=0.01, **kwargs):
+    """Run extract_with_chandra against an httpx.MockTransport ``handler``."""
+    import httpx
+
+    real_client = httpx.Client
+
+    def _client(**kw):
+        return real_client(transport=httpx.MockTransport(handler), **kw)
+
+    with (
+        _patch_render(page_count),
+        patch("httpx.Client", side_effect=_client),
+        patch(
+            "app.services.ingestion.chandra_extractor.model_gate",
+            side_effect=_fake_gate,
+        ),
+        patch(
+            "app.services.ingestion.chandra_extractor.ocr_slot", side_effect=_fake_gate
+        ),
+        patch(
+            "app.services.ingestion.chandra_extractor."
+            "CHANDRA_PAGE_RETRY_BACKOFF_SECONDS",
+            backoff,
+        ),
+        patch(
+            "app.services.ingestion.ocr_crosscheck.second_opinion", return_value=None
+        ),
+    ):
+        return extract_with_chandra(
+            "doc.pdf", ocr_config=_OCR_CFG, max_workers=1, **kwargs
+        )
+
+
+@pytest.mark.unit
+def test_a_page_that_fails_once_with_503_is_retried_and_succeeds():
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json=_OK_BODY)
+
+    result = _run_with_transport(handler)
+    assert len(calls) == 2
+    assert result["metadata"]["page_failures"] == []
+    assert "page text" in result["content"]
+
+
+@pytest.mark.unit
+def test_a_connection_error_is_retried():
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.ConnectError("refused")
+        return httpx.Response(200, json=_OK_BODY)
+
+    result = _run_with_transport(handler)
+    assert len(calls) == 2
+    assert result["metadata"]["page_failures"] == []
+
+
+@pytest.mark.unit
+def test_a_400_is_tried_once():
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        # Page 1 is rejected; page 2 is fine, so the document survives.
+        return (
+            httpx.Response(400)
+            if len(calls) == 1
+            else httpx.Response(200, json=_OK_BODY)
+        )
+
+    result = _run_with_transport(handler, page_count=2)
+    assert len(calls) == 2  # one try for the 400, one for page 2
+    assert result["metadata"]["page_failures"] == [1]
+
+
+@pytest.mark.unit
+def test_a_page_that_keeps_failing_is_listed_after_the_retries():
+    import httpx
+
+    from app.config import CHANDRA_PAGE_RETRIES
+
+    # Page 1 fails on every attempt, then page 2 succeeds (call order).
+    state = {"n": 0}
+
+    def ordered(request):
+        state["n"] += 1
+        if state["n"] <= 1 + CHANDRA_PAGE_RETRIES:
+            return httpx.Response(429)
+        return httpx.Response(200, json=_OK_BODY)
+
+    result = _run_with_transport(ordered, page_count=2)
+    assert state["n"] == 1 + CHANDRA_PAGE_RETRIES + 1
+    assert result["metadata"]["page_failures"] == [1]
+
+
+@pytest.mark.unit
+def test_the_document_deadline_stops_retries():
+    import time
+
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(503)
+
+    started = time.perf_counter()
+    with (
+        patch("app.services.ingestion.chandra_extractor.CHANDRA_PAGE_RETRIES", 50),
+        pytest.raises(Exception, match="failed OCR"),
+    ):
+        # A 30 s backoff: only the document deadline can end the loop in time.
+        _run_with_transport(handler, backoff=30.0, document_deadline=0.3)
+    assert time.perf_counter() - started < 5
+    assert len(calls) == 1
+
+
+@pytest.mark.unit
+def test_ocr_slot_is_released_while_waiting_to_retry():
+    import httpx
+
+    events: list[str] = []
+
+    @contextlib.contextmanager
+    def _slot(**_k):
+        events.append("acquire")
+        try:
+            yield
+        finally:
+            events.append("release")
+
+    def handler(request):
+        events.append("call")
+        if events.count("call") == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json=_OK_BODY)
+
+    import app.services.ingestion.chandra_extractor as mod
+
+    real_client = httpx.Client
+    with (
+        _patch_render(1),
+        patch(
+            "httpx.Client",
+            side_effect=lambda **kw: real_client(
+                transport=httpx.MockTransport(handler), **kw
+            ),
+        ),
+        patch.object(mod, "model_gate", side_effect=_fake_gate),
+        patch.object(mod, "ocr_slot", side_effect=_slot),
+        patch.object(mod, "CHANDRA_PAGE_RETRY_BACKOFF_SECONDS", 0.01),
+        patch(
+            "app.services.ingestion.ocr_crosscheck.second_opinion", return_value=None
+        ),
+    ):
+        extract_with_chandra("doc.pdf", ocr_config=_OCR_CFG, max_workers=1)
+    assert events[:5] == ["acquire", "call", "release", "acquire", "call"]
+
+
+@pytest.mark.unit
+def test_the_status_code_is_logged(caplog):
+    import httpx
+
+    def handler(request):
+        return httpx.Response(400)
+
+    with caplog.at_level("WARNING"), pytest.raises(Exception, match="failed OCR"):
+        _run_with_transport(handler)
+    assert any("HTTP status 400" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.unit
+def test_a_failure_after_the_http_call_is_logged(caplog):
+    import httpx
+
+    def handler(request):
+        return httpx.Response(200, json=_OK_BODY)
+
+    with (
+        caplog.at_level("WARNING"),
+        patch(
+            "app.services.ingestion.chandra_extractor._html_to_markdown",
+            side_effect=RecursionError("deep"),
+        ),
+        pytest.raises(Exception, match="failed OCR"),
+    ):
+        _run_with_transport(handler)
+    assert any(
+        "chandra OCR failed on page 1" in r.getMessage()
+        and "RecursionError" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+@pytest.mark.unit
+def test_a_failure_after_a_retried_http_call_is_logged(caplog):
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json=_OK_BODY)
+
+    with (
+        caplog.at_level("WARNING"),
+        patch(
+            "app.services.ingestion.chandra_extractor._html_to_markdown",
+            side_effect=RecursionError("deep"),
+        ),
+        pytest.raises(Exception, match="failed OCR"),
+    ):
+        _run_with_transport(handler)
+    assert len(calls) == 2
+    assert any(
+        "RecursionError" in r.getMessage() and "retrying" not in r.getMessage()
+        for r in caplog.records
+    )

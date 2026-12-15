@@ -904,3 +904,26 @@ def test_triage_feed_order_ignores_the_order_rows_are_read_in(
             if b.key in expected
         ]
         assert ours == expected
+
+
+@pytest.mark.unit
+def test_ocr_pages_failed_reason_appears_and_clears(db_session):
+    doc = Document(
+        title="Motion",
+        content="content",
+        case_id="_TRIAGE",
+        role=DocumentRole.COVER_LETTER,
+        originator_type=OriginatorType.COURT,
+        meta={"extractor": "chandra-ocr-2", "page_failures": [1, 3]},
+    )
+    db_session.add(doc)
+    db_session.commit()
+    assert "ocr_pages_failed" in compute_review_reasons(doc)
+
+    # A re-extraction that reads every page rewrites the list.
+    doc.meta = {"extractor": "chandra-ocr-2", "page_failures": []}
+    assert "ocr_pages_failed" not in compute_review_reasons(doc)
+
+    # Documents stored before the key existed (or by Docling) have none.
+    doc.meta = {}
+    assert "ocr_pages_failed" not in compute_review_reasons(doc)

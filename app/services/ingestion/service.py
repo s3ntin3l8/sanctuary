@@ -285,6 +285,11 @@ def compute_review_reasons(doc: Document) -> list[str]:
     if doc.meta and doc.meta.get("ocr_unverified_pages"):
         reasons.append("ocr_unverified")
 
+    # Pages the OCR endpoint failed on even after retries: their text is
+    # missing from the document. A re-extraction rewrites ``page_failures``.
+    if doc.meta and doc.meta.get("page_failures"):
+        reasons.append("ocr_pages_failed")
+
     return list(dict.fromkeys(reasons))
 
 
