@@ -544,3 +544,30 @@ def test_citation_with_date_before_file_number_is_still_ignored():
     assert extract_issued_date(text, "letter_15_06_26.pdf")["value"] == _day(
         2026, 6, 15
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Das Gericht folgt BVerfG, 1 BvR 2306/96, 27.10.1998.",
+        "Die Rüge bleibt erfolglos (BVerfG, 1 BvR 2306/96, 27.10.1998).",
+    ],
+)
+def test_docket_first_citation_without_vgl_is_ignored(content):
+    assert extract_issued_date(content, "scan.pdf")["value"] is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("year", [2020, 2021])
+def test_old_closing_line_with_unlisted_label_is_no_party_line(year):
+    text = f"Bad Homburg, 20.02.{year}, Haus 4"
+    assert extract_issued_date(text, "x.pdf")["value"] == _day(year, 2, 20)
+    assert date_in_text(_day(year, 2, 20), text)
+
+
+@pytest.mark.unit
+def test_recent_date_in_a_party_line_is_not_blanked():
+    # A date from the last 18 years is not a birth date: the party-line rule leaves it.
+    text = "Antragstellerin: Lena Muster, 12.03.2023, Musterweg 1"
+    assert date_in_text(_day(2023, 3, 12), text)

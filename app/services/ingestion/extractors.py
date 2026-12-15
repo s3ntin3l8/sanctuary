@@ -157,9 +157,9 @@ _PARTY_BIRTHDATE_RE = re.compile(
 def _strip_birthdates(content: str) -> str:
     """Blank the dates of birth in ``content`` (labelled or in a party line)."""
     content = _BIRTHDATE_RE.sub(" ", content or "")
-    # A birth date is never from the last few years: "Bad Homburg, 20.02.2026, Raum 12"
-    # is a closing line, not a party line.
-    latest_birth_year = datetime.now(UTC).year - 5
+    # A party is an adult: "Bad Homburg, 20.02.2021, Raum 12" is a closing line, not
+    # a party line, however old the letter.
+    latest_birth_year = datetime.now(UTC).year - 18
 
     def _blank(match: re.Match[str]) -> str:
         if int(match.group(2)) > latest_birth_year:
@@ -269,16 +269,28 @@ def _is_cited_vom(text: str, match: re.Match[str]) -> bool:
     return bool(_FILE_NUMBER_AFTER_RE.match(text[match.end() : match.end() + 40]))
 
 
+# A date right after a file number: "BVerfG, 1 BvR 2306/96, 27.10.1998". A file number
+# the line labels as its own ("Az. 5 C 123/26, 10.06.2026") is not a citation.
+_DOCKET_THEN_END_RE = re.compile(
+    rf"((?:Az\.?|Aktenzeichen|Geschäftszeichen|Gz\.?)[\s*_:]*)?{_DOCKET}[\s,;:–-]*$",
+    re.IGNORECASE,
+)
+
+
 def _blank_cited_dates(line: str) -> str:
     """Blank the dates of a line that belong to a citation: any date after
-    "vgl."/"siehe", and a date directly followed by a file number. Other dates of
-    the line (own reference, table cells, "Termin ...") stay."""
+    "vgl."/"siehe", a date directly followed by a file number and a date directly
+    after an unlabelled file number. Other dates of the line (own reference, table
+    cells, "Termin ...") stay."""
     mark = _CITATION_MARK_RE.search(line)
     mark_end = mark.end() if mark else len(line)
 
     def _sub(m: re.Match[str]) -> str:
         after = line[m.end() : m.end() + 40]
         if m.start() >= mark_end or _FILE_NUMBER_AFTER_RE.match(after):
+            return " " * len(m.group(0))
+        docket = _DOCKET_THEN_END_RE.search(line[: m.start()])
+        if docket and not docket.group(1):
             return " " * len(m.group(0))
         return m.group(0)
 
