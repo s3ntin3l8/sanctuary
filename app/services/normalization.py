@@ -186,3 +186,21 @@ def build_party_canonical_map(case: Case | None) -> dict[str, str]:
                 if key and key not in mapping:
                     mapping[key] = canonical
     return mapping
+
+
+def party_name_keys(name: str) -> set[str]:
+    """Every dedup key a person or organisation name can match under.
+
+    Person and organisation normalisation, plus the reversed token order of a
+    two-token name ("Yingying Liu" / "Liu Yingying"). Empty for a blank name.
+    """
+    keys: set[str] = set()
+    for entity_type in (EntityType.PERSON, EntityType.ORGANIZATION):
+        key = normalize_entity_name(name or "", entity_type)
+        if key:
+            keys.add(key)
+    for key in list(keys):
+        tokens = key.replace(",", " ").split()
+        if len(tokens) == 2:
+            keys.add(f"{tokens[1]} {tokens[0]}")
+    return keys
