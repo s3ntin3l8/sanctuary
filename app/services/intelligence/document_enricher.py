@@ -491,17 +491,15 @@ def _apply_relay_filing(db: Session, doc: Document) -> None:
     METADATA and BATCH_ANALYSIS propagate before ``document_type``/``court_relay``
     exist, so the ordinary "own Aktenzeichen wins" rule ran. Runs for the relay
     and for each enclosure enriched after it, so either order gives the same
-    result. The family root row is locked first: enclosures enriched
-    concurrently serialise here and each sees the others' writes. Documents a
+    result. The family heads are locked first: enclosures enriched
+    concurrently serialise on it (``enrich`` takes the lock before writing). Documents a
     person confirmed are never moved (``propagate`` skips them). Does not commit.
     """
     from app.services.proceeding_rematch import sync_batch_proceeding
 
-    root = family_context.family_root(doc)
-    if not family_context.is_relay(root):
+    if family_context.relay_head(db, doc) is None:
         return
     db.flush()
-    db.query(Document.id).filter(Document.id == root.id).with_for_update().one()
     family_context.propagate(db, doc)
     if doc.ingest_batch_id:
         sync_batch_proceeding(db, db.get(IngestBatch, doc.ingest_batch_id))
@@ -579,8 +577,15 @@ def enrich(doc_id: int) -> None:
         if not doc:
             logger.warning(f"Doc {doc_id} disappeared before write phase")
             return
+        # Lock the family before anything is written (a dirtied row would be
+        # locked ahead of the heads) and reload it, so what another writer
+        # committed meanwhile (a confirmation) is not overwritten.
+        family_context.lock_family(db, doc)
         _apply_enrichment(doc, result, db=db)
         _apply_relay_filing(db, doc)
+        # The filing may have moved the document: action items follow it.
+        case_id = doc.case_id
+        proceeding_id = doc.proceeding_id
 
         from app.services.intelligence.action_items import (
             create_from_payload,

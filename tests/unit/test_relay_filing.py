@@ -151,3 +151,63 @@ def test_a_non_relay_cover_leaves_its_exhibit_under_its_own_az(db_session, sampl
     _enrich(db_session, enc1, PLAIN_RESULT)
 
     assert db_session.get(Document, enc1.id).proceeding_id == other.id
+
+
+def test_a_relay_heading_a_sub_group_files_a_member_outside_its_parent_tree(
+    db_session, sample_case
+):
+    """Triage can group documents without touching parent_id; the family is
+    then the sub-group, and its relay head still governs the late enclosure."""
+    from app.models.database import BatchSubGroup
+
+    batch, cover, enc1, enc2, live, _other = _family(
+        db_session, sample_case, FOREIGN_AZ
+    )
+    group = BatchSubGroup(batch_id=batch.id)
+    db_session.add(group)
+    db_session.flush()
+    # enc1's parent chain ends at enc2, never at the cover: only the sub-group
+    # ties it to the relay.
+    enc2.parent_id = None
+    enc1.parent_id = enc2.id
+    for d in (cover, enc1, enc2):
+        d.sub_group_id = group.id
+    db_session.commit()
+
+    _enrich(db_session, cover, RELAY_RESULT)
+    _enrich(db_session, enc1, PLAIN_RESULT)
+
+    assert db_session.get(Document, enc1.id).proceeding_id == live.id
+
+
+def test_action_item_follows_the_proceeding_the_relay_filing_set(
+    db_session, sample_case
+):
+    from app.models.database import ActionItem
+
+    _batch, cover, enc1, _enc2, live, _other = _family(
+        db_session, sample_case, FOREIGN_AZ
+    )
+    enc1.originator_type = OriginatorType.COURT
+    db_session.commit()
+    _enrich(db_session, cover, RELAY_RESULT)
+    enc1.proceeding_id = None
+    db_session.commit()
+
+    _enrich(
+        db_session,
+        enc1,
+        {
+            "action_items": [
+                {
+                    "description": "Stellung nehmen",
+                    "action_type": "deadline",
+                    "due_date": "2026-12-01",
+                    "addressee": "user",
+                }
+            ]
+        },
+    )
+
+    items = db_session.query(ActionItem).filter_by(source_document_id=enc1.id).all()
+    assert all(i.proceeding_id == live.id for i in items)

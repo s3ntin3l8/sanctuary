@@ -309,8 +309,8 @@ def confirm_bundle(
         # when the relay itself ends up in the chosen proceeding. Relays go
         # first so their members can read the outcome.
         def _relay_root(d: Document) -> Document | None:
-            root = family_context.family_root(d)
-            return root if root.id != d.id and family_context.is_relay(root) else None
+            head = family_context.relay_head(db, d)
+            return head if head is not None and head.id != d.id else None
 
         ordered = sorted(docs, key=lambda d: _relay_root(d) is not None)
         for doc in ordered:
