@@ -14,7 +14,7 @@ from typing import Literal
 
 from sqlalchemy.orm import Session
 
-from app.models.database import Case, Document, Proceeding, User
+from app.models.database import Case, Document, LegalCost, Proceeding, User
 from app.models.enums import (
     OriginatorType,
     RelationshipConfidence,
@@ -24,6 +24,7 @@ from app.repositories.case import CaseRepository
 from app.schemas.case_detail import EvidenceProposalView
 from app.schemas.document_review import (
     ActionView,
+    BookedCostView,
     CaseRef,
     CostSignalView,
     DocumentReader,
@@ -69,6 +70,24 @@ METADATA_FIELDS = (
     ("significance_tier", "Tier"),
     ("az_court", "AZ"),
 )
+
+
+def booked_costs(doc: Document) -> list[LegalCost]:
+    """Ledger rows booked from this document (invoice, advance), oldest first."""
+    return sorted(doc.legal_costs, key=lambda c: c.id)
+
+
+def booked_cost_view(c: LegalCost) -> BookedCostView:
+    return BookedCostView(
+        id=c.id,
+        category=c.category,
+        title=c.title,
+        amount_net=c.amount_net,
+        amount_gross=c.amount_gross,
+        status=c.status,
+        due_at=c.due_at,
+        auto_created=c.auto_created,
+    )
 
 
 def case_ref(case: Case) -> CaseRef:
@@ -400,6 +419,7 @@ def review_fields(db: Session, user: User, doc: Document) -> tuple[dict, dict]:
             )
             for s in doc.cost_signals
         ],
+        "booked_costs": [booked_cost_view(c) for c in booked_costs(doc)],
         "reactions": [
             ReactionView(
                 reaction=r.reaction,

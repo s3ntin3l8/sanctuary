@@ -67,7 +67,7 @@ def review_document(document_id: str, document_label: str, hint: str) -> str:
         "Then check the AI's own output for this document the way the "
         "audit_case prompt describes (OCR, filing, originator, relay, tier, "
         "type, summary, relationships, claims, proposals, action items, "
-        "cost signals, entities) and record one review_output per item you "
+        "cost signals and booked costs, entities) and record one review_output per item you "
         "checked, agree included, citing the passage.\n\n" + hint
     )
 
@@ -92,7 +92,8 @@ def audit_case(case_id: str, case_label: str, hint: str) -> str:
         "findings start `established` (claim).\n"
         "7. Pending evidence and merge proposals "
         "(claim_evidence_proposal, claim_merge_proposal).\n"
-        "8. Action items and cost signals (action_item, cost_signal).\n"
+        "8. Action items, cost signals and booked costs: an invoice shows its "
+        "ledger row in booked_costs, not as a signal (action_item, cost_signal).\n"
         "9. Entities (entity).\n"
         "10. The case brief, including whether it is marked stale "
         "(case_brief).\n\n"

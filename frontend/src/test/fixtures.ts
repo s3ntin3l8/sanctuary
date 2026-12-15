@@ -526,6 +526,7 @@ export const documentReview: Schemas['DocumentReview'] = {
       issued_at: null,
     },
   ],
+  booked_costs: [],
   reactions: [],
   bundle_prev_id: 2210,
   bundle_next_id: 2212,

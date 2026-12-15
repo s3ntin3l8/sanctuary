@@ -13,7 +13,7 @@ import {
 } from '../../api/costs'
 import { formatEur } from '../../format'
 import { civilDay, dayToApi, formatShortDate } from '../../time'
-import { Badge, type Tone } from '../../ui/Badge'
+import { Badge } from '../../ui/Badge'
 import { Button } from '../../ui/Button'
 import { Field, inputClass } from '../../ui/Field'
 import { Icon } from '../../ui/Icon'
@@ -21,24 +21,7 @@ import { Modal } from '../../ui/Modal'
 import { QueryState } from '../../ui/QueryState'
 import { Toggle } from '../../ui/Toggle'
 import { useToast } from '../../ui/toast'
-
-const CATEGORIES: [Schemas['CostCategory'], string][] = [
-  ['gerichtskosten', 'Court fees (GKG)'],
-  ['anwaltskosten', 'Own lawyer (RVG)'],
-  ['anwaltskosten_gegner', 'Opposing lawyer'],
-  ['sachverstaendiger', 'Expert (JVEG)'],
-  ['vorschuss', 'Advance'],
-  ['vollstreckung', 'Enforcement'],
-  ['auslagen', 'Expenses'],
-  ['sonstiges', 'Other'],
-]
-const STATUS_TONE: Record<string, Tone> = {
-  offen: 'warning',
-  bezahlt: 'success',
-  erstattet: 'success',
-  teilweise: 'warning',
-  strittig: 'danger',
-}
+import { CATEGORIES, STATUS_TONE } from './labels'
 
 /** The ledger: every booked cost across the caller's cases, with overdue and due-soon alerts. */
 export function CostsPage() {

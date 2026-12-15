@@ -14,11 +14,14 @@ from app.models.database import (
     DocumentPipelineStage,
     DocumentRelationship,
     IngestBatch,
+    LegalCost,
     User,
 )
 from app.models.enums import (
     ActionItemType,
     CaseStatus,
+    CostCategory,
+    CostStatus,
     IngestBatchSourceType,
     IngestBatchStatus,
     PipelineStage,
@@ -878,3 +881,49 @@ def test_review_reference_reports_what_the_family_supplies(db_session, sample_ca
     # Nothing is copied into what the page says.
     body = client.get(f"/api/v1/documents/{exhibit.id}/review").json()
     assert body["az_court"] is None and body["internal_id"] is None
+
+
+def test_review_lists_the_cost_booked_from_an_invoice(db_session, sample_case):
+    admin = _admin(db_session)
+    doc = _doc(db_session, admin.id, case_id=sample_case.id, title="Rechnung")
+    other = _doc(db_session, admin.id, case_id=sample_case.id, title="Anderes")
+    booked = LegalCost(
+        case_id=sample_case.id,
+        category=CostCategory.ANWALTSKOSTEN,
+        status=CostStatus.OFFEN,
+        title="Rechnung 2026-17",
+        amount_net=1000.0,
+        vat_rate=0.19,
+        amount_gross=1190.0,
+        due_at=datetime(2026, 7, 1),
+        source_document_id=doc.id,
+        auto_created=True,
+    )
+    db_session.add_all(
+        [
+            booked,
+            LegalCost(
+                case_id=sample_case.id,
+                category=CostCategory.GERICHTSKOSTEN,
+                title="Elsewhere",
+                amount_net=5.0,
+                amount_gross=5.0,
+                source_document_id=other.id,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    body = client.get(f"/api/v1/documents/{doc.id}/review").json()
+    (cost,) = body["booked_costs"]
+    assert cost == {
+        "id": booked.id,
+        "category": "anwaltskosten",
+        "title": "Rechnung 2026-17",
+        "amount_net": 1000.0,
+        "amount_gross": 1190.0,
+        "status": "offen",
+        "due_at": "2026-07-01T00:00:00Z",
+        "auto_created": True,
+    }
+    assert body["cost_signals"] == []

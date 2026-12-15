@@ -151,6 +151,14 @@
       ]
     },
     {
+      "name": "document-booked-cost",
+      "path": "/document/50",
+      "tags": [
+        "check",
+        "audit"
+      ]
+    },
+    {
       "name": "search",
       "path": "/search?q=Unterhalt",
       "tags": [
