@@ -452,6 +452,9 @@ class TriageDocument(BaseModel):
 
 
 class TriageBundleItem(BaseModel):
+    # The email/scan bundle's id for assign_to_case and retry_processing; null
+    # for a loose document (use its document_id).
+    batch_id: int | None
     subject: str | None
     title_hint: str | None
     sender_email: str | None
@@ -476,6 +479,7 @@ def list_triage_inbox(
     )
     return [
         TriageBundleItem(
+            batch_id=b.batch_id,
             subject=b.subject,
             title_hint=(b.documents[0].title if b.documents else None),
             sender_email=b.sender_email,

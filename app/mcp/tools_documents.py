@@ -267,6 +267,7 @@ def get_document(db: Session, p: McpPrincipal, document_id: int) -> dict[str, An
     pipeline = fields["pipeline"]
     return {
         "document": document_ref(doc).model_dump(),
+        "batch_id": doc.ingest_batch_id,
         "case_id": doc.case_id,
         "proceeding": (
             {"id": doc.proceeding.id, "az_court": doc.proceeding.az_court}

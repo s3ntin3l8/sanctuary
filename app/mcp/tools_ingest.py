@@ -1,6 +1,6 @@
-"""Ingest tools: upload a file, and file a triage item into a case.
+"""Ingest tools: upload a file, file a triage item into a case, retry processing.
 
-Both need a read-write token. ``upload_document`` is the programmatic twin of
+All need a read-write token. ``upload_document`` is the programmatic twin of
 ``POST /api/v1/upload`` for one file; ``assign_to_case`` moves the owner's own
 triage items into a case. File contents are never logged or audited.
 """
@@ -23,9 +23,15 @@ from app.core.async_utils import run_async
 from app.mcp.db import run
 from app.mcp.principal import NOT_FOUND, READ_ONLY, McpPrincipal
 from app.models.database import Document, IngestBatch, Proceeding
-from app.models.enums import AuditEventType
+from app.models.enums import AuditEventType, PipelineStage
 from app.services import audit_service, triage_routing_service
 from app.services.ingestion.converters import ALLOWED_EXTENSIONS
+from app.services.stage_retry import (
+    RetryRefused,
+    retry_batch,
+    retry_document,
+    retry_document_stage,
+)
 
 _TRIAGE = "_TRIAGE"
 
@@ -215,6 +221,99 @@ def assign_to_case(
     )
 
 
+class RetryResult(BaseModel):
+    document_ids: list[int]
+    stages: list[str]
+    hint: str
+
+
+def _held_refusal(held: list[int]) -> ToolError:
+    ids = ", ".join(str(i) for i in held)
+    return ToolError(
+        f"Document(s) {ids} wait for the user to split them or keep them as one. "
+        "Only the user can decide that, in the app; nothing was reset."
+    )
+
+
+def retry_processing(
+    db: Session,
+    p: McpPrincipal,
+    document_id: int | None = None,
+    batch_id: int | None = None,
+    stage: PipelineStage | None = None,
+) -> RetryResult:
+    _require_write(p)
+    if (document_id is None) == (batch_id is None):
+        raise ToolError("Give exactly one of document_id or batch_id.")
+    if batch_id is not None and stage is not None:
+        raise ToolError(
+            "stage cannot be combined with batch_id: a bundle retry re-runs every stage."
+        )
+
+    batch: IngestBatch | None = None
+    if document_id is not None:
+        doc = p.require_document(db, document_id, write=True)
+        docs = [doc]
+        # Re-running batch analysis resets the failed siblings of the bundle too,
+        # so the token must be able to write all of them.
+        scope = (
+            list(doc.ingest_batch.documents)
+            if stage == PipelineStage.BATCH_ANALYSIS and doc.ingest_batch
+            else docs
+        )
+    else:
+        assert batch_id is not None
+        batch = db.get(IngestBatch, batch_id)
+        if batch is None or batch.owner_id != p.user.id:
+            raise ToolError(NOT_FOUND)
+        docs = scope = list(batch.documents)
+        if not docs:
+            raise ToolError(NOT_FOUND)
+    for d in scope:
+        try:
+            p.require_document(db, d.id, write=True)
+        except ToolError:
+            # One document out of reach refuses the whole bundle, with no hint
+            # of what else is in it.
+            raise ToolError(NOT_FOUND) from None
+    held = [d.id for d in docs if d.held_for_split_at is not None]
+    if held:
+        raise _held_refusal(held)
+
+    try:
+        if batch is not None:
+            queued = retry_batch(db, batch)
+        elif stage is not None:
+            retry_document_stage(db, docs[0], stage)
+            queued = [docs[0].id]
+        else:
+            retry_document(db, docs[0])
+            queued = [docs[0].id]
+    except RetryRefused as exc:
+        raise ToolError(exc.detail) from exc
+    stages = [stage.value] if stage is not None else [s.value for s in PipelineStage]
+    audit_service.record(
+        db,
+        AuditEventType.MCP_WRITE,
+        target_type="batch" if batch is not None else "document",
+        target_id=str(batch_id if batch is not None else document_id),
+        payload={
+            "tool": "retry_processing",
+            "api_token_id": p.token_id,
+            "document_ids": queued,
+            "stage": stage.value if stage is not None else None,
+        },
+        actor_user_id=p.user.id,
+        actor_label=p.audit_label,
+    )
+    return RetryResult(
+        document_ids=queued,
+        stages=stages,
+        hint="Queued. Processing runs in the background; poll get_document "
+        "(processing) for each document's status.",
+    )
+
+
 def register(mcp: MCPServer) -> None:
     @mcp.tool(name="upload_document")
     async def _upload_document(
@@ -261,4 +360,29 @@ def register(mcp: MCPServer) -> None:
             lambda db, p: assign_to_case(
                 db, p, case_id, document_id, batch_id, proceeding_id, finalize
             ),
+        )
+
+    @mcp.tool(name="retry_processing")
+    async def _retry_processing(
+        ctx: Context,
+        document_id: int | None = None,
+        batch_id: int | None = None,
+        stage: PipelineStage | None = None,
+    ) -> RetryResult:
+        """Run a failed or outdated part of the processing pipeline again.
+
+        Give exactly one of document_id or batch_id (the bundle's batch_id comes
+        from list_triage_inbox or get_document). With document_id and a stage
+        (extract, metadata, enrich, ...) only that stage re-runs; prefer this
+        when the extracted text is fine. Without stage the whole document
+        re-runs, and batch_id re-runs every document of the bundle; both start
+        again from OCR, take long and replace the earlier AI output. stage cannot
+        be combined with batch_id. Refused while a stage is still running
+        (nothing is reset), and for a document waiting for the user's split
+        decision. Poll get_document (processing) for the outcome. Needs a
+        read-write token that may edit every document concerned.
+        """
+        return await run(
+            ctx,
+            lambda db, p: retry_processing(db, p, document_id, batch_id, stage),
         )

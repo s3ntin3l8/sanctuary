@@ -707,7 +707,7 @@ def test_retry_refused_while_a_stage_is_retrying_and_retry_all_keeps_skipped(
         document_id=doc.id, stage=PipelineStage.METADATA
     ).update({"status": StageStatus.COMPLETED})
     db_session.commit()
-    with patch("app.api.v1.documents.dispatch_pipeline_retry"):
+    with patch("app.services.stage_retry.dispatch_pipeline_retry"):
         view = client.post(f"/api/v1/documents/{doc.id}/pipeline/retry-all").json()
     by_key = {s["key"]: s["status"] for s in view["stages"]}
     assert by_key["batch_analysis"] == "skipped"
@@ -790,10 +790,7 @@ def test_single_doc_extract_retries_rearm_the_batch_barriers(db_session):
     doc = _doc(db_session, admin.id)
     batch = _batch_with_stale_barriers(db_session, doc)
 
-    with (
-        patch("app.api.v1.documents.dispatch_pipeline_retry"),
-        patch("app.services.stage_retry.dispatch_pipeline_retry"),
-    ):
+    with patch("app.services.stage_retry.dispatch_pipeline_retry"):
         for url in (
             f"/api/v1/documents/{doc.id}/pipeline/extract/retry",
             f"/api/v1/documents/{doc.id}/pipeline/retry-all",
