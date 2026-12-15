@@ -17,6 +17,8 @@ task. Push/pop rather than a plain reset keeps an enclosing task's scope intact
 when a task is run eagerly from inside it.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 
@@ -47,6 +49,17 @@ def push() -> Token:
 def pop(token: Token) -> None:
     """Restore the scope that was current before the matching ``push``."""
     _scope.reset(token)
+
+
+@contextmanager
+def detached() -> Iterator[None]:
+    """Run AI calls that are not part of the current stage: they note into an
+    empty scope, so the stage's own provenance stays as it was."""
+    token = push()
+    try:
+        yield
+    finally:
+        pop(token)
 
 
 def begin(doc_id: int) -> None:

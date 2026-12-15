@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.core.safe_error import describe_exception
 from app.models.database import CostSignal, Document
+from app.models.enums import CostSignalType
 from app.services.ai_config import get_chat_config
 from app.services.case_service import get_case_opposing_parties
 from app.services.content_text import condense_image_descriptions
@@ -202,3 +203,55 @@ def detect_cost_ruling_role(signal_id: int, db: Session) -> dict | None:
         new_alloc["rationale"] = result.rationale[:280]
 
     return new_alloc
+
+
+def detect_missing_roles_for_document(doc_id: int) -> None:
+    """Side the document's cost rulings whose winner ENRICH left out.
+
+    Runs after ENRICH has committed, in its own short sessions (the model call
+    holds none of the enricher's). Never raises: ``unknown``, an error or an
+    unreachable model leaves the signal as it is. The calls are kept out of the
+    running stage's provenance, and a role set meanwhile (by the user or
+    another run) is never overwritten.
+    """
+    from app.config import SessionLocal
+    from app.services.cost_service import (
+        needs_role_detection,
+        save_detected_allocation,
+    )
+    from app.services.intelligence import ai_provenance
+
+    try:
+        db = SessionLocal()
+        try:
+            signal_ids = [
+                s.id
+                for s in db.query(CostSignal).filter(
+                    CostSignal.source_document_id == doc_id,
+                    CostSignal.signal_type == CostSignalType.COST_RULING,
+                )
+                if needs_role_detection(s.allocation)
+            ]
+        finally:
+            db.close()
+
+        for signal_id in signal_ids:
+            db = SessionLocal()
+            try:
+                with ai_provenance.detached():
+                    new_alloc = detect_cost_ruling_role(signal_id, db)
+                if new_alloc is None:
+                    continue
+                db.rollback()  # read the signal as it is now, not as it was
+                signal = db.get(CostSignal, signal_id)
+                if signal is None or not needs_role_detection(signal.allocation):
+                    continue
+                save_detected_allocation(db, signal, new_alloc)
+            finally:
+                db.close()
+    except Exception as exc:  # noqa: BLE001 — never fail ENRICH for this
+        logger.warning(
+            "cost ruling role detection failed for doc %s: %s",
+            doc_id,
+            describe_exception(exc),
+        )

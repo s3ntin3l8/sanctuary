@@ -107,6 +107,11 @@ def purge_disqualified_streitwert(doc: Document, db: Session) -> int:
     return 0
 
 
+# Marker in a cost ruling's ``allocation``: the user decided who won (or reset
+# it to "unset"), so nothing automatic may change the role.
+ROLE_USER_SET = "client_role_user_set"
+
+
 def materialize_cost_signal(
     doc: Document, cost_delta: dict, db: Session
 ) -> LegalCost | CostSignal | None:
@@ -430,7 +435,11 @@ def _ensure_cost_signal(
         existing.case_id = doc.case_id
         existing.proceeding_id = doc.proceeding_id
         existing.amount = amount
-        existing.allocation = cost_delta.get("allocation")
+        existing.allocation = (
+            _keep_role_decisions(existing.allocation, cost_delta.get("allocation"))
+            if signal_type == CostSignalType.COST_RULING
+            else cost_delta.get("allocation")
+        )
         existing.description = cost_delta.get("description") or doc.title
         existing.issued_at = issued_at
         db.flush()
@@ -680,7 +689,58 @@ def set_client_role(db: Session, signal: CostSignal, role: str) -> None:
     # A manual choice supersedes any prior auto-detect, so drop its markers.
     allocation.pop("auto_detected", None)
     allocation.pop("rationale", None)
+    # The user's decision, "unset" included: neither re-enrichment nor the
+    # automatic detection touches it (an absent role alone could not tell
+    # "unset by the user" from "never determined").
+    allocation[ROLE_USER_SET] = True
     signal.allocation = allocation
     db.commit()
     if signal.case_id:
         recompute_total_cost_exposure(signal.case_id, db)
+
+
+def save_detected_allocation(db: Session, signal: CostSignal, allocation: dict) -> None:
+    """Store an allocation the cost-ruling sider produced and recompute the case
+    exposure. Commits."""
+    from app.services.case_service import recompute_total_cost_exposure
+
+    signal.allocation = allocation
+    db.commit()
+    if signal.case_id:
+        recompute_total_cost_exposure(signal.case_id, db)
+
+
+def needs_role_detection(allocation: dict | None) -> bool:
+    """True for a ruling whose winning side was never determined: it names a
+    loser (or is empty), carries no ``client_role``, is not ``each_own`` and
+    no user has decided it."""
+    alloc = allocation or {}
+    if alloc.get(ROLE_USER_SET) or alloc.get("client_role") or alloc.get("each_own"):
+        return False
+    return not alloc or "loser" in alloc
+
+
+def _keep_role_decisions(old: dict | None, new: dict | None) -> dict | None:
+    """Carry what was decided about a ruling's winning side over a re-enrichment.
+
+    A user's decision (a role, or none) always wins; a role the sider detected
+    stays unless the enricher states one itself."""
+    old = old or {}
+    if old.get(ROLE_USER_SET):
+        merged = dict(new or {})
+        merged.pop("client_role", None)
+        for key in ("client_role", ROLE_USER_SET):
+            if key in old:
+                merged[key] = old[key]
+        return merged
+    detected = old.get("auto_detected") and old.get("client_role") in (
+        "winner",
+        "loser",
+    )
+    if detected and (not new or (not new.get("client_role") and "loser" in new)):
+        merged = dict(new or {"loser": 1.0})
+        for key in ("client_role", "auto_detected", "rationale"):
+            if key in old:
+                merged[key] = old[key]
+        return merged
+    return new

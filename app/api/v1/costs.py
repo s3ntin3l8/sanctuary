@@ -29,7 +29,12 @@ from app.schemas.case_detail import (
 from app.services import access_service
 from app.services.case_overview_service import cost_row, summary_of
 from app.services.case_service import recompute_total_cost_exposure
-from app.services.cost_service import CostService, _derive_status, costs_due
+from app.services.cost_service import (
+    CostService,
+    _derive_status,
+    costs_due,
+    save_detected_allocation,
+)
 from app.services.cost_service import set_client_role as set_signal_client_role
 
 router = APIRouter(tags=["costs"])
@@ -241,7 +246,4 @@ def auto_detect_role(
         raise ApiError(422, "not_a_ruling", "Signal is not a cost ruling.")
     new_alloc = detect_cost_ruling_role(signal.id, db)
     if new_alloc is not None:
-        signal.allocation = new_alloc
-        db.commit()
-        if signal.case_id:
-            recompute_total_cost_exposure(signal.case_id, db)
+        save_detected_allocation(db, signal, new_alloc)
