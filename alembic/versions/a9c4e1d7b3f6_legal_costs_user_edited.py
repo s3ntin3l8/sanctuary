@@ -25,6 +25,11 @@ def upgrade() -> None:
             "user_edited", sa.Boolean(), nullable=False, server_default=sa.false()
         ),
     )
+    # Before this column, a user edit never cleared auto_created, and nothing
+    # recorded who touched a row. Treat every existing row as worked on, so the
+    # cover-letter fold can never delete a row a user changed under the old
+    # release. Only rows written after this migration start unmarked.
+    op.execute("UPDATE legal_costs SET user_edited = true")
     op.alter_column("legal_costs", "user_edited", server_default=None)
 
 
