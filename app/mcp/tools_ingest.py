@@ -117,6 +117,9 @@ def upload_document(
         proc = db.get(Proceeding, proceeding_id)
         if proc and proc.is_draft:
             proc.is_draft = False
+        from app.services.ingestion.service import apply_review_reasons
+
+        apply_review_reasons(doc)
     audit_service.record(
         db,
         AuditEventType.MCP_UPLOAD,

@@ -202,3 +202,20 @@ def test_unassigned_option_absent_when_every_document_has_one(db_session):
     assert "unassigned" not in [
         o["value"] for o in body["filter_options"]["proceedings"]
     ]
+
+
+def test_metadata_extraction_filing_the_document_clears_the_reason(db_session):
+    """A proceeding assigned after ENRICH's first refresh drops the reason."""
+    from app.services.ai_summary import enrich_document_with_ai
+
+    owner, proc = _case(db_session)
+    doc = _doc(db_session, owner, _batch(db_session, owner))
+    refresh_review_reasons(doc, db_session)
+    assert REASON in doc.review_reasons
+    enrich_document_with_ai(
+        doc,
+        {"is_court_document": True, "az_court": proc.az_court},
+        db_session,
+    )
+    assert doc.proceeding_id == proc.id
+    assert REASON not in doc.review_reasons

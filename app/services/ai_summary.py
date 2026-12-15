@@ -832,6 +832,15 @@ def enrich_document_with_ai(doc: Document, summary_data: dict, db: Session) -> N
     # above may have created or matched a proceeding the family has not seen yet.
     family_context.propagate(db, doc)
     sync_batch_proceeding(db, doc.ingest_batch)
+    # The extraction above may have filed the document (and family members
+    # without an Aktenzeichen) under a proceeding after the refresh in step 4.
+    from app.services.ingestion.service import apply_review_reasons
+
+    affected = {doc.id: doc}
+    for member in family_context.family_members(db, doc):
+        affected[member.id] = member
+    for member in affected.values():
+        apply_review_reasons(member)
 
     # 6. AI case_type fallback — only fires when AZ inference (step 5) left the
     #    case at the CIVIL default AND the AI extracted a non-CIVIL type from text.

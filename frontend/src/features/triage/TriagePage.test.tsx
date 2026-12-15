@@ -947,3 +947,13 @@ test('a bundle with no proceeding at all and every document flagged says so', as
   if (!row) throw new Error('row')
   expect(within(row).getByRole('button', { name: 'Confirm' })).toBeEnabled()
 })
+
+test('a bundle with no proceeding of its own still counts its partly flagged documents', async () => {
+  stub({
+    'GET /api/v1/triage': {
+      body: withoutProceeding([2212], { proceeding: null }),
+    },
+  })
+  renderAt('/triage', <TriagePage />)
+  expect(await screen.findByText('1 of 3 without a proceeding')).toBeVisible()
+})

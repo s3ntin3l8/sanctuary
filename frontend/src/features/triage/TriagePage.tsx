@@ -969,9 +969,11 @@ function BundleRow({
                 </span>
               )}
             </>
-          ) : withoutProceeding > 0 && withoutProceeding === b.doc_count ? (
-            <span className="text-[11px] text-warning">
-              {reviewReasonLabel('missing_proceeding')}
+          ) : withoutProceeding > 0 ? (
+            <span className="block text-[11px] text-warning">
+              {withoutProceeding === b.doc_count
+                ? reviewReasonLabel('missing_proceeding')
+                : `${withoutProceeding} of ${b.doc_count} without a proceeding`}
             </span>
           ) : (
             <span className="text-muted2">—</span>
