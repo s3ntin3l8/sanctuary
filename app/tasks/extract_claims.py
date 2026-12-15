@@ -13,6 +13,18 @@ from app.tasks.celery_app import celery_app
 logger = logging.getLogger(__name__)
 
 
+def _queue_verification(doc_id: int, *, skipped: bool = False) -> None:
+    """Opt-in second opinion by the verifier model; queued only when the
+    switch is on and the document's case is in its scope. A skipped CLAIMS
+    stage leaves no marker of its own, so it is queued once per summary."""
+    from app.tasks.verify import maybe_verify_document, maybe_verify_skipped_document
+
+    if skipped:
+        maybe_verify_skipped_document(doc_id)
+    else:
+        maybe_verify_document(doc_id)
+
+
 @celery_app.task(
     bind=True, max_retries=3, name="app.tasks.extract_claims.extract_claims_task"
 )
@@ -61,6 +73,9 @@ def extract_claims_task(self, doc_id: int):
         if is_copy(db, doc_id):
             mark_skipped(doc_id, PipelineStage.CLAIMS, db, reason="copy_of")
             logger.info("Doc #%d: claims skipped (copy_of)", doc_id)
+            # ENRICH completed, so the summary and action items still deserve
+            # a second opinion.
+            _queue_verification(doc_id, skipped=True)
             trigger_case_brief_if_ready(doc_id)
             return {"status": "skipped", "doc_id": doc_id, "reason": "copy_of"}
         if not doc.ai_summary_created_at:
@@ -168,7 +183,8 @@ def extract_claims_task(self, doc_id: int):
         trigger_case_brief_if_ready(doc_id)
         return {"status": "failed", "doc_id": doc_id, "error": str(e)}
 
-    extracted = False
+    verify = False
+    verify_skipped = False
     db = get_db_session()
     try:
         if skipped == "recent_extraction":
@@ -177,9 +193,12 @@ def extract_claims_task(self, doc_id: int):
             mark_completed(doc_id, PipelineStage.CLAIMS, db)
         elif skipped:
             mark_skipped(doc_id, PipelineStage.CLAIMS, db, reason=skipped)
+            # A relay, administrative letter or similar still has an AI summary
+            # and action items to check, once per summary.
+            verify = verify_skipped = True
         else:
             mark_completed(doc_id, PipelineStage.CLAIMS, db)
-            extracted = True
+            verify = True
             from app.services.ingestion.service import refresh_review_reasons
 
             doc = db.query(Document).filter(Document.id == doc_id).first()
@@ -193,11 +212,8 @@ def extract_claims_task(self, doc_id: int):
         doc_id,
         f"skipped ({skipped})" if skipped else "complete",
     )
-    if extracted:
-        # Opt-in second opinion by the verifier model; queued only when the
-        # switch is on and the document's case is in its scope.
-        from app.tasks.verify import maybe_verify_document
-
-        maybe_verify_document(doc_id)
+    # (A debounced `recent_extraction` run was already verified: no queue.)
+    if verify:
+        _queue_verification(doc_id, skipped=verify_skipped)
     trigger_case_brief_if_ready(doc_id)
     return {"status": "success", "doc_id": doc_id}

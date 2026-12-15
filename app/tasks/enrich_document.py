@@ -290,6 +290,11 @@ def enrich_document_task(self, doc_id: int):
         logger.info(
             "Doc #%d: copy of #%d — relationships and claims skipped", doc_id, copy_of
         )
+        # CLAIMS never runs for it, but its summary and action items still
+        # deserve a second opinion (the verifier's scope gate decides).
+        from app.tasks.verify import maybe_verify_skipped_document
+
+        maybe_verify_skipped_document(doc_id)
     _dispatch_if_pending(doc_id, PipelineStage.ENTITIES)
     # Later documents of this case may have been waiting for this one's ENRICH.
     release_relationship_gate(doc_id)
