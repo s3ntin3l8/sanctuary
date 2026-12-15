@@ -126,7 +126,7 @@ def _call_claim_extractor_sync(
             user_prompt=prompt,
             options=STAGE_OPTIONS["claims"],
             debug_label=f"doc_{doc.id}_claims"
-            + (f"_p{window.index}" if window.is_part else ""),
+            + (f"-w{window.index}" if window.is_part else ""),
             schema=ClaimExtraction,
             model=model or None,
             ingest_batch_id=doc.ingest_batch_id,

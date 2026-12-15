@@ -84,7 +84,7 @@ def _call_entity_extractor_sync(doc: Document, model: str = "") -> dict:
             user_prompt=prompt,
             options=STAGE_OPTIONS["entities"],
             debug_label=f"doc_{doc.id}_entities"
-            + (f"_p{window.index}" if window.is_part else ""),
+            + (f"-w{window.index}" if window.is_part else ""),
             schema=EntityList,
             model=model or None,
             ingest_batch_id=doc.ingest_batch_id,
