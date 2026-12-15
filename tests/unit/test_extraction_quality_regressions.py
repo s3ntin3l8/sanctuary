@@ -320,3 +320,257 @@ def test_sender_email_in_text_still_wins():
     )
     assert result["value"] == "erika.muster@example.org"
     assert result["confidence"] == "high"
+
+
+def _day(y, m, d):
+    return datetime(y, m, d, tzinfo=UTC)
+
+
+@pytest.mark.unit
+def test_cited_decision_is_not_the_letter_date_filename_wins():
+    content = (
+        "Sehr geehrte Damen und Herren,\n\n"
+        "die Rüge bleibt erfolglos (vgl. BVerfG, Beschluss vom 27.10.1998 - 1 BvR 2306/96)."
+    )
+    result = extract_issued_date(content, "letter_15_06_26.pdf")
+    assert result["value"] == _day(2026, 6, 15)
+    assert result["confidence"] == "low"
+    assert result["weak"] is True
+
+
+@pytest.mark.unit
+def test_am_date_folgenden_decision_is_the_own_date():
+    content = (
+        "In dem Verfahren hat das Amtsgericht Musterstadt am 10.06.2026 folgenden "
+        "## Kostenfestsetzungsbeschluss erlassen: ... nach dem Beschluss des "
+        "Landgerichts Musterstadt vom 15.01.2026 sind festzusetzen."
+    )
+    result = extract_issued_date(content, "KFB v_ 10_06_2026.pdf")
+    assert result["value"] == _day(2026, 6, 10)
+    assert result["confidence"] == "medium"
+    assert result["weak"] is False
+
+
+@pytest.mark.unit
+def test_party_line_birth_date_is_ignored():
+    content = (
+        "Antragstellerin: Erika Muster, 06.09.1981, Musterweg 1\n\n"
+        "Der Eingangsstempel trägt den Vermerk: stamp dated 14. Nov. 2025"
+    )
+    assert extract_issued_date(content, "x.pdf")["value"] is None
+    assert not date_in_text(_day(1981, 9, 6), content)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "address", ["Am Markt 3", "Markt 3", "Chaussee 4", "Am Hof 1", "Vor dem Tor 2"]
+)
+def test_party_line_birth_date_before_a_street_without_suffix_is_ignored(address):
+    content = f"Antragstellerin: Erika Muster, 06.09.1981, {address}"
+    assert extract_issued_date(content, "x.pdf")["value"] is None
+    assert not date_in_text(_day(1981, 9, 6), content)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Az. 5 C 123/26 vom 10.06.2026",
+        "az. 5 C 123/26 vom 10.06.2026",
+        "Aktenzeichen: 5 C 123/26 vom 10.06.2026",
+    ],
+)
+def test_own_reference_line_keeps_its_date(line):
+    assert extract_issued_date(line, "x.pdf")["value"] == _day(2026, 6, 10)
+
+
+@pytest.mark.unit
+def test_date_in_a_citation_line_is_not_picked_by_the_last_resort_scan():
+    for content in (
+        "Die Rüge bleibt erfolglos (vgl. BVerfG, 1 BvR 2306/96, 27.10.1998).",
+        "Die Rüge bleibt erfolglos (vgl. BVerfG, 27.10.1998 - 1 BvR 2306/96).",
+    ):
+        assert extract_issued_date(content, "scan.pdf")["value"] is None
+
+
+@pytest.mark.unit
+def test_cited_decision_is_not_picked_by_the_last_resort_scan():
+    for content in (
+        "Die Rüge bleibt erfolglos (vgl. BVerfG, Beschluss vom 27.10.1998 - 1 BvR 2306/96).",
+        "Nach dem Urteil des BVerfG vom 27.10.1998 ist die Klage abzuweisen.",
+        "BVerfG, 1 BvR 2306/96 vom 27.10.1998",
+    ):
+        assert extract_issued_date(content, "scan.pdf")["value"] is None
+
+
+@pytest.mark.unit
+def test_closing_line_with_contact_text_is_not_a_party_line():
+    content = "Bad Tölz, 20.02.2026, Tel. 08171 12345"
+    assert extract_issued_date(content, "x.pdf")["value"] == _day(2026, 2, 20)
+    assert date_in_text(_day(2026, 2, 20), content)
+    content = "Ihr Schreiben, 03.04.2026, Az. 3 C 12/26"
+    assert extract_issued_date(content, "x.pdf")["value"] == _day(2026, 4, 3)
+
+
+@pytest.mark.unit
+def test_implausible_filename_date_is_not_used_alone():
+    assert extract_issued_date("no dates", "Anlage_12_09_1981.pdf")["value"] is None
+
+
+@pytest.mark.unit
+def test_own_heading_beschluss_vom_keeps_working():
+    content = (
+        "## Beschluss vom 12.03.2026\n\nIn der Sache ... Beschluss vom 01.02.2025 ..."
+    )
+    assert extract_issued_date(content, "x.pdf")["value"] == _day(2026, 3, 12)
+
+
+@pytest.mark.unit
+def test_letterhead_datum_and_closing_line_still_win():
+    assert extract_issued_date(
+        "Datum: 03.04.2026\nBeschluss vom 01.02.2025 ...", "x.pdf"
+    )["value"] == _day(2026, 4, 3)
+    content = "Betreff: Ihr Schreiben vom 05.01.2026\n\nText\n\nMusterstadt, 20.02.2026"
+    assert extract_issued_date(content, "x.pdf")["value"] == _day(2026, 2, 20)
+
+
+@pytest.mark.unit
+def test_hearing_notice_takes_the_closing_date_not_the_table():
+    content = (
+        "| Termin | 14.09.2026 09:30 |\n| Saal | 4 |\n\n"
+        "Wir laden Sie zur Verhandlung.\n\nMusterstadt, den 01.08.2026"
+    )
+    assert extract_issued_date(content, "x.pdf")["value"] == _day(2026, 8, 1)
+
+
+@pytest.mark.unit
+def test_ordinary_vom_date_still_counts():
+    assert extract_issued_date("Rechnung vom 03.02.2026", "x.pdf")["value"] == _day(
+        2026, 2, 3
+    )
+
+
+def _extracted_doc(db_session, content, filename):
+    from app.models.database import Document
+    from app.services.ingestion.service import _apply_script_extractors
+
+    doc = Document(
+        title="t", content=content, original_filename=filename, owner_id=None
+    )
+    db_session.add(doc)
+    db_session.flush()
+    _apply_script_extractors(doc, content, db_session)
+    return doc
+
+
+_CITING = (
+    "Die Beschwerde bleibt erfolglos (vgl. BVerfG, Beschluss vom 27.10.1998 "
+    "- 1 BvR 2306/96)."
+)
+
+
+@pytest.mark.unit
+def test_extraction_then_metadata_apply_agree_on_the_filename_date(db_session):
+    doc = _extracted_doc(db_session, _CITING, "letter_15_06_26.pdf")
+    assert doc.issued_date == _day(2026, 6, 15)
+
+    # the model read 2026-06-15 (not printed in the text, but in the file name)
+    enrich_document_with_ai(doc, {"issued_date": "2026-06-15"}, db_session)
+    assert doc.issued_date == _day(2026, 6, 15)
+
+
+@pytest.mark.unit
+def test_weak_text_date_yields_to_model_date_the_filename_confirms(db_session):
+    doc = _extracted_doc(db_session, _CITING, "scan.pdf")
+    assert doc.issued_date is None  # the cited date is no candidate, no file name date
+
+    # the file is renamed (or the stored date predates the file-name rule)
+    doc.original_filename = "letter_15_06_26.pdf"
+    enrich_document_with_ai(doc, {"issued_date": "2026-06-15"}, db_session)
+    assert doc.issued_date == _day(2026, 6, 15)
+
+
+@pytest.mark.unit
+def test_anchored_date_is_not_weak_and_survives_a_filename_model_pair(db_session):
+    doc = _extracted_doc(db_session, "Datum: 03.04.2026\nText", "letter_15_06_26.pdf")
+    enrich_document_with_ai(doc, {"issued_date": "2026-06-15"}, db_session)
+    assert doc.issued_date == _day(2026, 4, 3)
+
+
+@pytest.mark.unit
+def test_invented_model_date_does_not_replace_weak_date(db_session):
+    doc = _extracted_doc(db_session, _CITING, "letter_15_06_26.pdf")
+    enrich_document_with_ai(doc, {"issued_date": "2026-07-01"}, db_session)
+    assert doc.issued_date == _day(2026, 6, 15)
+
+
+@pytest.mark.unit
+def test_user_set_date_is_untouched_by_the_model(db_session):
+    doc = _extracted_doc(db_session, _CITING, "letter_15_06_26.pdf")
+    doc.issued_date = _day(2026, 5, 5)
+    doc.extraction_confidence = {
+        **(doc.extraction_confidence or {}),
+        "issued_date": "user_set",
+    }
+    enrich_document_with_ai(doc, {"issued_date": "2026-06-15"}, db_session)
+    assert doc.issued_date == _day(2026, 5, 5)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Az. 5 C 123/26, 10.06.2026",
+        "| Az. 5 C 123/26 | 10.06.2026 |",
+        "Termin am 10.06.2026 (siehe Anlage)",
+        "Verfahren 5 C 123/26, Termin 10.06.2026",
+    ],
+)
+def test_own_date_on_a_line_with_a_file_number_or_citation_mark_is_kept(text):
+    assert extract_issued_date(text, "x.pdf")["value"] == _day(2026, 6, 10)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("label", ["Raum 12", "Haus 4", "Mobil 0171 12345", "Anlage 3"])
+def test_two_word_city_closing_line_is_no_party_line(label):
+    text = f"Bad Homburg, 20.02.2026, {label}"
+    assert extract_issued_date(text, "x.pdf")["value"] == _day(2026, 2, 20)
+    assert date_in_text(_day(2026, 2, 20), text)
+
+
+@pytest.mark.unit
+def test_citation_with_date_before_file_number_is_still_ignored():
+    text = "vgl. BVerfG, 27.10.1998 - 1 BvR 2306/96"
+    assert extract_issued_date(text, "letter_15_06_26.pdf")["value"] == _day(
+        2026, 6, 15
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Das Gericht folgt BVerfG, 1 BvR 2306/96, 27.10.1998.",
+        "Die Rüge bleibt erfolglos (BVerfG, 1 BvR 2306/96, 27.10.1998).",
+        "Das Gericht folgt BVerfG, Az. 1 BvR 2306/96, 27.10.1998.",
+        "Die Rüge bleibt erfolglos (BVerfG, Aktenzeichen 1 BvR 2306/96, 27.10.1998).",
+        "Das Gericht folgt BVerfG, Gz. 1 BvR 2306/96, 27.10.1998.",
+    ],
+)
+def test_docket_first_citation_without_vgl_is_ignored(content):
+    assert extract_issued_date(content, "scan.pdf")["value"] is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("year", [2020, 2021])
+def test_old_closing_line_with_unlisted_label_is_no_party_line(year):
+    text = f"Bad Homburg, 20.02.{year}, Haus 4"
+    assert extract_issued_date(text, "x.pdf")["value"] == _day(year, 2, 20)
+    assert date_in_text(_day(year, 2, 20), text)
+
+
+@pytest.mark.unit
+def test_recent_date_in_a_party_line_is_not_blanked():
+    # A date from the last 18 years is not a birth date: the party-line rule leaves it.
+    text = "Antragstellerin: Lena Muster, 12.03.2023, Musterweg 1"
+    assert date_in_text(_day(2023, 3, 12), text)

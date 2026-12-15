@@ -1,6 +1,7 @@
 import json
 import logging
 import math
+import os
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -20,8 +21,10 @@ from app.services.ingestion.extractors import (
     date_in_text,
     extract_internal_id,
     infer_court_level,
+    issued_date_is_weak,
     normalize_az_court,
     normalize_internal_id,
+    plausible_filename_date,
     reference_format_only,
 )
 from app.services.intelligence._ai_call import call_json_ai
@@ -614,6 +617,22 @@ def enrich_document_with_ai(doc: Document, summary_data: dict, db: Session) -> N
             unverifiable = not date_in_text(parsed_date, doc.content or "")
             if doc.issued_date is None or not unverifiable:
                 doc.issued_date = parsed_date.replace(tzinfo=UTC)
+            else:
+                # A weak regex date (first date in the text, or the file name's)
+                # yields to a model date the file name agrees with; a date in
+                # neither text nor file name is still not used.
+                filename = doc.original_filename or (
+                    os.path.basename(doc.file_path) if doc.file_path else ""
+                )
+                from_name = plausible_filename_date(filename)
+                if (
+                    from_name is not None
+                    and from_name.date() == parsed_date.date()
+                    and issued_date_is_weak(
+                        doc.content or "", filename, doc.issued_date
+                    )
+                ):
+                    doc.issued_date = parsed_date.replace(tzinfo=UTC)
 
     # 2. Update confidence scores — only accept schema keys; drop unknown ones
     #    (e.g. case_id) so prompt drift can't inject bogus confidence values.

@@ -52,6 +52,9 @@ class ExtractionResult(TypedDict):
 class DateExtractionResult(TypedDict):
     value: datetime | None
     confidence: str
+    # Only the first date in the text or the file name's: a model date that
+    # agrees with the file name may replace it.
+    weak: bool
 
 
 def extract_case_id(filename: str, content: str) -> ExtractionResult:
@@ -133,6 +136,39 @@ _BIRTHDATE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# A party line prints the birth date between name and address without a label:
+# "Erika Muster, 06.09.1981, Musterweg 1". Two capitalised words, the date, then an
+# address: a street-type suffix + number, a capitalised street name + number ("Am
+# Markt 3") or a postcode; the name and the comma stay. Label-plus-number text
+# ("Tel. 08171", "Az. 3 C", "Betrag 100") is no address: a token ending in a period
+# or a label noun never starts one.
+_PARTY_BIRTHDATE_RE = re.compile(
+    r"([A-ZÄÖÜ][\wäöüß-]+[ \t]+[A-ZÄÖÜ][\wäöüß-]+[ \t]*,[ \t]*)"
+    r"\d{1,2}\.\d{1,2}\.(\d{4})"
+    r"(?=[ \t]*,[ \t]*(?:"
+    r"(?i:[^\n,\d]{0,40}?(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|stieg|pfad))[ \t]*\d"
+    r"|(?!(?i:(?:tel|telefon|fax|az|aktenzeichen|nr|betrag|summe|seite|rechnung|datum|konto)\b))"
+    r"(?:(?:[A-ZÄÖÜ][\wäöüß-]*|(?i:am|im|an|auf|dem|der|zum|zur|vor|in|bei))[ \t]+){0,3}"
+    r"[A-ZÄÖÜ][\wäöüß-]*[ \t]+\d{1,4}[a-z]?\b"
+    r"|\d{5}\b))"
+)
+
+
+def _strip_birthdates(content: str) -> str:
+    """Blank the dates of birth in ``content`` (labelled or in a party line)."""
+    content = _BIRTHDATE_RE.sub(" ", content or "")
+    # A party is an adult: "Bad Homburg, 20.02.2021, Raum 12" is a closing line, not
+    # a party line, however old the letter.
+    latest_birth_year = datetime.now(UTC).year - 18
+
+    def _blank(match: re.Match[str]) -> str:
+        if int(match.group(2)) > latest_birth_year:
+            return match.group(0)
+        return match.group(1) + " "
+
+    return _PARTY_BIRTHDATE_RE.sub(_blank, content)
+
+
 # Between an anchor word and its date: whitespace, colon and the markdown the
 # OCR engines wrap labels in ("**Datum**  \n23.09.2026", "## Datum: ...").
 _ANCHOR_GAP = r"[\s:*#_|]*"
@@ -163,7 +199,7 @@ def date_in_text(day: datetime, content: str) -> bool:
     ``extract_issued_date``.
     """
     d, m, y = day.day, day.month, day.year
-    text = _BIRTHDATE_RE.sub(" ", content or "").lower()
+    text = _strip_birthdates(content).lower()
     numeric = (
         rf"(?<![\d.]){d:02d}\.{m:02d}\.{y}(?!\d)",
         rf"(?<![\d.]){d}\.{m}\.{y}(?!\d)",
@@ -178,31 +214,187 @@ def date_in_text(day: datetime, content: str) -> bool:
     return re.search(rf"\b{d}\.? ?{_GERMAN_MONTHS[m - 1]} {y}\b", text) is not None
 
 
+_DATE_NUM = r"\d{1,2}\.\d{1,2}\.\d{2,4}"
+
+# A decision or letter noun: "Beschluss", "Kostenfestsetzungsbeschluss", "Urteil", ...
+_DECISION_NOUN = (
+    r"\w*(?:beschluss(?:es)?|urteil(?:s)?|verfügung|schreiben|bescheid|entscheidung"
+    r"|anordnung|verfahren)"
+)
+# "Beschluss vom 10.06.2026" alone on its line (markdown marks allowed): the
+# document's own heading.
+_OWN_HEADING_RE = re.compile(rf"^[\s#*_|>-]*{_DECISION_NOUN}[\s*_:]*$", re.IGNORECASE)
+_DECISION_NOUN_RE = re.compile(rf"\b{_DECISION_NOUN}\b", re.IGNORECASE)
+_CITATION_MARK_RE = re.compile(r"\bvgl\.|\bsiehe\b|\bsiehe auch\b", re.IGNORECASE)
+# A file number right after the date: "- 1 BvR 2306/96", ", Az. 3 C 12/26".
+_FILE_NUMBER_AFTER_RE = re.compile(
+    r"^[\s,;:–-]*(?:Az\.?\s*)?\d{1,3}\s?[A-Za-zÄÖÜäöü]{1,5}\s?\d{1,5}\s?/\s?\d{2,4}"
+)
+
+_ANCHORED_DATE_PATTERNS = (
+    rf"(?:eingegangen|eingereicht|erhalten|dated|received|received on){_ANCHOR_GAP}({_DATE_NUM})",
+    rf"Datum{_ANCHOR_GAP}({_DATE_NUM})",
+)
+# "hat das Amtsgericht … am 10.06.2026 folgenden ## Kostenfestsetzungsbeschluss":
+# the court names its own decision's date.
+_AM_FOLGENDEN_RE = re.compile(
+    rf"\bam{_ANCHOR_GAP}({_DATE_NUM}){_ANCHOR_GAP}(?:den\s+)?folgende[nr]?\s*[\s#*_]*{_DECISION_NOUN}",
+    re.IGNORECASE,
+)
+_VOM_RE = re.compile(rf"\b(?:vom|from){_ANCHOR_GAP}({_DATE_NUM})", re.IGNORECASE)
+
+
+# A file number before the date: "BVerfG, 1 BvR 2306/96 vom 27.10.1998", "Az. 3 C 12/26 vom".
+_DOCKET = r"\d{1,3}\s?[A-Za-zÄÖÜäöü]{1,5}\s?\d{1,5}\s?/\s?\d{2,4}"
+_FILE_NUMBER_BEFORE_RE = re.compile(rf"\b{_DOCKET}\b")
+# A line that is only the document's own reference ("Az. 5 C 123/26 vom ...").
+_OWN_REFERENCE_RE = re.compile(
+    rf"^[\s#*_|>-]*(?:Az\.?|Aktenzeichen|Geschäftszeichen|Gz\.?)[\s*_:]*{_DOCKET}[\s*_]*$",
+    re.IGNORECASE,
+)
+
+
+def _is_cited_vom(text: str, match: re.Match[str]) -> bool:
+    """Whether a "vom <date>" names another decision instead of dating this one."""
+    line_start = text.rfind("\n", 0, match.start()) + 1
+    before = text[line_start : match.start()]
+    if _OWN_HEADING_RE.match(before) or _OWN_REFERENCE_RE.match(before):
+        return False  # the document's own heading or reference line
+    if (
+        _CITATION_MARK_RE.search(before)
+        or _DECISION_NOUN_RE.search(before)
+        or _FILE_NUMBER_BEFORE_RE.search(before)
+    ):
+        return True
+    return bool(_FILE_NUMBER_AFTER_RE.match(text[match.end() : match.end() + 40]))
+
+
+# A date right after a file number: "BVerfG, 1 BvR 2306/96, 27.10.1998". A file number
+# the line opens with as its own label ("Az. 5 C 123/26, 10.06.2026") is not a citation;
+# a label mid-sentence ("BVerfG, Az. 1 BvR 2306/96, 27.10.1998") is.
+_DOCKET_THEN_END_RE = re.compile(
+    rf"((?:Az\.?|Aktenzeichen|Geschäftszeichen|Gz\.?)[\s*_:]*)?{_DOCKET}[\s,;:–-]*$",
+    re.IGNORECASE,
+)
+
+
+_LINE_PREFIX_RE = re.compile(r"^[\s#*_|>-]*$")
+
+
+def _blank_cited_dates(line: str) -> str:
+    """Blank the dates of a line that belong to a citation: any date after
+    "vgl."/"siehe", a date directly followed by a file number and a date directly
+    after an unlabelled file number. Other dates of the line (own reference, table
+    cells, "Termin ...") stay."""
+    mark = _CITATION_MARK_RE.search(line)
+    mark_end = mark.end() if mark else len(line)
+
+    def _sub(m: re.Match[str]) -> str:
+        after = line[m.end() : m.end() + 40]
+        if m.start() >= mark_end or _FILE_NUMBER_AFTER_RE.match(after):
+            return " " * len(m.group(0))
+        docket = _DOCKET_THEN_END_RE.search(line[: m.start()])
+        own = (
+            docket and docket.group(1) and _LINE_PREFIX_RE.match(line[: docket.start()])
+        )
+        if docket and not own:
+            return " " * len(m.group(0))
+        return m.group(0)
+
+    return re.sub(_DATE_NUM, _sub, line)
+
+
+def _filename_date(filename: str) -> datetime | None:
+    """The date a file name carries (ISO, or day-month-year with _ . -)."""
+    match = re.search(r"(\d{4})-(\d{2})-(\d{2})", filename)
+    if match:
+        try:
+            return datetime(
+                int(match.group(1)),
+                int(match.group(2)),
+                int(match.group(3)),
+                tzinfo=UTC,
+            )
+        except ValueError:
+            pass
+    match = re.search(
+        r"(?<!\d)(?:(\d{1,2})[_.-](\d{1,2})[_.-](\d{4})|(\d{2})[_.-](\d{2})[_.-](\d{2}))(?!\d)",
+        filename,
+    )
+    if match:
+        day, month, year = map(
+            int, match.groups()[:3] if match[3] else match.groups()[3:]
+        )
+        if year < 100:
+            year += 2000 if year < 50 else 1900
+        try:
+            return datetime(year, month, day, tzinfo=UTC)
+        except ValueError:
+            pass
+    return None
+
+
+def plausible_filename_date(filename: str) -> datetime | None:
+    """The file name's date when it could be a letter date (not before 1990, not
+    after next year)."""
+    found = _filename_date(filename or "")
+    if found is not None and 1990 <= found.year <= datetime.now(UTC).year + 1:
+        return found
+    return None
+
+
+def _utc_date(raw: str) -> datetime | None:
+    parsed = _parse_date_string(raw)
+    if parsed is None:
+        return None
+    if parsed.year < 100:
+        parsed = parsed.replace(year=parsed.year + 2000)
+    return parsed.replace(tzinfo=UTC)
+
+
 def extract_issued_date(content: str, filename: str) -> DateExtractionResult:
-    """Extract the date on the document itself (Datum:, Date: header, Bescheiddatum)."""
+    """Extract the date on the document itself (Datum:, Date: header, Bescheiddatum).
+
+    ``weak`` marks a date that is only the first date in the text or the file
+    name's: the METADATA stage lets a model date that agrees with the file name
+    replace it.
+    """
     value = None
     confidence = "low"
+    weak = False
 
-    content = _BIRTHDATE_RE.sub(" ", content or "")
+    content = _strip_birthdates(content)
     text = content[:5000]
+    filename = filename or ""
 
     # Specific patterns — highest priority first; broad first-date scan is last resort.
-    specific_patterns = [
-        rf"(?:eingegangen|eingereicht|erhalten|dated|received|received on){_ANCHOR_GAP}(\d{{1,2}}\.\d{{1,2}}\.\d{{2,4}})",
-        rf"Datum{_ANCHOR_GAP}(\d{{1,2}}\.\d{{1,2}}\.\d{{2,4}})",
-        rf"(?:vom|from){_ANCHOR_GAP}(\d{{1,2}}\.\d{{1,2}}\.\d{{2,4}})",
-    ]
+    candidates: list[str] = []
+    for pattern in _ANCHORED_DATE_PATTERNS:
+        found = re.search(pattern, text, re.IGNORECASE)
+        if found:
+            candidates.append(found.group(1))
+    own = _AM_FOLGENDEN_RE.search(text)
+    if own:
+        candidates.append(own.group(1))
+    # Cited dates are blanked so the last-resort scan cannot pick them up again.
+    masked = text
+    own_vom_found = False
+    for match in _VOM_RE.finditer(text):
+        if _is_cited_vom(text, match):
+            start, end = match.span(1)
+            masked = masked[:start] + " " * (end - start) + masked[end:]
+        elif not own_vom_found:
+            candidates.append(match.group(1))
+            own_vom_found = True
 
-    for pattern in specific_patterns:
-        match = re.search(pattern, text, re.IGNORECASE)
-        if match:
-            parsed = _parse_date_string(match.group(1))
-            if parsed:
-                if parsed.year < 100:
-                    parsed = parsed.replace(year=parsed.year + 2000)
-                value = parsed.replace(tzinfo=UTC)
-                confidence = "medium"
-                break
+    # A citation ("vgl.", a date followed by a file number) dates another decision.
+    masked = "\n".join(_blank_cited_dates(line) for line in masked.split("\n"))
+
+    for raw in candidates:
+        value = _utc_date(raw)
+        if value:
+            confidence = "medium"
+            break
 
     # City+date closing line in document tail (e.g. "Ingolstadt, 07.08.2025").
     # Searched before the broad head-scan so Ladungsschreiben return the letter
@@ -210,60 +402,53 @@ def extract_issued_date(content: str, filename: str) -> DateExtractionResult:
     if not value:
         tail = content[-2000:]
         city_match = re.search(
-            r"[A-ZÄÖÜ][a-zäöü]{2,},\s*(?:den\s+)?(\d{1,2}\.\d{1,2}\.\d{2,4})",
+            rf"[A-ZÄÖÜ][a-zäöü]{{2,}},\s*(?:den\s+)?({_DATE_NUM})",
             tail,
         )
         if city_match:
-            parsed = _parse_date_string(city_match.group(1))
-            if parsed:
-                if parsed.year < 100:
-                    parsed = parsed.replace(year=parsed.year + 2000)
-                value = parsed.replace(tzinfo=UTC)
+            value = _utc_date(city_match.group(1))
+            if value:
                 confidence = "medium"
 
     # Broad first-date fallback — grabs first date in document head, last resort.
+    # A file name with a plausible date beats it: the first date of a letter is
+    # often a cited decision.
     if not value:
-        match = re.search(r"(\d{1,2}\.\d{1,2}\.\d{2,4})", text, re.IGNORECASE)
-        if match:
-            parsed = _parse_date_string(match.group(1))
-            if parsed:
-                if parsed.year < 100:
-                    parsed = parsed.replace(year=parsed.year + 2000)
-                value = parsed.replace(tzinfo=UTC)
+        first = re.search(rf"({_DATE_NUM})", masked)
+        if first:
+            value = _utc_date(first.group(1))
+            if value:
                 confidence = "medium"
+                weak = True
+                from_name = plausible_filename_date(filename)
+                if from_name is not None:
+                    value = from_name
+                    confidence = "low"
 
     if not value:
-        match = re.search(r"(\d{4})-(\d{2})-(\d{2})", filename)
-        if match:
-            try:
-                value = datetime(
-                    int(match.group(1)),
-                    int(match.group(2)),
-                    int(match.group(3)),
-                    tzinfo=UTC,
-                )
-                confidence = "low"
-            except ValueError:
-                pass
+        value = plausible_filename_date(filename)
+        if value:
+            confidence = "low"
+            weak = True
 
-    if not value:
-        match = re.search(
-            r"(?<!\d)(?:(\d{1,2})[_.-](\d{1,2})[_.-](\d{4})|(\d{2})[_.-](\d{2})[_.-](\d{2}))(?!\d)",
-            filename,
-        )
-        if match:
-            day, month, year = map(
-                int, match.groups()[:3] if match[3] else match.groups()[3:]
-            )
-            if year < 100:
-                year += 2000 if year < 50 else 1900
-            try:
-                value = datetime(year, month, day, tzinfo=UTC)
-                confidence = "low"
-            except ValueError:
-                pass
+    return {"value": value, "confidence": confidence, "weak": weak}
 
-    return {"value": value, "confidence": confidence}
+
+def issued_date_is_weak(content: str, filename: str, current: datetime | None) -> bool:
+    """Whether ``current`` is a date only a weak source gives: the first date in
+    the text (no anchor, no closing line) or the file name's."""
+    if current is None:
+        return False
+    from_name = plausible_filename_date(filename)
+    if from_name is not None and from_name.date() == current.date():
+        return True
+    from_text = extract_issued_date(content, "")
+    text_date = from_text["value"]
+    return bool(
+        from_text["weak"]
+        and text_date is not None
+        and text_date.date() == current.date()
+    )
 
 
 _LETTERHEAD_RE = re.compile(
