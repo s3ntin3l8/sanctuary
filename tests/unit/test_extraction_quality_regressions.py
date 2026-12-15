@@ -231,6 +231,22 @@ def test_sender_skips_recipient_block():
 
 
 @pytest.mark.unit
+def test_sender_skips_recipient_block_across_blank_lines():
+    content = "An\n\nAmtsgericht Musterstadt\n\nKanzlei Beispiel"
+    assert extract_sender(content)["value"] == "Kanzlei Beispiel"
+
+
+@pytest.mark.unit
+def test_sender_strips_single_underscore_and_split_bold_label():
+    assert extract_sender("Von: _Erika Muster_")["value"] == "Erika Muster"
+    assert extract_sender("**Von**: Erika Muster")["value"] == "Erika Muster"
+    assert (
+        extract_sender("Amtsgericht Musterstadt _")["value"]
+        == "Amtsgericht Musterstadt"
+    )
+
+
+@pytest.mark.unit
 def test_sender_drops_text_before_the_name_and_inline_markers():
     result = extract_sender("Seite 2 **Amtsgericht Musterstadt**\n\nAz. 1 C 2/26")
     assert result["value"] == "Amtsgericht Musterstadt"

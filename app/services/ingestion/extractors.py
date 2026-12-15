@@ -297,9 +297,9 @@ def infer_court_level(court_name: str | None) -> ProceedingCourtLevel | None:
 
 _RECIPIENT_LINE_RE = re.compile(r"^[#*_>\s]*An\b", re.IGNORECASE)
 _VON_HEADER_RE = re.compile(
-    r"^[ \t>*_#]*von[ \t]*:[ \t*_]*([^\n\r]+)", re.IGNORECASE | re.MULTILINE
+    r"^[ \t>*_#]*von[ \t*_#]*:[ \t*_]*([^\n\r]+)", re.IGNORECASE | re.MULTILINE
 )
-_SENDER_MARKUP_RE = re.compile(r"\*+|_{2,}|`+")
+_SENDER_MARKUP_RE = re.compile(r"\*+|_{2,}|`+|(?<!\w)_+|_+(?!\w)")
 _HAS_WORD_RE = re.compile(r"[^\W\d_]{2,}")
 
 
@@ -316,7 +316,8 @@ def _letterhead(text: str) -> str | None:
     skip_next = False
     for line in text.splitlines():
         if skip_next:
-            skip_next = False
+            if line.strip():  # blank lines between "An" and the addressee keep the skip
+                skip_next = False
             continue
         if _RECIPIENT_LINE_RE.match(line):
             skip_next = True
