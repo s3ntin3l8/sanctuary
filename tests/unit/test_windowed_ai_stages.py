@@ -3,8 +3,8 @@
 The windowed stages suffix their debug label with the window number. That
 suffix once contained an underscore, so ``_LABEL_RE`` took ``7_enricher`` for
 the document id and ``int()`` failed after the call had already run. Only the
-HTTP streaming layer is stubbed here; label parsing, the run index and the
-debug files are the real ones.
+HTTP streaming layer is stubbed here; label parsing, the run index
+(``runs.jsonl``) and the debug files are the real ones.
 """
 
 import json
@@ -12,8 +12,9 @@ from unittest.mock import patch
 
 import pytest
 
-from app.models.database import Document
-from app.models.enums import OriginatorType, SignificanceTier
+import app.config
+from app.models.database import Document, IngestBatch
+from app.models.enums import IngestBatchSourceType, OriginatorType, SignificanceTier
 from app.services.ai_summary import content_windows
 from app.services.intelligence import _ai_call
 from app.services.intelligence.ai_options import AI_CONTEXT_CHARS
@@ -55,7 +56,11 @@ class _FakeClient:
 def windowed_doc(db_session, sample_case):
     page = "Der Kläger trägt vor, dass der Vertrag wirksam gekündigt wurde. " * 40
     pages = [f"--- PAGE {n} ---\n{page}" for n in range(1, 60)]
+    batch = IngestBatch(source_type=IngestBatchSourceType.MANUAL)
+    db_session.add(batch)
+    db_session.flush()
     doc = Document(
+        ingest_batch_id=batch.id,
         title="Langer Schriftsatz",
         content="\n\n".join(pages),
         case_id=sample_case.id,
@@ -72,10 +77,16 @@ def windowed_doc(db_session, sample_case):
 
 @pytest.fixture
 def runs(monkeypatch):
-    rows: list[dict] = []
+    """Reader of the rows the real ``record_run`` appended to ``runs.jsonl``."""
     monkeypatch.setattr(_ai_call.httpx, "Client", _FakeClient)
-    monkeypatch.setattr(_ai_call, "record_run", lambda **kw: rows.append(kw))
-    return rows
+    index = app.config.DATA_DIR / "ai_debug" / "runs.jsonl"
+    before = len(index.read_text().splitlines()) if index.exists() else 0
+
+    def read() -> list[dict]:
+        lines = index.read_text().splitlines() if index.exists() else []
+        return [json.loads(line) for line in lines[before:]]
+
+    return read
 
 
 def _run(module, db_session, doc):
@@ -86,10 +97,13 @@ def _run(module, db_session, doc):
         return module(doc.id)
 
 
-def _assert_windowed_runs(rows, doc, stage):
+def _assert_windowed_runs(runs, doc, stage):
+    rows = runs()
     mine = [r for r in rows if r["doc_id"] == doc.id and r["stage"].startswith(stage)]
     assert len(mine) >= 2
     assert {r["scope_id"] for r in mine} == {str(doc.id)}
+    assert {r["batch_id"] for r in mine} == {doc.ingest_batch_id}
+    assert {r["case_id"] for r in mine} == {doc.case_id}
     # Every window groups under the plain stage name (two-pass adds "-p1").
     assert {r["stage"] for r in mine} <= {stage, f"{stage}-p1", "enricherreduce"}
 
