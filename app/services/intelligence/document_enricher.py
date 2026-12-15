@@ -502,9 +502,12 @@ def _apply_relay_filing(db: Session, doc: Document) -> None:
     from app.services.proceeding_rematch import sync_batch_proceeding
 
     db.flush()
-    if family_context.relay_head(db, doc) is not None:
+    relay = family_context.relay_head(db, doc)
+    if relay is not None:
         family_context.propagate(db, doc)
-    elif not family_context.adopt_enclosures_proceeding(db, doc):
+    # A relay (or court_relay) cover letter without an Aktenzeichen follows its
+    # enclosures too; adopt returns False whenever its own conditions fail.
+    if not family_context.adopt_enclosures_proceeding(db, doc) and relay is None:
         return
     if doc.ingest_batch_id:
         sync_batch_proceeding(db, db.get(IngestBatch, doc.ingest_batch_id))

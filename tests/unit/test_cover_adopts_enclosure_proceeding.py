@@ -40,7 +40,15 @@ def _proc(db, case_id, az):
     return p
 
 
-def _family(db, case, *, enclosure_procs, cover_type="correspondence", cover_az=None):
+def _family(
+    db,
+    case,
+    *,
+    enclosure_procs,
+    cover_type="correspondence",
+    cover_az=None,
+    cover_originator=OriginatorType.OPPOSING,
+):
     """A lawyer's cover letter (no proceeding) with one enclosure per entry of
     ``enclosure_procs`` (a Proceeding or None)."""
     owner = db.query(User).filter_by(email="admin@localhost").one()
@@ -71,7 +79,7 @@ def _family(db, case, *, enclosure_procs, cover_type="correspondence", cover_az=
     cover = mk(
         "Anschreiben",
         role=DocumentRole.COVER_LETTER,
-        originator_type=OriginatorType.OPPOSING,
+        originator_type=cover_originator,
         az_court=cover_az,
     )
     encs = [
@@ -126,10 +134,17 @@ def test_agreeing_enclosures_file_the_cover_letter(db_session, sample_case):
 
 def test_relay_typed_cover_letter_is_filed_too(db_session, sample_case):
     a = _proc(db_session, sample_case.id, AZ_A)
-    _batch, cover, _encs = _family(db_session, sample_case, enclosure_procs=[a])
+    # court-originated, so reconcile keeps the AI's document_type "relay"
+    _batch, cover, _encs = _family(
+        db_session,
+        sample_case,
+        enclosure_procs=[a],
+        cover_originator=OriginatorType.COURT,
+    )
 
     _enrich(db_session, cover, "relay")
 
+    assert db_session.get(Document, cover.id).document_type == DocumentType.RELAY
     assert _proc_of(db_session, cover) == a.id
 
 
