@@ -45,7 +45,6 @@ def _family(
     case,
     *,
     enclosure_procs,
-    cover_type="correspondence",
     cover_az=None,
     cover_originator=OriginatorType.OPPOSING,
 ):
