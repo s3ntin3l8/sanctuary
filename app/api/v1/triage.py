@@ -57,6 +57,7 @@ from app.schemas.triage import (
 )
 from app.services import access_service, family_context
 from app.services.pipeline_status import retry_on_db_locked, stages_dict
+from app.services.stage_retry import RetryRefused, retry_batch
 from app.services.triage_bundles import (
     BundleView,
     _bundle_pipeline_label,
@@ -458,21 +459,10 @@ def retry_bundle(
 ):
     """Re-extract and re-run every AI stage for every document in the bundle."""
 
-    def _do_reset():
-        result = reset_batch_for_retry(batch, db)
-        if result != -1:
-            db.commit()
-        return result
-
     try:
-        items = retry_on_db_locked(_do_reset, db)
-    except OperationalError as exc:
-        raise ApiError(
-            409, "worker_busy", "Worker busy — try again in a moment."
-        ) from exc
-    if items == -1:
-        raise ApiError(409, "in_flight", "A pipeline stage is actively running.")
-    dispatch_batch_retry(items, db)
+        retry_batch(db, batch)
+    except RetryRefused as exc:
+        raise ApiError(409, exc.code, exc.detail) from exc
     found = _bundle_by_key(db, user, f"batch-{batch.id}")
     if found is None:
         raise ApiError(404, "not_found", "Bundle is no longer in triage.")

@@ -240,7 +240,7 @@ def test_retry_all_resets_stages_and_dispatches(db_session):
         db_session,
         extract={"status": StageStatus.FAILED.value, "error": "boom"},
     )
-    with patch("app.api.v1.documents.dispatch_pipeline_retry") as mock_dispatch:
+    with patch("app.services.stage_retry.dispatch_pipeline_retry") as mock_dispatch:
         response = client.post(f"/api/v1/documents/{doc.id}/pipeline/retry-all")
 
     assert response.status_code == 200

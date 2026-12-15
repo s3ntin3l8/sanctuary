@@ -6,7 +6,6 @@ import logging
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import FileResponse
-from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.api.access_guards import (
@@ -22,7 +21,6 @@ from app.models.database import (
     Case,
     Document,
     DocumentRelationship,
-    IngestBatch,
     User,
 )
 from app.models.enums import (
@@ -61,17 +59,12 @@ from app.services.document_review_service import (
     reader_view,
     review_view,
 )
-from app.services.pipeline_status import (
-    reset_all_stages,
-    retry_on_db_locked,
-    stages_dict,
-)
+from app.services.pipeline_status import stages_dict
 from app.services.stage_retry import (
     RetryRefused,
-    lock_document_row,
+    retry_document,
     retry_document_stage,
 )
-from app.services.triage_retry import dispatch_pipeline_retry, rearm_batch_barriers
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["documents"])
@@ -478,34 +471,10 @@ def retry_all_stages(
     db: Session = Depends(get_db),
     doc: Document = Depends(require_document_access(edit=True)),
 ):
-    def _do_reset():
-        lock_document_row(doc.id, db)
-        db.refresh(doc)
-        # All-or-nothing and atomic with the in-flight check: returns the
-        # running stage keys (nothing reset) or [] after resetting everything.
-        return reset_all_stages(doc.id, db)
-
     try:
-        running = retry_on_db_locked(_do_reset, db)
-    except OperationalError as exc:
-        raise ApiError(
-            409, "worker_busy", "Worker busy — try again in a moment."
-        ) from exc
-    if running:
-        raise ApiError(
-            409, "in_flight", "Stage(s) still running: " + ", ".join(running)
-        )
-    if doc.ingest_batch_id:
-        batch = db.get(IngestBatch, doc.ingest_batch_id)
-        if batch is not None and batch.meta:
-            meta = dict(batch.meta)
-            meta.pop("reload_fired", None)
-            batch.meta = meta
-            db.commit()
-        # Commits on its own; must run before the EXTRACT dispatch below.
-        rearm_batch_barriers(doc.ingest_batch_id, db)
-    db.refresh(doc)
-    dispatch_pipeline_retry(doc.id, doc.ingest_batch_id, PipelineStage.EXTRACT, db)
+        retry_document(db, doc)
+    except RetryRefused as exc:
+        raise ApiError(409, exc.code, exc.detail) from exc
     return pipeline_view(doc)
 
 
