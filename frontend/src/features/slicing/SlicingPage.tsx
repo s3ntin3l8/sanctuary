@@ -255,7 +255,7 @@ function SlicingReview() {
           {scope.kind === 'document' && view.held_for_split && (
             <Button
               variant="secondary"
-              disabled={keep.isPending || advancing}
+              disabled={confirm.isPending || keep.isPending || advancing}
               title="Keep this PDF as one document; the email's processing continues"
               onClick={() =>
                 keep.mutate(scope.id, {
@@ -302,7 +302,7 @@ function SlicingReview() {
                 <Icon name="replay" size={16} /> Re-run proposal
               </Button>
               <Button
-                disabled={confirm.isPending || advancing || partCount === 0}
+                disabled={confirm.isPending || keep.isPending || advancing || partCount === 0}
                 title={partCount === 0 ? 'Every page is discarded' : undefined}
                 onClick={submit}
               >

@@ -1029,6 +1029,50 @@ test('confirming the first of two held PDFs opens the second', async () => {
   expect(await screen.findByText('Split d-2212')).toBeVisible()
 })
 
+test('splitting from the detail pane carries the sequence to the next held PDF', async () => {
+  sequenceFetch()
+  renderTriageWithSplit('/triage?bundle=batch-42&doc=2211')
+  const user = userEvent.setup()
+  const pane = await screen.findByRole('button', { name: /^Split(?!,)/ })
+  await user.click(pane)
+  expect(await screen.findByText('Split d-2211')).toBeVisible()
+  await user.click(await screen.findByRole('button', { name: /^Confirm/ }))
+  expect(await screen.findByText('Split d-2212')).toBeVisible()
+})
+
+test('leaving the review while the next one is being prepared stays in triage', async () => {
+  const fetch = sequenceFetch()
+  const inner = fetch.getMockImplementation()
+  if (!inner) throw new Error('impl')
+  let release: () => void = () => {}
+  const gate = new Promise<void>((r) => (release = r))
+  fetch.mockImplementation(async (request: Request) => {
+    const { pathname } = new URL(request.url)
+    if (request.method === 'POST' && pathname.endsWith('/slicing/documents/2212')) await gate
+    return inner(request)
+  })
+  renderTriageWithSplit('/triage')
+  const user = userEvent.setup()
+  const row = (await screen.findByText('Klageerwiderung')).closest('li')
+  if (!row) throw new Error('row')
+  await user.click(within(row).getByRole('button', { name: 'Split, 2 waiting' }))
+  expect(await screen.findByText('Split d-2211')).toBeVisible()
+  await user.click(await screen.findByRole('button', { name: /^Confirm/ }))
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.some(
+        ([r]) => r.method === 'POST' && r.url.endsWith('/slicing/documents/2212'),
+      ),
+    ).toBe(true),
+  )
+  await user.keyboard('{Escape}')
+  expect(await screen.findByTestId('search')).toHaveTextContent('bundle=batch-42')
+  release()
+  await new Promise((r) => setTimeout(r, 50))
+  expect(screen.queryByText('Split d-2212')).toBeNull()
+  expect(screen.getByTestId('search')).toHaveTextContent('bundle=batch-42')
+})
+
 test('when the next split review cannot be started the error shows and triage returns', async () => {
   sequenceFetch(true)
   renderTriageWithSplit('/triage')
