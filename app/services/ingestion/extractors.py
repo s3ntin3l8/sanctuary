@@ -144,7 +144,7 @@ _BIRTHDATE_RE = re.compile(
 # or a label noun never starts one.
 _PARTY_BIRTHDATE_RE = re.compile(
     r"([A-ZÄÖÜ][\wäöüß-]+[ \t]+[A-ZÄÖÜ][\wäöüß-]+[ \t]*,[ \t]*)"
-    r"\d{1,2}\.\d{1,2}\.\d{4}"
+    r"\d{1,2}\.\d{1,2}\.(\d{4})"
     r"(?=[ \t]*,[ \t]*(?:"
     r"(?i:[^\n,\d]{0,40}?(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|stieg|pfad))[ \t]*\d"
     r"|(?!(?i:(?:tel|telefon|fax|az|aktenzeichen|nr|betrag|summe|seite|rechnung|datum|konto)\b))"
@@ -157,7 +157,16 @@ _PARTY_BIRTHDATE_RE = re.compile(
 def _strip_birthdates(content: str) -> str:
     """Blank the dates of birth in ``content`` (labelled or in a party line)."""
     content = _BIRTHDATE_RE.sub(" ", content or "")
-    return _PARTY_BIRTHDATE_RE.sub(r"\1 ", content)
+    # A birth date is never from the last few years: "Bad Homburg, 20.02.2026, Raum 12"
+    # is a closing line, not a party line.
+    latest_birth_year = datetime.now(UTC).year - 5
+
+    def _blank(match: re.Match[str]) -> str:
+        if int(match.group(2)) > latest_birth_year:
+            return match.group(0)
+        return match.group(1) + " "
+
+    return _PARTY_BIRTHDATE_RE.sub(_blank, content)
 
 
 # Between an anchor word and its date: whitespace, colon and the markdown the
@@ -260,8 +269,20 @@ def _is_cited_vom(text: str, match: re.Match[str]) -> bool:
     return bool(_FILE_NUMBER_AFTER_RE.match(text[match.end() : match.end() + 40]))
 
 
-def _blank_dates(line: str) -> str:
-    return re.sub(_DATE_NUM, lambda m: " " * len(m.group(0)), line)
+def _blank_cited_dates(line: str) -> str:
+    """Blank the dates of a line that belong to a citation: any date after
+    "vgl."/"siehe", and a date directly followed by a file number. Other dates of
+    the line (own reference, table cells, "Termin ...") stay."""
+    mark = _CITATION_MARK_RE.search(line)
+    mark_end = mark.end() if mark else len(line)
+
+    def _sub(m: re.Match[str]) -> str:
+        after = line[m.end() : m.end() + 40]
+        if m.start() >= mark_end or _FILE_NUMBER_AFTER_RE.match(after):
+            return " " * len(m.group(0))
+        return m.group(0)
+
+    return re.sub(_DATE_NUM, _sub, line)
 
 
 def _filename_date(filename: str) -> datetime | None:
@@ -347,19 +368,8 @@ def extract_issued_date(content: str, filename: str) -> DateExtractionResult:
             candidates.append(match.group(1))
             own_vom_found = True
 
-    # A line that cites ("vgl.", "siehe", a file number) dates another decision too.
-    masked = "\n".join(
-        _blank_dates(line)
-        if (
-            _CITATION_MARK_RE.search(line)
-            or (
-                _FILE_NUMBER_BEFORE_RE.search(line)
-                and not _OWN_REFERENCE_RE.match(line)
-            )
-        )
-        else line
-        for line in masked.split("\n")
-    )
+    # A citation ("vgl.", a date followed by a file number) dates another decision.
+    masked = "\n".join(_blank_cited_dates(line) for line in masked.split("\n"))
 
     for raw in candidates:
         value = _utc_date(raw)

@@ -514,3 +514,33 @@ def test_user_set_date_is_untouched_by_the_model(db_session):
     }
     enrich_document_with_ai(doc, {"issued_date": "2026-06-15"}, db_session)
     assert doc.issued_date == _day(2026, 5, 5)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Az. 5 C 123/26, 10.06.2026",
+        "| Az. 5 C 123/26 | 10.06.2026 |",
+        "Termin am 10.06.2026 (siehe Anlage)",
+        "Verfahren 5 C 123/26, Termin 10.06.2026",
+    ],
+)
+def test_own_date_on_a_line_with_a_file_number_or_citation_mark_is_kept(text):
+    assert extract_issued_date(text, "x.pdf")["value"] == _day(2026, 6, 10)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("label", ["Raum 12", "Haus 4", "Mobil 0171 12345", "Anlage 3"])
+def test_two_word_city_closing_line_is_no_party_line(label):
+    text = f"Bad Homburg, 20.02.2026, {label}"
+    assert extract_issued_date(text, "x.pdf")["value"] == _day(2026, 2, 20)
+    assert date_in_text(_day(2026, 2, 20), text)
+
+
+@pytest.mark.unit
+def test_citation_with_date_before_file_number_is_still_ignored():
+    text = "vgl. BVerfG, 27.10.1998 - 1 BvR 2306/96"
+    assert extract_issued_date(text, "letter_15_06_26.pdf")["value"] == _day(
+        2026, 6, 15
+    )
