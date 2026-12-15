@@ -968,3 +968,37 @@ def test_whole_bundle_pick_overrides_a_document_the_user_filed_by_hand(
     a = db_session.get(Document, a.id)
     assert a.proceeding_id == p1.id
     assert "proceeding_id" not in a.extraction_confidence
+
+
+def test_whole_bundle_pick_replaces_a_hand_filed_document_with_an_unmatched_az(
+    db_session, sample_case
+):
+    p1, p2 = _proceedings(db_session, sample_case, "2 K 100/25", "3 F 1/26")
+    batch, (typo, other) = _batch(db_session, _admin(db_session).id, docs=2)
+    typo.az_court = "2 K 1OO/25"
+    typo.case_id = other.case_id = sample_case.id
+    db_session.commit()
+    assert _pick(batch, sample_case, p2, document=typo).status_code == 200
+    assert _pick(batch, sample_case, p1).status_code == 200
+    db_session.expire_all()
+    typo = db_session.get(Document, typo.id)
+    assert typo.proceeding_id == p1.id
+    assert "proceeding_id" not in typo.extraction_confidence
+
+
+def test_whole_bundle_pick_moves_a_hand_filed_enclosure_of_an_unresolved_relay(
+    db_session, sample_case
+):
+    p1, p2 = _proceedings(db_session, sample_case, "2 K 100/25", "3 F 1/26")
+    batch, (relay, encl) = _batch(db_session, _admin(db_session).id, docs=2)
+    relay.role = DocumentRole.COVER_LETTER
+    relay.court_relay = True
+    relay.az_court = "9 X 999/26"
+    encl.parent_id = relay.id
+    encl.role = DocumentRole.ENCLOSURE
+    relay.case_id = encl.case_id = sample_case.id
+    db_session.commit()
+    assert _pick(batch, sample_case, p2, document=encl).status_code == 200
+    assert _pick(batch, sample_case, p1).status_code == 200
+    db_session.expire_all()
+    assert db_session.get(Document, encl.id).proceeding_id == p1.id

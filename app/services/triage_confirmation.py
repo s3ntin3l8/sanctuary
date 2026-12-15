@@ -30,6 +30,7 @@ from app.repositories.ingest_batch import IngestBatchRepository
 from app.services import family_context
 from app.services.document_proceeding import (
     mark_proceeding,
+    proceeding_user_set,
     set_proceeding,
     sync_derived_case,
 )
@@ -336,7 +337,10 @@ def confirm_bundle(
             relay_root = relay_roots[doc.id]
             if proceeding_id is not None:
                 az = family_context.own_az(doc)
-                if relay_root is not None:
+                if proceeding_user_set(doc):
+                    # The whole-bundle pick replaces a hand-filed choice.
+                    set_proceeding(db, doc, proceeding_id, by_user=True)
+                elif relay_root is not None:
                     if relay_root.proceeding_id is not None:
                         set_proceeding(db, doc, relay_root.proceeding_id, by_user=True)
                     else:

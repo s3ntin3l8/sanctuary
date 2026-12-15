@@ -365,6 +365,11 @@ def _apply_proceeding_extraction(
     except ValueError:
         extracted_level = None
 
+    if proceeding_user_set(doc):
+        # A person filed (or cleared) this document's proceeding: neither
+        # match, create, fork nor rename one for it.
+        return "proceeding set by user"
+
     if not doc.proceeding_id:
         existing = None
         if extracted_az:
@@ -436,11 +441,6 @@ def _apply_proceeding_extraction(
     )
     if not current_proc:
         return "proceeding not found"
-    if proceeding_user_set(doc):
-        # A person filed the document here, whatever Aktenzeichen it prints:
-        # neither fork nor rename the proceeding they chose.
-        return "proceeding set by user"
-
     # A new instance needs a different Aktenzeichen. The court level alone never
     # forks one: the same AZ is the same proceeding, and a level the model
     # misreads (or "other") must not close it and strand its documents.
