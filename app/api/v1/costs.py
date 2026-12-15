@@ -33,6 +33,8 @@ from app.services.cost_service import (
     CostService,
     _derive_status,
     costs_due,
+    remove_cost,
+    restore_cost,
     save_detected_allocation,
 )
 from app.services.cost_service import set_client_role as set_signal_client_role
@@ -48,7 +50,7 @@ def costs_overview(
     """The ledger across every case the caller may see."""
     visible = access_service.visible_case_ids(db, user)
     editable = access_service.editable_case_ids(db, user)
-    q = db.query(LegalCost)
+    q = db.query(LegalCost).filter(LegalCost.dismissed_at.is_(None))
     if visible is not None:
         q = q.filter(LegalCost.case_id.in_(visible))
     costs = q.order_by(
@@ -215,6 +217,29 @@ def update_cost(
     for field in ("streitwert", "gebuehren_faktor", "issued_at", "due_at", "notes"):
         if field in data:
             setattr(cost, field, data[field])
+    return _refreshed(db, cost)
+
+
+@router.delete("/costs/{cost_id}", status_code=204, response_class=Response)
+def delete_cost(
+    db: Session = Depends(get_db),
+    cost: LegalCost = Depends(require_cost_access(edit=True)),
+):
+    """Remove a row from the ledger. An automatic row is only dismissed (so
+    re-enrichment does not book it again; ``POST .../restore`` undoes it), a
+    manual one is deleted."""
+    case_id = cost.case_id
+    remove_cost(db, cost)
+    db.commit()
+    recompute_total_cost_exposure(case_id, db)
+
+
+@router.post("/costs/{cost_id}/restore", response_model=CostRow)
+def restore_removed_cost(
+    db: Session = Depends(get_db),
+    cost: LegalCost = Depends(require_cost_access(edit=True)),
+):
+    restore_cost(db, cost)
     return _refreshed(db, cost)
 
 

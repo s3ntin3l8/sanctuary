@@ -1059,7 +1059,13 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * V1 Delete Cost
+         * @description Remove a row from the ledger. An automatic row is only dismissed (so
+         *     re-enrichment does not book it again; ``POST .../restore`` undoes it), a
+         *     manual one is deleted.
+         */
+        delete: operations["v1_delete_cost_api_v1_costs__cost_id__delete"];
         options?: never;
         head?: never;
         /** V1 Update Cost */
@@ -1097,6 +1103,23 @@ export interface paths {
          * @description Book a reimbursement (§91 ZPO); the full gross unless an amount is given.
          */
         post: operations["v1_mark_reimbursed_api_v1_costs__cost_id__reimburse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/costs/{cost_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** V1 Restore Removed Cost */
+        post: operations["v1_restore_removed_cost_api_v1_costs__cost_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9327,6 +9350,35 @@ export interface operations {
             };
         };
     };
+    v1_delete_cost_api_v1_costs__cost_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cost_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     v1_update_cost_api_v1_costs__cost_id__patch: {
         parameters: {
             query?: never;
@@ -9407,6 +9459,37 @@ export interface operations {
                 "application/json": components["schemas"]["CostReimburse"] | null;
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostRow"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    v1_restore_removed_cost_api_v1_costs__cost_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cost_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

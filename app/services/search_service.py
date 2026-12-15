@@ -171,11 +171,12 @@ class SearchService:
         return (
             self.db.query(LegalCost)
             .filter(
+                LegalCost.dismissed_at.is_(None),
                 or_(
                     LegalCost.title.ilike(query),
                     LegalCost.rvg_position.ilike(query),
                     LegalCost.notes.ilike(query),
-                )
+                ),
             )
             .limit(limit)
             .all()

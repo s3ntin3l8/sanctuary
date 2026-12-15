@@ -4,7 +4,7 @@ import pytest
 
 from app.models.database import Document, LegalCost
 from app.models.enums import CostStatus, DocumentRole
-from app.services.cost_service import CostService, materialize_cost_signal
+from app.services.cost_service import CostService, materialize_cost_signal, remove_cost
 
 SIGNAL = {"kind": "invoice_court", "amount": 80.0, "description": "Kostenrechnung"}
 
@@ -52,6 +52,32 @@ def test_cover_first_then_enclosure(db_session, sample_case):
     materialize_cost_signal(encl, SIGNAL, db_session)
     db_session.commit()
     assert [r.source_document_id for r in _rows(db_session)] == [encl.id]
+
+
+@pytest.mark.unit
+def test_removed_enclosure_row_is_not_rebooked_for_cover(db_session, sample_case):
+    cover, (encl,) = _family(db_session, sample_case)
+    row = materialize_cost_signal(encl, SIGNAL, db_session)
+    remove_cost(db_session, row)
+    db_session.commit()
+    result = materialize_cost_signal(cover, SIGNAL, db_session)
+    db_session.commit()
+    assert result is row
+    assert len(_rows(db_session)) == 1
+    assert _rows(db_session)[0].dismissed_at is not None
+
+
+@pytest.mark.unit
+def test_removed_cover_row_is_not_rebooked_for_enclosure(db_session, sample_case):
+    cover, (encl,) = _family(db_session, sample_case)
+    row = materialize_cost_signal(cover, SIGNAL, db_session)
+    remove_cost(db_session, row)
+    db_session.commit()
+    result = materialize_cost_signal(encl, SIGNAL, db_session)
+    db_session.commit()
+    assert result is row
+    assert len(_rows(db_session)) == 1
+    assert _rows(db_session)[0].dismissed_at is not None
 
 
 @pytest.mark.unit

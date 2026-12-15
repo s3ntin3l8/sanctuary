@@ -15416,6 +15416,40 @@
       }
     },
     "/api/v1/costs/{cost_id}": {
+      "delete": {
+        "description": "Remove a row from the ledger. An automatic row is only dismissed (so\nre-enrichment does not book it again; ``POST .../restore`` undoes it), a\nmanual one is deleted.",
+        "operationId": "v1_delete_cost_api_v1_costs__cost_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cost_id",
+            "required": true,
+            "schema": {
+              "title": "Cost Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "V1 Delete Cost",
+        "tags": [
+          "costs"
+        ]
+      },
       "patch": {
         "operationId": "v1_update_cost_api_v1_costs__cost_id__patch",
         "parameters": [
@@ -15564,6 +15598,48 @@
           }
         },
         "summary": "V1 Mark Reimbursed",
+        "tags": [
+          "costs"
+        ]
+      }
+    },
+    "/api/v1/costs/{cost_id}/restore": {
+      "post": {
+        "operationId": "v1_restore_removed_cost_api_v1_costs__cost_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cost_id",
+            "required": true,
+            "schema": {
+              "title": "Cost Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "V1 Restore Removed Cost",
         "tags": [
           "costs"
         ]

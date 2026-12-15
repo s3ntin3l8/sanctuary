@@ -63,6 +63,26 @@ export function useLedgerAction() {
   })
 }
 
+export function useRemoveCost() {
+  const invalidate = useCostsInvalidate()
+  return useMutation<undefined, ApiError, { costId: number }>({
+    mutationFn: ({ costId }) =>
+      unwrap(api.DELETE('/api/v1/costs/{cost_id}', { params: { path: { cost_id: costId } } })),
+    onSuccess: invalidate,
+  })
+}
+
+export function useRestoreCost() {
+  const invalidate = useCostsInvalidate()
+  return useMutation<CostRow, ApiError, { costId: number }>({
+    mutationFn: ({ costId }) =>
+      unwrap(
+        api.POST('/api/v1/costs/{cost_id}/restore', { params: { path: { cost_id: costId } } }),
+      ),
+    onSuccess: invalidate,
+  })
+}
+
 export function useEditCost() {
   const invalidate = useCostsInvalidate()
   return useMutation<CostRow, ApiError, { costId: number } & S['CostFieldUpdate']>({

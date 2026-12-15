@@ -235,3 +235,120 @@ def test_patch_cost_marks_automatic_row_as_user_edited(
     db_session.refresh(row)
     assert row.user_edited is True
     assert row.auto_created is True
+
+
+def _signal_doc(db, case):
+    doc = Document(title="Rechnung", content="Rechnung", case_id=case.id)
+    db.add(doc)
+    db.commit()
+    return doc
+
+
+_INVOICE = {"kind": "invoice_court", "amount": 80.0, "description": "Kostenrechnung"}
+
+
+def _booked(app_client, case_id):
+    return app_client.get("/api/v1/costs").json()["summary"]["booked"]
+
+
+@pytest.mark.integration
+def test_remove_automatic_row_survives_reenrichment_and_restores(
+    app_client, db_session, sample_case
+):
+    from app.models.database import Case
+    from app.services.cost_service import materialize_cost_signal
+
+    doc = _signal_doc(db_session, sample_case)
+    row = materialize_cost_signal(doc, _INVOICE, db_session)
+    db_session.commit()
+    assert _booked(app_client, sample_case.id) == 80.0
+
+    resp = app_client.delete(f"/api/v1/costs/{row.id}")
+    assert resp.status_code == 204, resp.text
+    assert _booked(app_client, sample_case.id) == 0
+    detail = app_client.get(f"/api/v1/cases/{sample_case.id}/financials")
+    assert detail.status_code == 200, detail.text
+    db_session.expire_all()
+    assert db_session.get(LegalCost, row.id).dismissed_at is not None
+
+    # The next ENRICH finds the dismissed row and books nothing.
+    again = materialize_cost_signal(doc, _INVOICE, db_session)
+    db_session.commit()
+    assert again.id == row.id
+    assert db_session.query(LegalCost).count() == 1
+    assert _booked(app_client, sample_case.id) == 0
+
+    restored = app_client.post(f"/api/v1/costs/{row.id}/restore")
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["id"] == row.id
+    assert _booked(app_client, sample_case.id) == 80.0
+    assert db_session.get(Case, sample_case.id) is not None
+
+
+@pytest.mark.integration
+def test_removed_row_leaves_every_total_and_reminder(
+    app_client, db_session, sample_case
+):
+    from datetime import UTC, datetime, timedelta
+
+    from app.services.case_service import build_case_level_costs
+    from app.services.case_timeline_service import CaseTimelineService
+    from app.services.search_service import SearchService
+
+    now = datetime.now(UTC).replace(tzinfo=None)
+    row = LegalCost(
+        case_id=sample_case.id,
+        category="gerichtskosten",
+        title="Unikatgebühr",
+        amount_net=80.0,
+        vat_rate=0.0,
+        amount_gross=80.0,
+        auto_created=True,
+        due_at=now - timedelta(days=3),
+    )
+    db_session.add(row)
+    db_session.commit()
+    before = app_client.get("/api/v1/costs").json()
+    assert [a["cost"]["id"] for a in before["overdue"]] == [row.id]
+    assert app_client.delete(f"/api/v1/costs/{row.id}").status_code == 204
+
+    after = app_client.get("/api/v1/costs").json()
+    assert after["overdue"] == [] and after["cases"] == []
+    assert build_case_level_costs(sample_case.id, db_session) == []
+    assert list(SearchService(db_session)._search_costs("%Unikat%", 10)) == []
+    events: list = []
+    CaseTimelineService(db_session)._add_cost_events(sample_case.id, now, events)
+    assert events == []
+
+
+@pytest.mark.integration
+def test_remove_manual_row_deletes_it_and_clears_offset_links(
+    app_client, db_session, sample_case
+):
+    manual = LegalCost(
+        case_id=sample_case.id,
+        category="anwaltskosten",
+        title="manual",
+        amount_net=50.0,
+        vat_rate=0.0,
+        amount_gross=50.0,
+    )
+    db_session.add(manual)
+    db_session.commit()
+    advance = LegalCost(
+        case_id=sample_case.id,
+        category="anwaltskosten",
+        title="advance",
+        amount_net=20.0,
+        vat_rate=0.0,
+        amount_gross=20.0,
+        offsets_cost_id=manual.id,
+    )
+    db_session.add(advance)
+    db_session.commit()
+    advance_id, manual_id = advance.id, manual.id
+
+    assert app_client.delete(f"/api/v1/costs/{manual_id}").status_code == 204
+    db_session.expire_all()
+    assert db_session.get(LegalCost, manual_id) is None
+    assert db_session.get(LegalCost, advance_id).offsets_cost_id is None

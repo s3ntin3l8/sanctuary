@@ -357,7 +357,11 @@ class CaseTimelineService:
     def _add_cost_events(
         self, case_id: str, today: datetime, out: list[TimelineEvent]
     ) -> None:
-        costs = self.db.query(LegalCost).filter(LegalCost.case_id == case_id).all()
+        costs = (
+            self.db.query(LegalCost)
+            .filter(LegalCost.case_id == case_id, LegalCost.dismissed_at.is_(None))
+            .all()
+        )
         for cost in costs:
             date = cost.paid_at or cost.due_at
             if date is None:

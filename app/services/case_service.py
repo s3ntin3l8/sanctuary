@@ -551,7 +551,11 @@ def _ledger_net_exposure(
       per-proceeding projection (rolled up in ``_build_per_instance_exposure``).
     """
     exclude = exclude_ids or set()
-    costs = db.query(LegalCost).filter(LegalCost.case_id == case_id).all()
+    costs = (
+        db.query(LegalCost)
+        .filter(LegalCost.case_id == case_id, LegalCost.dismissed_at.is_(None))
+        .all()
+    )
     total = 0.0
     for c in costs:
         if c.id in exclude:
@@ -585,7 +589,11 @@ def _costs_by_proceeding_and_category(
     the consolidated UI table can render both.
     """
     out: dict[int | None, dict[CostCategory, list[LegalCost]]] = {}
-    rows = db.query(LegalCost).filter(LegalCost.case_id == case_id).all()
+    rows = (
+        db.query(LegalCost)
+        .filter(LegalCost.case_id == case_id, LegalCost.dismissed_at.is_(None))
+        .all()
+    )
     for c in rows:
         per_proc = out.setdefault(c.proceeding_id, {})
         per_proc.setdefault(c.category, []).append(c)
@@ -798,6 +806,7 @@ def build_case_level_costs(case_id: str, db: Session) -> list[LegalCost]:
         .filter(
             LegalCost.case_id == case_id,
             LegalCost.proceeding_id.is_(None),
+            LegalCost.dismissed_at.is_(None),
         )
         .order_by(LegalCost.issued_at.asc().nullslast(), LegalCost.id.asc())
         .all()

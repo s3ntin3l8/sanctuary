@@ -90,7 +90,11 @@ def proceeding_views(db: Session, case_id: str) -> list[ProceedingView]:
 
 
 def case_financial_summary(case: Case, db: Session) -> FinancialsSummary:
-    costs = db.query(LegalCost).filter(LegalCost.case_id == case.id).all()
+    costs = (
+        db.query(LegalCost)
+        .filter(LegalCost.case_id == case.id, LegalCost.dismissed_at.is_(None))
+        .all()
+    )
     return summary_of(costs, case.total_cost_exposure or 0)
 
 
