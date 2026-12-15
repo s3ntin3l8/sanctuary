@@ -32,4 +32,5 @@ def test_rule_separates_nichtabhilfe_from_decision():
 
 @pytest.mark.unit
 def test_prompt_version_raised_for_nichtabhilfe_rule():
-    assert prompts.PROMPT_VERSION > "2026-12-15.2"
+    date, _, n = prompts.PROMPT_VERSION.partition(".")
+    assert (date, int(n)) > ("2026-12-15", 2)
