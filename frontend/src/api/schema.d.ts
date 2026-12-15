@@ -3849,6 +3849,26 @@ export interface components {
             split_scans: boolean;
         };
         /**
+         * BookedCostView
+         * @description A ledger row booked from this document (an invoice or an advance).
+         */
+        BookedCostView: {
+            /** Amount Gross */
+            amount_gross: number;
+            /** Amount Net */
+            amount_net: number;
+            /** Auto Created */
+            auto_created: boolean;
+            category: components["schemas"]["CostCategory"];
+            /** Due At */
+            due_at: string | null;
+            /** Id */
+            id: number;
+            status: components["schemas"]["CostStatus"];
+            /** Title */
+            title: string;
+        };
+        /**
          * BriefView
          * @description The last good `Case.ai_brief` (content fields stay filled while a refresh
          *     is `processing` or has `failed`) plus the regeneration job state.
@@ -4722,6 +4742,8 @@ export interface components {
             az_court: string | null;
             /** Body Html */
             body_html: string | null;
+            /** Booked Costs */
+            booked_costs: components["schemas"]["BookedCostView"][];
             /** Bundle Next Id */
             bundle_next_id: number | null;
             /** Bundle Prev Id */
@@ -4832,6 +4854,8 @@ export interface components {
             attributed_originator: string | null;
             /** Az Court */
             az_court: string | null;
+            /** Booked Costs */
+            booked_costs: components["schemas"]["BookedCostView"][];
             /** Bundle Next Id */
             bundle_next_id: number | null;
             /** Bundle Prev Id */

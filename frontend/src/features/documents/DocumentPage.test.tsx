@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router'
 import { expect, test, vi } from 'vitest'
 
+import type { Schemas } from '../../api/client'
 import { conversation, documentReader } from '../../test/fixtures'
 import { renderAt, stubApi } from '../../test/render'
 import { DocumentPage } from './DocumentPage'
@@ -544,3 +545,64 @@ test.each(['pending', 'completed'])(
     expect(screen.queryByTitle(/Document grouping has not finished/)).not.toBeInTheDocument()
   },
 )
+
+const bookedCost: Schemas['BookedCostView'] = {
+  id: 5,
+  category: 'anwaltskosten',
+  title: 'Rechnung 2026-17',
+  amount_net: 1000,
+  amount_gross: 1190,
+  status: 'offen',
+  due_at: null,
+  auto_created: true,
+}
+
+const signal: Schemas['CostSignalView'] = {
+  id: 3,
+  signal_type: 'streitwert',
+  amount: 1240,
+  description: 'Verfahrensgebühr 1.3',
+  issued_at: null,
+}
+
+function costSection(
+  cost_signals: Schemas['CostSignalView'][],
+  booked_costs: Schemas['BookedCostView'][],
+) {
+  stub({
+    'GET /api/v1/documents/2211/reader': {
+      body: { ...documentReader, cost_signals, booked_costs },
+    },
+  })
+  page()
+}
+
+test('an invoice with only a booked cost lists it and links to the ledger', async () => {
+  costSection([], [bookedCost])
+  const link = await screen.findByRole('link', { name: /Rechnung 2026-17/ })
+  expect(link).toHaveAttribute('href', '/costs')
+  const section = link.closest('li') as HTMLElement
+  expect(within(section).getByText('auto')).toBeVisible()
+  expect(within(section).getByText('anwaltskosten')).toBeVisible()
+  expect(within(section).getByText('offen')).toBeVisible()
+  expect(within(section).getByText('€1,190')).toBeVisible()
+  expect(screen.queryByText('none')).not.toBeInTheDocument()
+})
+
+test('a document with only a cost signal lists it, no booked cost', async () => {
+  costSection([signal], [])
+  expect(await screen.findByText('Verfahrensgebühr 1.3')).toBeVisible()
+  expect(screen.queryByRole('link', { name: /Rechnung/ })).not.toBeInTheDocument()
+})
+
+test('a document with neither says none', async () => {
+  costSection([], [])
+  const title = await screen.findByText('Cost signal')
+  expect(within(title.parentElement as HTMLElement).getByText('none')).toBeVisible()
+})
+
+test('the cost count covers booked costs and signals', async () => {
+  costSection([signal], [bookedCost])
+  const title = await screen.findByText('Cost signal')
+  expect(within(title.parentElement as HTMLElement).getByText('2')).toBeVisible()
+})

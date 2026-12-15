@@ -14,12 +14,15 @@ from app.models.database import (
     ClaimMergeProposal,
     Document,
     Entity,
+    LegalCost,
 )
 from app.models.enums import (
     ActionItemStatus,
     ActionItemType,
     ClaimEvidenceRole,
     ClaimStatus,
+    CostCategory,
+    CostStatus,
     EntityType,
     OriginatorType,
     ProposalConfidence,
@@ -174,6 +177,38 @@ def test_get_document_exposes_how_each_ai_output_was_decided(
     assert "Eingangsstempel vor Fristende" in proposal["rationale"]
     assert proposal["confidence"] == "medium"
     assert FENCE in proposal["excerpt"]
+
+
+def test_get_document_returns_the_cost_booked_from_an_invoice(
+    db_session, mcp_session, make_token, alice, world
+):
+    relay = world["relay"]
+    db_session.add(
+        LegalCost(
+            case_id="A-1",
+            category=CostCategory.ANWALTSKOSTEN,
+            status=CostStatus.OFFEN,
+            title="Rechnung 2026-17",
+            amount_net=1000.0,
+            vat_rate=0.19,
+            amount_gross=1190.0,
+            source_document_id=relay.id,
+            auto_created=True,
+        )
+    )
+    db_session.commit()
+
+    error, out = mcp_session(make_token(alice)).call(
+        "get_document", document_id=relay.id
+    )
+    assert not error
+    [cost] = out["booked_costs"]
+    assert cost["title"] == "Rechnung 2026-17"
+    assert cost["amount_gross"] == 1190.0
+    assert cost["category"] == "anwaltskosten"
+    assert cost["status"] == "offen"
+    assert cost["auto_created"] is True
+    assert out["cost_signals"] == []
 
 
 def test_document_ref_shows_the_relay_it_came_through(

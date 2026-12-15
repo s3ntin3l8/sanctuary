@@ -12,7 +12,9 @@ from app.models.enums import (
     ActionItemType,
     ClaimStatus,
     ClaimType,
+    CostCategory,
     CostSignalType,
+    CostStatus,
     DocumentType,
     OriginatorType,
     PipelineStage,
@@ -149,6 +151,19 @@ class CostSignalView(BaseModel):
     issued_at: datetime | None
 
 
+class BookedCostView(BaseModel):
+    """A ledger row booked from this document (an invoice or an advance)."""
+
+    id: int
+    category: CostCategory
+    title: str
+    amount_net: float
+    amount_gross: float
+    status: CostStatus
+    due_at: datetime | None
+    auto_created: bool
+
+
 class ReactionView(BaseModel):
     reaction: UserReactionType
     notes: str | None
@@ -211,6 +226,7 @@ class DocumentReview(BaseModel):
     claims_status: Literal["skipped", "ran", "pending_triage", "pending"]
     actions: list[ActionView]
     cost_signals: list[CostSignalView]
+    booked_costs: list[BookedCostView]
     reactions: list[ReactionView]
     bundle_prev_id: int | None
     bundle_next_id: int | None

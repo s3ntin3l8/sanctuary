@@ -355,6 +355,21 @@ def get_document(db: Session, p: McpPrincipal, document_id: int) -> dict[str, An
             }
             for c in fields["cost_signals"]
         ],
+        # Ledger rows booked from this document (an invoice or an advance): the
+        # cost signal of such a document is the booked row, not a signal.
+        "booked_costs": [
+            {
+                "cost_id": c.id,
+                "category": c.category.value,
+                "title": c.title,
+                "amount_net": c.amount_net,
+                "amount_gross": c.amount_gross,
+                "status": c.status.value,
+                "due_at": iso_date(c.due_at),
+                "auto_created": c.auto_created,
+            }
+            for c in fields["booked_costs"]
+        ],
         "action_items": [
             {
                 "action_item_id": a.id,

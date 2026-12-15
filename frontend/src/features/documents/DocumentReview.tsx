@@ -16,6 +16,7 @@ import {
   useSummaryAction,
   useUpdateMetadata,
 } from '../../api/triage'
+import { formatEur } from '../../format'
 import { formatIsoDate, formatShortDate } from '../../time'
 import { leaveTo } from '../../navigation'
 import { AgentBadge } from '../../ui/AgentBadge'
@@ -1371,15 +1372,34 @@ function Actions({ review }: { review: Review }) {
 }
 
 function CostSignals({ review }: { review: Review }) {
+  const count = review.cost_signals.length + review.booked_costs.length
   return (
-    <Section
-      boxed
-      title="Cost signal"
-      meta={review.cost_signals.length ? `${review.cost_signals.length}` : 'none'}
-    >
+    <Section boxed title="Cost signal" meta={count ? `${count}` : 'none'}>
       <ul className="space-y-1">
+        {review.booked_costs.map((c) => (
+          <li key={`cost-${c.id}`} className="flex items-center gap-2">
+            <Link
+              to="/costs"
+              title="Open in the costs ledger"
+              className="min-w-0 flex-1 truncate hover:underline"
+            >
+              {c.title}
+              {c.auto_created && (
+                <span
+                  className="ml-1 font-mono text-[9px] text-muted"
+                  title="booked from a document"
+                >
+                  auto
+                </span>
+              )}
+            </Link>
+            <span className="font-mono text-tealink">{formatEur(c.amount_gross)}</span>
+            <Badge>{c.category}</Badge>
+            <Badge>{c.status}</Badge>
+          </li>
+        ))}
         {review.cost_signals.map((c) => (
-          <li key={c.id} className="flex items-center gap-2">
+          <li key={`signal-${c.id}`} className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate">{c.description ?? c.signal_type}</span>
             {c.amount != null && (
               <span className="font-mono text-tealink">€{c.amount.toLocaleString('en-GB')}</span>

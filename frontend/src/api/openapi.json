@@ -1350,6 +1350,61 @@
         "title": "Body_v1_upload_api_v1_upload_post",
         "type": "object"
       },
+      "BookedCostView": {
+        "description": "A ledger row booked from this document (an invoice or an advance).",
+        "properties": {
+          "amount_gross": {
+            "title": "Amount Gross",
+            "type": "number"
+          },
+          "amount_net": {
+            "title": "Amount Net",
+            "type": "number"
+          },
+          "auto_created": {
+            "title": "Auto Created",
+            "type": "boolean"
+          },
+          "category": {
+            "$ref": "#/components/schemas/CostCategory"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CostStatus"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "title",
+          "amount_net",
+          "amount_gross",
+          "status",
+          "due_at",
+          "auto_created"
+        ],
+        "title": "BookedCostView",
+        "type": "object"
+      },
       "BriefView": {
         "description": "The last good `Case.ai_brief` (content fields stay filled while a refresh\nis `processing` or has `failed`) plus the regeneration job state.",
         "properties": {
@@ -4264,6 +4319,13 @@
             ],
             "title": "Body Html"
           },
+          "booked_costs": {
+            "items": {
+              "$ref": "#/components/schemas/BookedCostView"
+            },
+            "title": "Booked Costs",
+            "type": "array"
+          },
           "bundle_next_id": {
             "anyOf": [
               {
@@ -4670,6 +4732,7 @@
           "claims_status",
           "actions",
           "cost_signals",
+          "booked_costs",
           "reactions",
           "bundle_prev_id",
           "bundle_next_id",
@@ -4715,6 +4778,13 @@
               }
             ],
             "title": "Az Court"
+          },
+          "booked_costs": {
+            "items": {
+              "$ref": "#/components/schemas/BookedCostView"
+            },
+            "title": "Booked Costs",
+            "type": "array"
           },
           "bundle_next_id": {
             "anyOf": [
@@ -5073,6 +5143,7 @@
           "claims_status",
           "actions",
           "cost_signals",
+          "booked_costs",
           "reactions",
           "bundle_prev_id",
           "bundle_next_id",
