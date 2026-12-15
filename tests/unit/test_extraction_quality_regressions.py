@@ -362,6 +362,38 @@ def test_party_line_birth_date_is_ignored():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "address", ["Am Markt 3", "Markt 3", "Chaussee 4", "Am Hof 1", "Vor dem Tor 2"]
+)
+def test_party_line_birth_date_before_a_street_without_suffix_is_ignored(address):
+    content = f"Antragstellerin: Erika Muster, 06.09.1981, {address}"
+    assert extract_issued_date(content, "x.pdf")["value"] is None
+    assert not date_in_text(_day(1981, 9, 6), content)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Az. 5 C 123/26 vom 10.06.2026",
+        "az. 5 C 123/26 vom 10.06.2026",
+        "Aktenzeichen: 5 C 123/26 vom 10.06.2026",
+    ],
+)
+def test_own_reference_line_keeps_its_date(line):
+    assert extract_issued_date(line, "x.pdf")["value"] == _day(2026, 6, 10)
+
+
+@pytest.mark.unit
+def test_date_in_a_citation_line_is_not_picked_by_the_last_resort_scan():
+    for content in (
+        "Die Rüge bleibt erfolglos (vgl. BVerfG, 1 BvR 2306/96, 27.10.1998).",
+        "Die Rüge bleibt erfolglos (vgl. BVerfG, 27.10.1998 - 1 BvR 2306/96).",
+    ):
+        assert extract_issued_date(content, "scan.pdf")["value"] is None
+
+
+@pytest.mark.unit
 def test_cited_decision_is_not_picked_by_the_last_resort_scan():
     for content in (
         "Die Rüge bleibt erfolglos (vgl. BVerfG, Beschluss vom 27.10.1998 - 1 BvR 2306/96).",

@@ -137,14 +137,20 @@ _BIRTHDATE_RE = re.compile(
 )
 
 # A party line prints the birth date between name and address without a label:
-# "Erika Muster, 06.09.1981, Musterweg 1". Two capitalised words, the date, then a
-# street (a street-type suffix) + number or a postcode; the name and the comma stay.
-# Label-plus-number text ("Tel. 08171", "Az. 3 C", "Betrag 100") is no address.
+# "Erika Muster, 06.09.1981, Musterweg 1". Two capitalised words, the date, then an
+# address: a street-type suffix + number, a capitalised street name + number ("Am
+# Markt 3") or a postcode; the name and the comma stay. Label-plus-number text
+# ("Tel. 08171", "Az. 3 C", "Betrag 100") is no address: a token ending in a period
+# or a label noun never starts one.
 _PARTY_BIRTHDATE_RE = re.compile(
     r"([A-ZÄÖÜ][\wäöüß-]+[ \t]+[A-ZÄÖÜ][\wäöüß-]+[ \t]*,[ \t]*)"
     r"\d{1,2}\.\d{1,2}\.\d{4}"
-    r"(?=[ \t]*,[ \t]*(?:(?i:[^\n,\d]{0,40}?(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|stieg|pfad))"
-    r"[ \t]*\d|\d{5}\b))"
+    r"(?=[ \t]*,[ \t]*(?:"
+    r"(?i:[^\n,\d]{0,40}?(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|stieg|pfad))[ \t]*\d"
+    r"|(?!(?i:(?:tel|telefon|fax|az|aktenzeichen|nr|betrag|summe|seite|rechnung|datum|konto)\b))"
+    r"(?:(?:[A-ZÄÖÜ][\wäöüß-]*|(?i:am|im|an|auf|dem|der|zum|zur|vor|in|bei))[ \t]+){0,3}"
+    r"[A-ZÄÖÜ][\wäöüß-]*[ \t]+\d{1,4}[a-z]?\b"
+    r"|\d{5}\b))"
 )
 
 
@@ -230,8 +236,12 @@ _VOM_RE = re.compile(rf"\b(?:vom|from){_ANCHOR_GAP}({_DATE_NUM})", re.IGNORECASE
 
 
 # A file number before the date: "BVerfG, 1 BvR 2306/96 vom 27.10.1998", "Az. 3 C 12/26 vom".
-_FILE_NUMBER_BEFORE_RE = re.compile(
-    r"\bAz\.|\b\d{1,3}\s?[A-Za-zÄÖÜäöü]{1,5}\s?\d{1,5}\s?/\s?\d{2,4}\b"
+_DOCKET = r"\d{1,3}\s?[A-Za-zÄÖÜäöü]{1,5}\s?\d{1,5}\s?/\s?\d{2,4}"
+_FILE_NUMBER_BEFORE_RE = re.compile(rf"\b{_DOCKET}\b")
+# A line that is only the document's own reference ("Az. 5 C 123/26 vom ...").
+_OWN_REFERENCE_RE = re.compile(
+    rf"^[\s#*_|>-]*(?:Az\.?|Aktenzeichen|Geschäftszeichen|Gz\.?)[\s*_:]*{_DOCKET}[\s*_]*$",
+    re.IGNORECASE,
 )
 
 
@@ -239,8 +249,8 @@ def _is_cited_vom(text: str, match: re.Match[str]) -> bool:
     """Whether a "vom <date>" names another decision instead of dating this one."""
     line_start = text.rfind("\n", 0, match.start()) + 1
     before = text[line_start : match.start()]
-    if _OWN_HEADING_RE.match(before):
-        return False  # the document's own heading
+    if _OWN_HEADING_RE.match(before) or _OWN_REFERENCE_RE.match(before):
+        return False  # the document's own heading or reference line
     if (
         _CITATION_MARK_RE.search(before)
         or _DECISION_NOUN_RE.search(before)
@@ -248,6 +258,10 @@ def _is_cited_vom(text: str, match: re.Match[str]) -> bool:
     ):
         return True
     return bool(_FILE_NUMBER_AFTER_RE.match(text[match.end() : match.end() + 40]))
+
+
+def _blank_dates(line: str) -> str:
+    return re.sub(_DATE_NUM, lambda m: " " * len(m.group(0)), line)
 
 
 def _filename_date(filename: str) -> datetime | None:
@@ -332,6 +346,20 @@ def extract_issued_date(content: str, filename: str) -> DateExtractionResult:
         elif not own_vom_found:
             candidates.append(match.group(1))
             own_vom_found = True
+
+    # A line that cites ("vgl.", "siehe", a file number) dates another decision too.
+    masked = "\n".join(
+        _blank_dates(line)
+        if (
+            _CITATION_MARK_RE.search(line)
+            or (
+                _FILE_NUMBER_BEFORE_RE.search(line)
+                and not _OWN_REFERENCE_RE.match(line)
+            )
+        )
+        else line
+        for line in masked.split("\n")
+    )
 
     for raw in candidates:
         value = _utc_date(raw)
