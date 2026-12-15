@@ -75,7 +75,8 @@ def app_version_label() -> str | None:
     out and None when both are unknown."""
     info = get_build_info()
     version = None if info.version == UNKNOWN else info.version
-    sha = None if info.git_sha == UNKNOWN else info.git_sha
+    # The image carries the full sha, a checkout the short one: always 9 chars.
+    sha = None if info.git_sha == UNKNOWN else info.git_sha[:9]
     if version and sha:
         return f"{version}+{sha}"
     return version or sha

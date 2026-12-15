@@ -393,11 +393,14 @@ def claim_stage_for_dispatch(doc_id: int, stage: PipelineStage, db: Session) -> 
 def mark_completed(
     doc_id: int, stage: PipelineStage, db: Session, *, commit: bool = True
 ) -> None:
-    """Mark ``stage`` completed and record the model and prompt version behind it.
+    """Mark ``stage`` completed and record the model, prompt version and app
+    version behind it.
 
     Provenance comes from the AI calls made since this document's
     ``mark_started`` (``ai_provenance``); a completion outside such a scope
     (idempotent re-dispatch, recovery sweep) keeps what the row already holds.
+    ``app_version`` (the running build) is written for every started scope, also
+    for stages that made no AI call, so it is not redundant with that provenance.
     """
     from app.services.intelligence import ai_provenance
     from app.version import app_version_label
