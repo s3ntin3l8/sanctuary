@@ -232,13 +232,17 @@ def _ensure_ledger_row(
             _fold_cover_rows(doc, existing, db)
         return existing
 
+    probe = _Probe(category=category, amount_gross=amount_gross)
     if doc.role == DocumentRole.COVER_LETTER:
         # The cover letter repeats what its enclosure already booked.
-        twin = _enclosure_row_twin(
-            doc, _Probe(category=category, amount_gross=amount_gross), db
-        )
+        twin = _enclosure_row_twin(doc, probe, db)
         if twin is not None:
             return twin
+
+    # A sibling's row for this invoice was removed: it stays removed.
+    tombstone = _family_tombstone(doc, probe, db)
+    if tombstone is not None:
+        return tombstone
 
     row = LegalCost(
         case_id=doc.case_id,
@@ -298,15 +302,19 @@ def _is_untouched_auto_row(row: LegalCost) -> bool:
     )
 
 
-def _family_rows(doc: Document, db: Session, *, cover: bool) -> list[LegalCost]:
-    """Automatic rows of the family's cover letters (cover=True) or of its
-    other documents (cover=False), excluding ``doc`` itself."""
+def _family_rows(
+    doc: Document, db: Session, *, cover: bool | None, dismissed: bool = False
+) -> list[LegalCost]:
+    """Live automatic rows (``dismissed=True``: removed ones) of the family's
+    cover letters (cover=True), of its other documents (cover=False) or of
+    both (cover=None), excluding ``doc`` itself."""
     from app.services.family_context import family_members
 
     ids = [
         m.id
         for m in family_members(db, doc)
-        if m.id != doc.id and (m.role == DocumentRole.COVER_LETTER) == cover
+        if m.id != doc.id
+        and (cover is None or (m.role == DocumentRole.COVER_LETTER) == cover)
     ]
     if not ids:
         return []
@@ -315,11 +323,26 @@ def _family_rows(doc: Document, db: Session, *, cover: bool) -> list[LegalCost]:
         .filter(
             LegalCost.source_document_id.in_(ids),
             LegalCost.auto_created.is_(True),
-            LegalCost.dismissed_at.is_(None),
+            LegalCost.dismissed_at.is_not(None)
+            if dismissed
+            else LegalCost.dismissed_at.is_(None),
         )
         .order_by(LegalCost.id)
         .all()
     )
+
+
+def _family_tombstone(
+    doc: Document, row: LegalCost | _Probe, db: Session
+) -> LegalCost | None:
+    """A removed automatic row of the family booking what ``row`` would: the
+    user took this invoice out of the ledger, so no sibling books it again."""
+    for other in _family_rows(doc, db, cover=None, dismissed=True):
+        if other.category == row.category and _same_amount(
+            other.amount_gross, row.amount_gross
+        ):
+            return other
+    return None
 
 
 def _enclosure_row_twin(
