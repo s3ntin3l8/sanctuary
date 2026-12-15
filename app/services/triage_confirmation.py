@@ -15,6 +15,7 @@ import logging
 from datetime import datetime
 
 from sqlalchemy import func
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
 from app.core.timezone import now_utc
@@ -27,6 +28,7 @@ from app.models.enums import DocumentStatus, IngestBatchStatus
 from app.repositories.document import DocumentRepository
 from app.repositories.ingest_batch import IngestBatchRepository
 from app.services import family_context
+from app.services.document_proceeding import set_proceeding, sync_derived_case
 from app.services.pipeline_status import stages_dict
 
 logger = logging.getLogger(__name__)
@@ -150,6 +152,7 @@ def confirm_document(
         if case_id is not None:
             doc.case_id = case_id
             family_context.mark_case(doc, "user_set")
+            sync_derived_case(db, doc)
         if originator_type is not None:
             doc.originator_type = originator_type
         if sender is not None:
@@ -317,11 +320,12 @@ def confirm_bundle(
         for doc in ordered:
             doc.case_id = case_id
             family_context.mark_case(doc, "user_set")
+            sync_derived_case(db, doc)
             relay_root = relay_roots[doc.id]
             if proceeding_id is not None:
                 az = family_context.own_az(doc)
                 if relay_root is not None and relay_root.proceeding_id == proceeding_id:
-                    doc.proceeding_id = proceeding_id
+                    set_proceeding(db, doc, proceeding_id)
                 elif az and proc is not None and proc.az_court and az != proc.az_court:
                     # A document that prints another Aktenzeichen is not in
                     # this proceeding just because the bundle was filed there.
@@ -331,17 +335,20 @@ def confirm_bundle(
                         else None
                     )
                     if own is None or own.az_court != az:
-                        doc.proceeding_id = None
+                        set_proceeding(db, doc, None)
                     fill_proceeding_from_az(db, doc)
                 else:
-                    doc.proceeding_id = proceeding_id
+                    set_proceeding(db, doc, proceeding_id)
             if finalize and doc.confirmed_at is None:
                 doc.confirmed_at = now_utc()
             apply_review_reasons(doc)
 
         # Cascade case/proceeding to ActionItems still parked under _TRIAGE.
         for item in orphaned:
-            item.case_id = case_id
+            # sync_derived_case moved them (or dropped a duplicate the case
+            # already had); one it left behind stays where it is.
+            if sa_inspect(item).was_deleted or item.case_id != case_id:
+                continue
             if proceeding_id is not None and item.proceeding_id is None:
                 item.proceeding_id = proceeding_id
 

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.database import Case, Document, Proceeding, User
 from app.services import access_service, family_context
+from app.services.document_proceeding import set_proceeding
 from app.services.ingestion.service import apply_review_reasons
 from app.services.triage_confirmation import (
     confirm_bundle,
@@ -115,7 +116,7 @@ def route_document(
     if target is not None and promoted:
         target.is_draft = False
     if proceeding_id is not None:
-        doc.proceeding_id = proceeding_id
+        set_proceeding(db, doc, proceeding_id)
         apply_review_reasons(doc)
         proc = db.get(Proceeding, proceeding_id)
         if proc and proc.is_draft:

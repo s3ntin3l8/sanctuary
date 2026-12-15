@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.models.database import Document, IngestBatch, Proceeding
 from app.models.enums import DocumentRole, DocumentStatus, DocumentType, OriginatorType
+from app.services.document_proceeding import set_proceeding, sync_derived_case
 from app.services.ingestion.extractors import normalize_az_court
 
 CaseSource = Literal["own", "inherited", "user"]
@@ -236,6 +237,7 @@ def propagate(db: Session, doc: Document) -> list[Document]:
         if not has_case(m) or (case_source(m) == "inherited" and m.case_id != case_id):
             m.case_id = case_id
             mark_case(m, "inherited")
+            sync_derived_case(db, m)
             changed[m.id] = m
 
     batch = db.get(IngestBatch, doc.ingest_batch_id) if doc.ingest_batch_id else None
@@ -251,7 +253,7 @@ def propagate(db: Session, doc: Document) -> list[Document]:
         before = m.proceeding_id
         current = db.get(Proceeding, m.proceeding_id) if m.proceeding_id else None
         if current is not None and current.case_id != case_id:
-            m.proceeding_id = None
+            set_proceeding(db, m, None)
             current = None
         az = own_az(m)
         # Only when the relay itself has a proceeding; without one the members
@@ -260,7 +262,7 @@ def propagate(db: Session, doc: Document) -> list[Document]:
             # The relay's proceeding governs what it forwards, own AZ included
             # (``az_court`` stays as printed, so the old reference is still shown).
             if m.proceeding_id != family_proc.id and m.confirmed_at is None:
-                m.proceeding_id = family_proc.id
+                set_proceeding(db, m, family_proc.id)
         elif az:
             # Observed beats inherited: a proceeding a member did not earn by
             # its own AZ is dropped (unless a person confirmed it), then the one
@@ -272,14 +274,14 @@ def propagate(db: Session, doc: Document) -> list[Document]:
                 and current.az_court != az
                 and m.confirmed_at is None
             ):
-                m.proceeding_id = None
+                set_proceeding(db, m, None)
             fill_proceeding_from_az(db, m)
         elif (
             family_proc is not None
             and m.proceeding_id != family_proc.id
             and m.confirmed_at is None
         ):
-            m.proceeding_id = family_proc.id
+            set_proceeding(db, m, family_proc.id)
         if m.proceeding_id != before:
             changed[m.id] = m
 
@@ -329,7 +331,7 @@ def adopt_enclosures_proceeding(db: Session, doc: Document) -> bool:
     if proc is None or proc.case_id != head.case_id:
         return False
 
-    head.proceeding_id = proc.id
+    set_proceeding(db, head, proc.id)
     db.flush()
     apply_review_reasons(head)
     propagate(db, head)
@@ -382,6 +384,7 @@ def propagate_batch(db: Session, batch_id: int) -> list[Document]:
                 if not has_case(m):
                     m.case_id = case_id
                     mark_case(m, "inherited")
+                    sync_derived_case(db, m)
                     changed[m.id] = m
             # Now that the family is in a case, its members can be filed under
             # the proceeding their own Aktenzeichen names.
@@ -399,7 +402,7 @@ def propagate_batch(db: Session, batch_id: int) -> list[Document]:
         proc = db.get(Proceeding, d.proceeding_id)
         if proc is not None and proc.is_draft and proc.az_court == own_az(d):
             drafts[proc.id] = proc
-            d.proceeding_id = None
+            set_proceeding(db, d, None)
             changed[d.id] = d
     db.flush()
     for proc in drafts.values():

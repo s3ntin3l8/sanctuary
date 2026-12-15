@@ -195,3 +195,30 @@ def test_delete_active_proceeding_reports_was_active(db_session, sample_user):
 
     result = CaseService(db_session).delete_empty_proceeding(p2.id, sample_user.id)
     assert result["was_active"] is True
+
+
+@pytest.mark.unit
+def test_delete_proceeding_with_cost_signal_raises(db_session, sample_user):
+    from app.models.database import CostSignal, Document
+    from app.models.enums import CostSignalType
+    from app.services.case_service import CaseService
+
+    case = _make_case(db_session)
+    _make_proceeding(db_session, case.id, "AG München")
+    p2 = _make_proceeding(db_session, case.id, "LG München")
+    doc = Document(title="d", owner_id=sample_user.id, case_id=case.id)
+    db_session.add(doc)
+    db_session.flush()
+    db_session.add(
+        CostSignal(
+            case_id=case.id,
+            proceeding_id=p2.id,
+            source_document_id=doc.id,
+            signal_type=CostSignalType.STREITWERT,
+            amount=1.0,
+        )
+    )
+    db_session.flush()
+
+    with pytest.raises(ValueError):
+        CaseService(db_session).delete_empty_proceeding(p2.id, sample_user.id)

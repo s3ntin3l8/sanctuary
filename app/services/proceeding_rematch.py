@@ -4,12 +4,14 @@ from sqlalchemy.orm import Session
 
 from app.models.database import (
     ActionItem,
+    CostSignal,
     Document,
     IngestBatch,
     LegalCost,
     Proceeding,
 )
 from app.models.enums import ProceedingCourtLevel, ProceedingStatus
+from app.services.document_proceeding import set_proceeding
 
 
 def is_unused_draft(proc: Proceeding, db: Session, own_batch_id: int | None) -> bool:
@@ -18,7 +20,7 @@ def is_unused_draft(proc: Proceeding, db: Session, own_batch_id: int | None) -> 
     not count: it is repointed when the draft goes."""
     if not proc.is_draft:
         return False
-    for model in (Document, ActionItem, LegalCost):
+    for model in (Document, ActionItem, LegalCost, CostSignal):
         if db.query(model).filter(model.proceeding_id == proc.id).first():
             return False
     others = db.query(IngestBatch).filter(IngestBatch.proceeding_id == proc.id)
@@ -49,7 +51,7 @@ def fill_proceeding_from_az(db: Session, doc: Document) -> bool:
     )
     if target is None:
         return False
-    doc.proceeding_id = target.id
+    set_proceeding(db, doc, target.id)
     apply_review_reasons(doc)
     db.flush()
     return True
@@ -128,7 +130,7 @@ def rematch_proceeding(doc: Document, db: Session) -> None:
         target.status = ProceedingStatus.ACTIVE
         target.ended_at = None
 
-    doc.proceeding_id = target.id
+    set_proceeding(db, doc, target.id)
     apply_review_reasons(doc)
     db.flush()
     sync_batch_proceeding(

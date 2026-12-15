@@ -1534,7 +1534,13 @@ class CaseService:
             .count()
         )
 
-        if doc_count + batch_count + action_count + cost_count > 0:
+        signal_count = (
+            self.db.query(CostSignal)
+            .filter(CostSignal.proceeding_id == proceeding_id)
+            .count()
+        )
+
+        if doc_count + batch_count + action_count + cost_count + signal_count > 0:
             raise ValueError("Proceeding has attached records and cannot be deleted")
 
         sibling_count = (
