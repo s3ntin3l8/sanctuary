@@ -35,6 +35,7 @@ def fill_proceeding_from_az(db: Session, doc: Document) -> bool:
     when the document was assigned. Does not commit.
     """
     from app.services.ingestion.extractors import normalize_az_court
+    from app.services.ingestion.service import apply_review_reasons
 
     if doc.proceeding_id or not doc.case_id or doc.case_id == "_TRIAGE":
         return False
@@ -49,6 +50,7 @@ def fill_proceeding_from_az(db: Session, doc: Document) -> bool:
     if target is None:
         return False
     doc.proceeding_id = target.id
+    apply_review_reasons(doc)
     db.flush()
     return True
 
@@ -91,6 +93,8 @@ def rematch_proceeding(doc: Document, db: Session) -> None:
     is created; a draft proceeding the move leaves empty is deleted. Does not
     commit.
     """
+    from app.services.ingestion.service import apply_review_reasons
+
     if not doc.az_court or not doc.case_id or doc.case_id == "_TRIAGE":
         return
 
@@ -125,6 +129,7 @@ def rematch_proceeding(doc: Document, db: Session) -> None:
         target.ended_at = None
 
     doc.proceeding_id = target.id
+    apply_review_reasons(doc)
     db.flush()
     sync_batch_proceeding(
         db, db.get(IngestBatch, doc.ingest_batch_id) if doc.ingest_batch_id else None

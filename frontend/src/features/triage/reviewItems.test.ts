@@ -19,3 +19,15 @@ test('a conflicting Aktenzeichen sends the user to the metadata', () => {
   expect(items.map((i) => i.label)).toContain('Check metadata: Aktenzeichen')
   expect(reviewReasonLabel('az_conflict')).toBe('Aktenzeichen differs within bundle — check')
 })
+
+test('a missing proceeding is listed and leads to the proceeding card', () => {
+  const items = reviewItems({
+    ...documentReview,
+    review_reasons: ['missing_proceeding'],
+    metadata: [],
+  })
+  expect(items.find((i) => i.key === 'proceeding')).toMatchObject({
+    label: 'no proceeding assigned',
+    target: 'review-proceeding',
+  })
+})

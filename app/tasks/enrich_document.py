@@ -267,6 +267,13 @@ def enrich_document_task(self, doc_id: int):
     db = get_db_session()
     try:
         mark_completed(doc_id, PipelineStage.ENRICH, db)
+        # `missing_proceeding` is only judged once ENRICH is completed.
+        from app.models.database import Document
+        from app.services.ingestion.service import refresh_review_reasons
+
+        enriched = db.get(Document, doc_id)
+        if enriched is not None:
+            refresh_review_reasons(enriched, db)
     finally:
         db.close()
 

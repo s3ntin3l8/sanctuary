@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
-import { bundleOpenParts } from '../documents/reviewReasons'
+import { bundleOpenParts, lacksProceeding, reviewReasonLabel } from '../documents/reviewReasons'
 import { useOpenDocument } from '../documents/useOpenDocument'
 
 import type { Schemas } from '../../api/client'
@@ -839,6 +839,7 @@ function BundleRow({
   const confidence = b.sub_groups[0]?.case_confidence ?? null
   const confirmable = b.doc_count > 0 && !processing && b.status !== 'stuck'
   const openParts = bundleOpenParts(b)
+  const withoutProceeding = b.documents.filter(lacksProceeding).length
   const caseTitle = b.confirmed_case_title ?? b.suggestion?.title ?? null
 
   return (
@@ -962,7 +963,18 @@ function BundleRow({
               <span className="block truncate text-[10px] text-muted">
                 {b.proceeding.court_name}
               </span>
+              {withoutProceeding > 0 && withoutProceeding < b.doc_count && (
+                <span className="block text-[10px] text-warning">
+                  {withoutProceeding} of {b.doc_count} without a proceeding
+                </span>
+              )}
             </>
+          ) : withoutProceeding > 0 ? (
+            <span className="block text-[11px] text-warning">
+              {withoutProceeding === b.doc_count
+                ? reviewReasonLabel('missing_proceeding')
+                : `${withoutProceeding} of ${b.doc_count} without a proceeding`}
+            </span>
           ) : (
             <span className="text-muted2">—</span>
           )}

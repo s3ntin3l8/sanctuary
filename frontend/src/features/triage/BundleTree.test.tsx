@@ -84,3 +84,21 @@ test('dropping a document never puts it above the cover letter', async () => {
     expect(body.doc_ids).toEqual([2210, 2211, 2212])
   })
 })
+
+test('a document without a proceeding is marked with a text alternative', () => {
+  const bundle: Schemas['TriageBundle'] = {
+    ...triageBundle,
+    documents: triageBundle.documents.map((d) =>
+      d.id === 2212 ? { ...d, review_reasons: ['missing_proceeding'] } : d,
+    ),
+  }
+  renderAt('/triage', <BundleTree bundle={bundle} activeDocId={null} onSelect={() => {}} />)
+  const rows = screen.getAllByRole('listitem')
+  expect(
+    within(rows[2] as HTMLElement).getByRole('img', { name: 'no proceeding assigned' }),
+  ).toBeVisible()
+  expect(screen.getAllByRole('img', { name: 'no proceeding assigned' })).toHaveLength(1)
+  // Distinct from the "needs review" dot, which only the document that needs review carries.
+  expect(within(rows[2] as HTMLElement).queryByTitle('needs review')).toBeNull()
+  expect(screen.getAllByTitle('needs review')).toHaveLength(1)
+})
