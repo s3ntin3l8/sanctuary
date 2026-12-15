@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from typing import TypedDict
 
 from app.models.enums import CaseType, ProceedingCourtLevel
+from app.services.content_text import strip_image_lines
 
 CASE_ID_PATTERNS = [
     re.compile(r"(?:\||^|\s+)(ADV-\d{3,4}-[A-Z]{1,3})\b", re.IGNORECASE),
@@ -266,11 +267,11 @@ def extract_issued_date(content: str, filename: str) -> DateExtractionResult:
 
 
 _LETTERHEAD_RE = re.compile(
-    r"^.{0,120}?\b("
+    r"^.{0,120}?(?<![^\W_])("
     r"Amtsgericht|Landgericht|Oberlandesgericht|Bundesgerichtshof|"
     r"Verwaltungsgericht|Finanzgericht|Sozialgericht|Arbeitsgericht|"
     r"Rechtsanw(?:alt|ältin|älte)|Kanzlei|Notar(?:iat)?"
-    r")\b.*$",
+    r")(?![^\W_]).*$",
     re.MULTILINE | re.IGNORECASE,
 )
 
@@ -294,13 +295,59 @@ def infer_court_level(court_name: str | None) -> ProceedingCourtLevel | None:
     return None
 
 
+# An addressee header ("An", "An:", "An das …", "An Amtsgericht …", "An Herrn …"), not
+# prose that starts with "An der …" or "An dieser …" (lowercase word after "An").
+_RECIPIENT_LINE_RE = re.compile(
+    r"^[#*_>\s]*An(?:[\s*_]*:|[\s*_]*$"
+    r"|[\s*_]+(?:das|den|die|dem)\b.{0,80}$"
+    r"|[\s*_]+(?:Herrn?|Frau|Amtsgericht|Landgericht|Oberlandesgericht|Bundesgerichtshof|"
+    r"Verwaltungsgericht|Finanzgericht|Sozialgericht|Arbeitsgericht|"
+    r"Rechtsanw(?:alt|ältin|älte)|Kanzlei|Notar(?:iat)?)\b[^\n]{0,80}$)",
+    re.IGNORECASE,
+)
+_VON_HEADER_RE = re.compile(
+    r"^[ \t>*_#]*von[ \t*_#]*:[ \t*_]*([^\n\r]+)", re.IGNORECASE | re.MULTILINE
+)
+_SENDER_MARKUP_RE = re.compile(r"\*+|_{2,}|`+|(?<!\w)_+|_+(?!\w)")
+_HAS_WORD_RE = re.compile(r"[^\W\d_]{2,}")
+
+
+def _clean_sender(raw: str) -> str | None:
+    """Drop inline markdown markers; None unless a word of letters is left."""
+    value = _SENDER_MARKUP_RE.sub("", raw)
+    value = re.sub(r"^[#>\s]+|[#>\s\-–—]+$", "", value)
+    value = re.sub(r"\s+", " ", value)[:120]
+    return value if _HAS_WORD_RE.search(value) else None
+
+
+def _letterhead(text: str) -> str | None:
+    """First court or firm line outside the recipient block ("An …" and the line after)."""
+    skip_next = False
+    for line in text.splitlines():
+        if skip_next:
+            if line.strip():  # blank lines between "An" and the addressee keep the skip
+                skip_next = False
+            continue
+        if _RECIPIENT_LINE_RE.match(line):
+            skip_next = True
+            continue
+        match = _LETTERHEAD_RE.match(line)
+        if match:
+            # Start at the name: a page number or "An" before it is not the sender.
+            value = _clean_sender(line[match.start(1) :])
+            if value:
+                return value
+    return None
+
+
 def extract_sender(content: str) -> ExtractionResult:
     """Extract sender from email content or document letterhead."""
     value = None
     confidence = "low"
 
-    text = content[:3000] if content else ""
-    import re
+    # OCR image descriptions ("![Stamp of the Amtsgericht …]()") are not page text.
+    content = strip_image_lines(content) if content else ""
+    text = content[:3000]
 
     # Email patterns — highest confidence
     patterns = [
@@ -318,21 +365,17 @@ def extract_sender(content: str) -> ExtractionResult:
 
     # Letterhead fallback for paper documents (no email address present)
     if not value:
-        lh_match = _LETTERHEAD_RE.search(content[:1500] if content else "")
-        if lh_match:
-            # OCR markdown wraps letterheads in heading/bold markers.
-            value = re.sub(r"^[#*_>\s]+|[#*_>\s\-–—]+$", "", lh_match.group(0))[:120]
+        value = _letterhead(content[:1500])
+        if value:
             confidence = "medium"
 
+    # A labelled header line ("Von: …"), never the word "von" in prose.
     if not value:
-        match = re.search(r"von:?\s*([^\n\r]+)", text, re.IGNORECASE)
-        if match:
-            sender = match.group(1).strip()
-            if "@" not in sender:
-                value = sender
-                confidence = "low"
+        match = _VON_HEADER_RE.search(text)
+        if match and "@" not in match.group(1):
+            value = _clean_sender(match.group(1))
 
-    return {"value": value, "confidence": confidence}
+    return {"value": value, "confidence": confidence if value else "low"}
 
 
 def _parse_candidate_date(raw_value: str) -> datetime | None:

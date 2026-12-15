@@ -204,3 +204,119 @@ def test_extractors_import_on_their_own():
         text=True,
     )
     assert out.returncode == 0, out.stderr
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Auszug der letzten 90 Tage von 8",
+        "Miteigentumsanteil von Erika Muster an der genannten Immobilie.",
+        "![A rectangular stamp from the Amtsgericht Musterstadt. It contains the text]()",
+        "Seite 1\n![Stamp of the Landgericht Musterstadt dated 3. MAI 2026]()\nText",
+    ],
+)
+def test_sender_is_none_for_prose_and_stamp_descriptions(content):
+    assert extract_sender(content)["value"] is None
+
+
+@pytest.mark.unit
+def test_sender_skips_recipient_block():
+    content = (
+        "An das\nAmtsgericht Musterstadt\nMusterweg 1\n\nKanzlei Beispiel & Kollegen"
+    )
+    assert extract_sender(content)["value"] == "Kanzlei Beispiel & Kollegen"
+    only_recipient = "**An** das Amtsgericht Musterstadt\n\nBetreff: Antrag"
+    assert extract_sender(only_recipient)["value"] is None
+
+
+@pytest.mark.unit
+def test_sender_skips_recipient_block_across_blank_lines():
+    content = "An\n\nAmtsgericht Musterstadt\n\nKanzlei Beispiel"
+    assert extract_sender(content)["value"] == "Kanzlei Beispiel"
+
+
+@pytest.mark.unit
+def test_sender_strips_single_underscore_and_split_bold_label():
+    assert extract_sender("Von: _Erika Muster_")["value"] == "Erika Muster"
+    assert extract_sender("**Von**: Erika Muster")["value"] == "Erika Muster"
+    assert (
+        extract_sender("Amtsgericht Musterstadt _")["value"]
+        == "Amtsgericht Musterstadt"
+    )
+    assert (
+        extract_sender("_Amtsgericht Musterstadt_")["value"]
+        == "Amtsgericht Musterstadt"
+    )
+    assert (
+        extract_sender("Seite 2 __Amtsgericht Musterstadt__")["value"]
+        == "Amtsgericht Musterstadt"
+    )
+
+
+@pytest.mark.unit
+def test_sender_prose_starting_with_an_is_not_a_recipient_block():
+    assert (
+        extract_sender("An der Immobilie\nAmtsgericht Musterstadt")["value"]
+        == "Amtsgericht Musterstadt"
+    )
+    assert (
+        extract_sender("An Hand der vorliegenden Unterlagen\nAmtsgericht Musterstadt")[
+            "value"
+        ]
+        == "Amtsgericht Musterstadt"
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "text",
+    [
+        "An Amtsgericht Musterstadt\n\nKanzlei Beispiel",
+        "An Rechtsanwalt Muster\n\nKanzlei Beispiel",
+        "An Herrn Rechtsanwalt Muster\n\nKanzlei Beispiel",
+        "An das Amtsgericht Musterstadt.\n\nKanzlei Beispiel",
+        "An **Amtsgericht Musterstadt**\n\nKanzlei Beispiel",
+        "An **Rechtsanwalt Muster**\n\nKanzlei Beispiel",
+        "An _Amtsgericht Musterstadt_\n\nKanzlei Beispiel",
+        "An **das Amtsgericht Musterstadt**\n\nKanzlei Beispiel",
+    ],
+)
+def test_sender_recipient_block_without_article_is_skipped(text):
+    # The addressee line and the line after it are skipped, so no recipient is returned.
+    assert extract_sender(text)["value"] is None
+
+
+@pytest.mark.unit
+def test_sender_recipient_block_with_numbered_chamber_is_skipped():
+    text = "An die 4. Zivilkammer\nAmtsgericht Musterstadt\n\nKanzlei Beispiel"
+    assert extract_sender(text)["value"] == "Kanzlei Beispiel"
+
+
+@pytest.mark.unit
+def test_sender_drops_text_before_the_name_and_inline_markers():
+    result = extract_sender("Seite 2 **Amtsgericht Musterstadt**\n\nAz. 1 C 2/26")
+    assert result["value"] == "Amtsgericht Musterstadt"
+    assert result["confidence"] == "medium"
+
+
+@pytest.mark.unit
+def test_sender_needs_a_word_of_letters():
+    assert extract_sender("Von: 8")["value"] is None
+    assert extract_sender("Von: Erika Muster")["value"] == "Erika Muster"
+
+
+@pytest.mark.unit
+def test_sender_von_header_line_only_at_line_start():
+    result = extract_sender("Betreff: Antrag\n**Von:** Erika Muster\nAn: Hans Beispiel")
+    assert result["value"] == "Erika Muster"
+    assert result["confidence"] == "low"
+
+
+@pytest.mark.unit
+def test_sender_email_in_text_still_wins():
+    result = extract_sender(
+        "Bitte antworten an erika.muster@example.org\nAmtsgericht X"
+    )
+    assert result["value"] == "erika.muster@example.org"
+    assert result["confidence"] == "high"

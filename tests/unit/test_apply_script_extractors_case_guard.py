@@ -108,3 +108,20 @@ def test_filename_sniff_still_assigns_when_owner_can_edit_case(db_session, two_u
     _apply_script_extractors(doc, "", db_session)
 
     assert doc.case_id == "ADV-111-A"
+
+
+@pytest.mark.unit
+def test_prose_text_leaves_the_sender_empty(db_session, two_users):
+    from app.models.database import Document
+
+    a, _ = two_users
+    doc = Document(title="Auszug", owner_id=a.id, case_id="_TRIAGE", file_path="x.pdf")
+    db_session.add(doc)
+    db_session.commit()
+
+    _apply_script_extractors(
+        doc, "Miteigentumsanteil von Erika Muster an der Immobilie.", db_session
+    )
+
+    assert doc.sender is None
+    assert "missing_sender" in (doc.review_reasons or [])
