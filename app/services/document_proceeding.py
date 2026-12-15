@@ -7,6 +7,7 @@ a proceeding. ``set_proceeding`` is the one place that assigns the value.
 """
 
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.database import ActionItem, CostSignal, Document, LegalCost, Proceeding
@@ -66,8 +67,17 @@ def _move_action_items(db: Session, doc: Document) -> None:
             if item.agent_token_id is None:
                 db.delete(item)
             continue
+        # A concurrent filing may have taken the key since ``taken`` was read: the
+        # unique index decides, in a savepoint so the routing itself survives.
+        try:
+            with db.begin_nested():
+                item.case_id = case_id
+                db.flush()
+        except IntegrityError:
+            if item.agent_token_id is None:
+                db.delete(item)
+            continue
         taken.add(key)
-        item.case_id = case_id
     db.flush()
 
 
