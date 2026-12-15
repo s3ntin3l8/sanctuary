@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.core.db_locks import COSTS_NS, advisory_xact_lock
 from app.core.timezone import ensure_utc, now_utc
 from app.models.database import CostSignal, Document, LegalCost
 from app.models.enums import (
@@ -158,11 +159,14 @@ def _ensure_ledger_row(
             amount_net = amount
             amount_gross = amount
 
+    _lock_family(doc, db)
+
     # Check for existing row
     existing = (
         db.query(LegalCost).filter(LegalCost.source_document_id == doc.id).first()
     )
     if existing:
+        was_untouched = _is_untouched_auto_row(existing)
         existing.amount_net = amount_net
         existing.amount_gross = amount_gross
         existing.vat_rate = default_vat
@@ -171,7 +175,9 @@ def _ensure_ledger_row(
         db.flush()
         if doc.role == DocumentRole.COVER_LETTER:
             kept = _enclosure_row_twin(doc, existing, db)
-            if kept is not None and _fold_cover_row(existing, kept, db):
+            if kept is not None and _fold_cover_row(
+                existing, kept, db, untouched=was_untouched
+            ):
                 return kept
         else:
             _fold_cover_rows(doc, existing, db)
@@ -275,10 +281,30 @@ def _enclosure_row_twin(
     return None
 
 
-def _fold_cover_row(cover_row: LegalCost, kept: LegalCost, db: Session) -> bool:
+def _lock_family(doc: Document, db: Session) -> None:
+    """Serialise ledger decisions within a family: a cover letter and its
+    enclosure are enriched by parallel workers, and each must see the other's
+    committed row before deciding whether to book its own."""
+    from app.services.family_context import family_root
+
+    root = family_root(doc)
+    anchor = root.sub_group_id or doc.sub_group_id
+    key = f"sg:{anchor}" if anchor is not None else f"doc:{root.id}"
+    advisory_xact_lock(db, COSTS_NS, key)
+
+
+def _fold_cover_row(
+    cover_row: LegalCost,
+    kept: LegalCost,
+    db: Session,
+    *,
+    untouched: bool | None = None,
+) -> bool:
     """Remove an untouched cover-letter row in favour of ``kept``; offset links
     that pointed at it move to ``kept``. False when the row must stay."""
-    if cover_row.id == kept.id or not _is_untouched_auto_row(cover_row):
+    if untouched is None:
+        untouched = _is_untouched_auto_row(cover_row)
+    if cover_row.id == kept.id or not untouched:
         return False
     db.query(LegalCost).filter(LegalCost.offsets_cost_id == cover_row.id).update(
         {LegalCost.offsets_cost_id: kept.id}, synchronize_session="fetch"

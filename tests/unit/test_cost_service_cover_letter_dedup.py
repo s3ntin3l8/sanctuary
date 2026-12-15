@@ -117,3 +117,16 @@ def test_offset_link_moves_to_kept_row(db_session, sample_case):
     db_session.refresh(vorschuss)
     assert vorschuss.offsets_cost_id == kept.id
     assert len(_rows(db_session)) == 2
+
+
+@pytest.mark.unit
+def test_disputed_cover_row_survives_re_enrichment(db_session, sample_case):
+    cover, (encl,) = _family(db_session, sample_case)
+    row = materialize_cost_signal(cover, SIGNAL, db_session)
+    row.status = CostStatus.STRITTIG
+    db_session.commit()
+    materialize_cost_signal(encl, SIGNAL, db_session)
+    db_session.commit()
+    materialize_cost_signal(cover, SIGNAL, db_session)
+    db_session.commit()
+    assert len(_rows(db_session)) == 2
