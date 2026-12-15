@@ -71,6 +71,69 @@ def verify_case_task(case_id: str) -> dict:
     }
 
 
+@celery_app.task(name="app.tasks.verify.verify_case_brief_task")
+def verify_case_brief_task(case_id: str) -> dict:
+    """The case brief alone, after it was generated (never the documents).
+
+    Skipped when the verifier already checked this very brief; the switch and
+    scope are re-checked by ``verify_case_brief``. It never regenerates the
+    brief, so there is no loop.
+    """
+    from app.dependencies import get_db_session
+    from app.services.intelligence.verifier import (
+        brief_already_checked,
+        verify_case_brief,
+    )
+
+    db = get_db_session()
+    try:
+        if brief_already_checked(db, case_id):
+            return {"status": "skipped", "case_id": case_id}
+        result = verify_case_brief(db, case_id)
+    except Exception as exc:
+        db.rollback()
+        logger.error(
+            "Case %s: brief verification failed: %s", case_id, describe_exception(exc)
+        )
+        return {"status": "failed", "case_id": case_id}
+    finally:
+        db.close()
+    return {
+        "status": "done" if result.called else "skipped",
+        "case_id": case_id,
+        "recorded": result.recorded,
+    }
+
+
+def maybe_verify_case_brief(case_id: str) -> None:
+    """After a brief was written: queue its verification when in scope.
+
+    The gate and the unchanged-brief check run here too, so nothing is queued
+    for an out-of-scope case or a brief already checked. Never raises: the
+    brief task must finish regardless.
+    """
+    from app.dependencies import get_db_session
+    from app.services.ai_config import verifier_for_case
+    from app.services.intelligence.verifier import brief_already_checked
+
+    try:
+        db = get_db_session()
+        try:
+            queue = verifier_for_case(
+                db, case_id, ("brief",)
+            ) is not None and not brief_already_checked(db, case_id)
+        finally:
+            db.close()
+        if queue:
+            verify_case_brief_task.delay(case_id)
+    except Exception as exc:
+        logger.error(
+            "Case %s: could not queue brief verification: %s",
+            case_id,
+            describe_exception(exc),
+        )
+
+
 def maybe_verify_document(doc_id: int) -> None:
     """After CLAIMS: queue the document's verification when it is in scope.
 

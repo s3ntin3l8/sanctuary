@@ -44,9 +44,11 @@ def generate_case_brief_task(self, case_id: str):
         generate,
         mark_brief_failed,
     )
+    from app.tasks.verify import maybe_verify_case_brief
 
     try:
         generate(case_id)
+        maybe_verify_case_brief(case_id)
         return {"status": "success", "case_id": case_id}
     except ValueError as e:
         logger.warning("Case %s brief skipped: %s", case_id, describe_exception(e))
@@ -99,9 +101,11 @@ def refresh_case_brief_task(self, case_id: str):
         generate,
         mark_brief_failed,
     )
+    from app.tasks.verify import maybe_verify_case_brief
 
     try:
         generate(case_id)
+        maybe_verify_case_brief(case_id)
         return {"status": "success", "case_id": case_id}
     except ValueError as e:
         logger.warning("Case %s brief skipped: %s", case_id, describe_exception(e))

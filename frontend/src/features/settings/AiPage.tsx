@@ -707,7 +707,8 @@ function VerifierForm({
           <div className="flex-1">
             <div className="font-semibold">Verify AI output with a second model</div>
             <div className="text-[11px] text-muted">
-              Runs after claims are extracted for a document in a chosen case, and on demand from
+              Runs after claims are extracted for a document in a chosen case, after the case brief
+              is generated (when Case brief is selected and the brief changed), and on demand from
               the document and case pages. Off by default.
             </div>
           </div>
