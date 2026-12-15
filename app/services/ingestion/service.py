@@ -122,6 +122,42 @@ def create_manual_upload_batch(
     return batch.id
 
 
+# Reasons that flag a document without holding it in review (`needs_review`):
+# informational only, the document is usable and can be confirmed as it is.
+ADVISORY_REVIEW_REASONS = frozenset({"missing_parent", "missing_proceeding"})
+
+
+def _lacks_proceeding(doc: Document, db) -> bool:
+    """A filed, still unconfirmed document outside every proceeding of a case that has some.
+
+    Graph and cost views are scoped to a proceeding, so such a document is
+    missing from them. Only judged once ENRICH has run (it is what assigns one)
+    and only when the case has a proceeding with a file number; a purely
+    out-of-court case never raises it.
+    """
+    from app.models.database import Proceeding
+    from app.models.enums import PipelineStage, StageStatus
+    from app.services.pipeline_status import stages_dict
+
+    if doc.confirmed_at is not None or doc.proceeding_id is not None:
+        return False
+    if not doc.case_id or doc.case_id == "_TRIAGE":
+        return False
+    enrich = stages_dict(doc).get(PipelineStage.ENRICH.value, {}).get("status")
+    if enrich != StageStatus.COMPLETED.value:
+        return False
+    return (
+        db.query(Proceeding.id)
+        .filter(
+            Proceeding.case_id == doc.case_id,
+            Proceeding.az_court.isnot(None),
+            Proceeding.az_court != "",
+        )
+        .first()
+        is not None
+    )
+
+
 def compute_review_reasons(doc: Document) -> list[str]:
     """Compute reasons why document needs review.
 
@@ -192,6 +228,8 @@ def compute_review_reasons(doc: Document) -> list[str]:
                 reasons.append("issued_date_suspect")
             if az_conflict(doc, db):
                 reasons.append("az_conflict")
+            if _lacks_proceeding(doc, db):
+                reasons.append("missing_proceeding")
 
             # ENCLOSES edges come from the bundle layout (cover letter and its
             # enclosures), not from an AI judgement the user could confirm.
@@ -253,12 +291,12 @@ def compute_review_reasons(doc: Document) -> list[str]:
 def apply_review_reasons(doc: Document) -> None:
     """Recompute `review_reasons` and derive `needs_review` from them.
 
-    The single writer for both fields. `missing_parent` is informational (the
-    enclosure is still usable), so it alone doesn't hold a document in review.
+    The single writer for both fields. `missing_parent` and `missing_proceeding` are advisory (the
+    document is still usable), so they alone don't hold a document in review.
     """
     reasons = compute_review_reasons(doc)
     doc.review_reasons = reasons
-    doc.needs_review = bool(set(reasons) - {"missing_parent"})
+    doc.needs_review = bool(set(reasons) - ADVISORY_REVIEW_REASONS)
 
 
 def refresh_bundle_review_reasons(doc: Document, db, *, commit: bool = True) -> None:

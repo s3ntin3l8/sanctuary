@@ -6,7 +6,8 @@ Run:  make seed   (resets the dev database first)
 Bundles seeded (all scoped to ADV-024-A / ADV-031-B / ADV-100-X)
 ─────────────────────────────────────────────────────────────────
  1  CLEAN         All docs confirmed; Confirm bundle → active; proceeding chip visible
- 2  PARTIAL       First doc ✓, others still need review; CTA disabled; suggested_case_id chip
+ 2  PARTIAL       First doc ✓, others still need review; CTA disabled; suggested_case_id chip;
+                 a bundle with a proceeding and one document without it ("1 of 3 without a proceeding")
  3  FRESH         All need review; all 4 pipeline states across 4 docs
  4  PROOF_PILL    ATTACHES_AS_PROOF edge → [proof] badge; ActionItem parked under _TRIAGE
  5  MULTI_ROOT    One email → 2 cover-letter subtrees (Bundle A / Bundle B segmentation)
@@ -252,6 +253,7 @@ def make_doc(
     originator=OriginatorType.COURT,
     sender="gericht@ag-hamburg.de",
     case_id="_TRIAGE",
+    proceeding_id=None,
     parent_id=None,
     needs_review=True,
     review_reasons=None,
@@ -279,6 +281,7 @@ def make_doc(
         title=title,
         content=_content(title, originator, sender),
         case_id=case_id,
+        proceeding_id=proceeding_id,
         ingest_batch_id=batch.id if batch else None,
         parent_id=parent_id,
         role=role,
@@ -461,6 +464,7 @@ b2 = make_batch(
     IngestBatchSourceType.EMAIL,
     "Kanzlei Müller — Klageerwiderung + Anlagen (teilweise bestätigt)",
     sender_email="mueller@kanzlei-gegenseite.de",
+    proceeding_id=proc_a.id,
     days_ago=1,
 )
 
@@ -471,6 +475,7 @@ b2_cover = make_doc(
     originator=OriginatorType.COURT,
     sender="geschaeftsstelle@ag-hamburg.de",
     case_id="ADV-024-A",  # suggested by AI
+    proceeding_id=proc_a.id,
     needs_review=False,
     review_reasons=[],
     significance=SignificanceTier.INFORMATIONAL,
@@ -488,7 +493,8 @@ b2_statement = make_doc(
     case_id="ADV-024-A",
     parent_id=b2_cover.id,
     needs_review=True,
-    review_reasons=["missing_sender"],
+    # In the case but in none of its proceedings: the bundle row counts it.
+    review_reasons=["missing_sender", "missing_proceeding"],
     significance=SignificanceTier.SIGNIFICANT,
     doc_type=DocumentType.STATEMENT,
     extraction_confidence={

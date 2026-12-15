@@ -609,7 +609,14 @@ function CaseAndProceeding({ review, routing }: { review: Review; routing?: Rout
               <span className="text-[11px] text-muted">Unassigned · in triage</span>
             )}
           </div>
-          <div className="rounded-[9px] border border-line bg-card px-[11px] py-[9px]">
+          <div
+            id="review-proceeding"
+            className={`rounded-[9px] border px-[11px] py-[9px] ${
+              review.review_reasons.includes('missing_proceeding')
+                ? 'border-warning/70 bg-warning/5'
+                : 'border-line bg-card'
+            }`}
+          >
             <div className="mb-1.5 text-[8px] font-bold tracking-[.1em] text-muted2 uppercase">
               Proceeding
             </div>

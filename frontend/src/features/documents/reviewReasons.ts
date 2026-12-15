@@ -1,5 +1,6 @@
 const LABELS: Record<string, string> = {
   missing_case_id: 'no case assigned',
+  missing_proceeding: 'no proceeding assigned',
   missing_originator: 'originator missing',
   missing_sender: 'sender missing',
   missing_received_date: 'received date missing',
@@ -38,10 +39,18 @@ export function bundleOpenParts(b: {
   ]
 }
 
+/** Advisory: shown on the bundle and in the review, but never open work (confirming needs no proceeding). */
+const ADVISORY = new Set(['missing_case_id', 'missing_proceeding'])
+
+/** The case has a proceeding with a file number, yet this document is in none of them. */
+export function lacksProceeding(doc: { review_reasons: string[] }): boolean {
+  return doc.review_reasons.includes('missing_proceeding')
+}
+
 /**
  * What a bundle document still has open before the bundle can be confirmed. The
- * case is not one of them: confirming assigns it.
+ * case is not one of them (confirming assigns it), nor is a missing proceeding.
  */
 export function openReasons(doc: { review_reasons: string[] }): string[] {
-  return actionableReasons(doc.review_reasons).filter((r) => r !== 'missing_case_id')
+  return actionableReasons(doc.review_reasons).filter((r) => !ADVISORY.has(r))
 }

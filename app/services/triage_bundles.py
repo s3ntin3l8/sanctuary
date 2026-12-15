@@ -35,12 +35,15 @@ from app.services.pipeline_status import stages_dict
 from app.services.triage_confirmation import _sanitize_case_title
 from app.services.triage_grouping import document_sort_key
 
-IGNORABLE_REVIEW_REASONS = frozenset({"pending_confirmation", "missing_parent"})
+IGNORABLE_REVIEW_REASONS = frozenset(
+    {"pending_confirmation", "missing_parent", "missing_proceeding"}
+)
 
 
 def actionable_review_reasons(reasons: list | None) -> list[str]:
     """Review reasons a human must act on: not the confirm click itself
-    (`pending_confirmation`) and not informational ones (`missing_parent`)."""
+    (`pending_confirmation`) and not informational ones (`missing_parent`,
+    `missing_proceeding`)."""
     return sorted(set(reasons or []) - IGNORABLE_REVIEW_REASONS)
 
 
@@ -100,7 +103,7 @@ class BundleView:
         """Review reasons a human must act on, across the bundle (sorted).
 
         Excludes `pending_confirmation` (the confirm click itself) and
-        `missing_parent` (informational).
+        `missing_parent` / `missing_proceeding` (informational).
         """
         return actionable_review_reasons(
             [r for d in self.documents for r in (d.review_reasons or [])]
@@ -114,14 +117,27 @@ class BundleView:
     @property
     def to_confirm_count(self) -> int:
         """Docs whose only outstanding flag is `pending_confirmation`."""
-        ignorable = {"pending_confirmation", "missing_parent"}
         return sum(
             1
             for d in self.documents
             if d.review_reasons
             and "pending_confirmation" in d.review_reasons
-            and not (set(d.review_reasons) - ignorable)
+            and not (set(d.review_reasons) - IGNORABLE_REVIEW_REASONS)
         )
+
+    @property
+    def docs_without_proceeding(self) -> int:
+        """Documents the pipeline found a case proceeding for but not placed in one."""
+        return sum(
+            1
+            for d in self.documents
+            if "missing_proceeding" in (d.review_reasons or [])
+        )
+
+    @property
+    def is_unassigned(self) -> bool:
+        """No proceeding for the bundle, or at least one document without its own."""
+        return self.proceeding is None or self.docs_without_proceeding > 0
 
     @property
     def is_synthetic(self) -> bool:
@@ -428,7 +444,7 @@ def get_triage_bundles(
         ordered = [
             b
             for b in ordered
-            if (unassigned and not b.proceeding)
+            if (unassigned and b.is_unassigned)
             or (b.proceeding and b.proceeding.id in pid_ints)
         ]
     if pipeline_filters:
@@ -481,7 +497,7 @@ def get_triage_filter_options(db: Session, owner_id: int | None = None) -> dict:
                 if proc.az_court
                 else (proc.court_name, None)
             )
-        else:
+        if b.is_unassigned:
             proceeding_opts["unassigned"] = ("Unassigned", None)
 
     titles: dict[str, str] = {}

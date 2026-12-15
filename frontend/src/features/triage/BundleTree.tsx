@@ -6,6 +6,7 @@ import { Badge } from '../../ui/Badge'
 import { Icon } from '../../ui/Icon'
 import { useToast } from '../../ui/toast'
 import { ORIGINATOR_COLOR } from '../documents/DocumentReview'
+import { lacksProceeding, reviewReasonLabel } from '../documents/reviewReasons'
 import { EmailSources } from './EmailSources'
 
 type Props = {
@@ -237,6 +238,17 @@ export function BundleTree({ bundle, activeDocId, onSelect, onDocAction, footer 
                           </span>
                         )}
                         {d.pipeline_state === 'failed' && <Badge tone="danger">failed</Badge>}
+                        {lacksProceeding(d) && (
+                          <span
+                            role="img"
+                            aria-label={reviewReasonLabel('missing_proceeding')}
+                            title={reviewReasonLabel('missing_proceeding')}
+                            data-testid="no-proceeding-marker"
+                            className="flex shrink-0 text-muted"
+                          >
+                            <Icon name="account_balance" size={13} />
+                          </span>
+                        )}
                         {d.needs_review && d.pipeline_state === 'completed' && (
                           <span
                             className="h-1.5 w-1.5 rounded-full bg-warning"

@@ -112,9 +112,10 @@ export function RoutingCards({
           </Popover>
         )}
       </div>
-      <div className="relative">
+      <div id="review-proceeding" className="relative">
         <PickerCard
           label="Proceeding"
+          highlight={review.review_reasons.includes('missing_proceeding')}
           ariaLabel="Change proceeding"
           expanded={open === 'proceeding'}
           disabled={confirm.isPending || caseId === null}
@@ -169,6 +170,7 @@ function PickerCard({
   sub,
   reserveSub,
   icon = 'edit',
+  highlight = false,
   children,
 }: {
   label: string
@@ -181,6 +183,8 @@ function PickerCard({
   reserveSub: boolean
   /** Affordance glyph; both pickers open a popover and read as "change". */
   icon?: string
+  /** Draw attention to a card that is empty for a reason the review lists. */
+  highlight?: boolean
   children: ReactNode
 }) {
   return (
@@ -190,7 +194,9 @@ function PickerCard({
       aria-expanded={expanded}
       disabled={disabled}
       onClick={onClick}
-      className="block w-full rounded-[9px] border border-line bg-card px-[11px] py-[9px] text-left hover:bg-accent/7 disabled:opacity-60"
+      className={`block w-full rounded-[9px] border bg-card px-[11px] py-[9px] text-left hover:bg-accent/7 disabled:opacity-60 ${
+        highlight ? 'border-warning/70 bg-warning/5' : 'border-line'
+      }`}
     >
       <div className={CARD_LABEL}>{label}</div>
       <div className="flex items-center gap-[7px]">

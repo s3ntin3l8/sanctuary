@@ -906,3 +906,44 @@ test('an unheld packet hint offers only the split', async () => {
   expect(hint).toHaveTextContent('The AI reads it as one document until it is split.')
   expect(within(hint).queryByRole('button', { name: /Keep as one/ })).toBeNull()
 })
+
+function withoutProceeding(ids: number[], bundle: Partial<typeof triageBundle> = {}) {
+  return {
+    ...triageView,
+    bundles: [
+      {
+        ...triageBundle,
+        ...bundle,
+        documents: triageBundle.documents.map((d) =>
+          ids.includes(d.id)
+            ? { ...d, review_reasons: [...d.review_reasons, 'missing_proceeding'] }
+            : d,
+        ),
+      },
+    ],
+  }
+}
+
+test('a partly assigned bundle says how many of its documents have no proceeding', async () => {
+  stub({ 'GET /api/v1/triage': { body: withoutProceeding([2212]) } })
+  renderAt('/triage', <TriagePage />)
+  expect(await screen.findByText('1 of 3 without a proceeding')).toBeVisible()
+  // The bundle's own proceeding is still shown, and the reason is not open work.
+  expect(screen.getByText('003 F 426/25')).toBeVisible()
+  const row = screen.getByText('Klageerwiderung').closest('li')
+  if (!row) throw new Error('row')
+  expect(within(row).getByRole('button', { name: 'Confirm' })).toBeEnabled()
+})
+
+test('a bundle with no proceeding at all and every document flagged says so', async () => {
+  stub({
+    'GET /api/v1/triage': {
+      body: withoutProceeding([2210, 2211, 2212], { proceeding: null }),
+    },
+  })
+  renderAt('/triage', <TriagePage />)
+  expect(await screen.findByText('no proceeding assigned')).toBeVisible()
+  const row = screen.getByText('Klageerwiderung').closest('li')
+  if (!row) throw new Error('row')
+  expect(within(row).getByRole('button', { name: 'Confirm' })).toBeEnabled()
+})

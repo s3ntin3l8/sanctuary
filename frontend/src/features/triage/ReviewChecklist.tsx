@@ -51,6 +51,13 @@ export function reviewItems(review: Review): Item[] {
   if (reasons.has('missing_case_id')) {
     items.push({ key: 'case', label: 'Assign a case', target: 'review-case' })
   }
+  if (reasons.has('missing_proceeding')) {
+    items.push({
+      key: 'proceeding',
+      label: reviewReasonLabel('missing_proceeding'),
+      target: 'review-proceeding',
+    })
+  }
   const flagged = review.metadata
     .filter((f) => f.confidence === 'low' || f.confidence === 'medium')
     .map((f) => f.label.toLowerCase())
