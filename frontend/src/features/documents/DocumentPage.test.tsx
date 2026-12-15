@@ -583,7 +583,7 @@ test('an invoice with only a booked cost lists it and links to the ledger', asyn
   expect(link).toHaveAttribute('href', '/costs')
   const section = link.closest('li') as HTMLElement
   expect(within(section).getByText('auto')).toBeVisible()
-  expect(within(section).getByText('anwaltskosten')).toBeVisible()
+  expect(within(section).getByText('Own lawyer (RVG)')).toBeVisible()
   expect(within(section).getByText('offen')).toBeVisible()
   expect(within(section).getByText('€1,190')).toBeVisible()
   expect(screen.queryByText('none')).not.toBeInTheDocument()

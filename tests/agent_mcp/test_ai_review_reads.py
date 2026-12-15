@@ -183,19 +183,19 @@ def test_get_document_returns_the_cost_booked_from_an_invoice(
     db_session, mcp_session, make_token, alice, world
 ):
     relay = world["relay"]
-    db_session.add(
-        LegalCost(
-            case_id="A-1",
-            category=CostCategory.ANWALTSKOSTEN,
-            status=CostStatus.OFFEN,
-            title="Rechnung 2026-17",
-            amount_net=1000.0,
-            vat_rate=0.19,
-            amount_gross=1190.0,
-            source_document_id=relay.id,
-            auto_created=True,
-        )
+    booked = LegalCost(
+        case_id="A-1",
+        category=CostCategory.ANWALTSKOSTEN,
+        status=CostStatus.OFFEN,
+        title="Rechnung 2026-17",
+        amount_net=1000.0,
+        vat_rate=0.19,
+        amount_gross=1190.0,
+        due_at=datetime(2026, 3, 5),
+        source_document_id=relay.id,
+        auto_created=True,
     )
+    db_session.add(booked)
     db_session.commit()
 
     error, out = mcp_session(make_token(alice)).call(
@@ -203,6 +203,8 @@ def test_get_document_returns_the_cost_booked_from_an_invoice(
     )
     assert not error
     [cost] = out["booked_costs"]
+    assert cost["cost_id"] == booked.id
+    assert cost["due_at"] == "2026-03-05"
     assert cost["title"] == "Rechnung 2026-17"
     assert cost["amount_gross"] == 1190.0
     assert cost["category"] == "anwaltskosten"

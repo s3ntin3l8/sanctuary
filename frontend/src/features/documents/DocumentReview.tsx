@@ -29,6 +29,7 @@ import { QueryState } from '../../ui/QueryState'
 import { TextField } from '../../ui/TextField'
 import { useToast } from '../../ui/toast'
 import { useDocumentFindings } from '../../api/reviewFindings'
+import { CATEGORIES, STATUS_TONE } from '../costs/labels'
 import { FindingList, useVerifierModel, VerifyButton } from './SecondOpinion'
 import { ReviewChecklist } from '../triage/ReviewChecklist'
 import { EmailSources } from '../triage/EmailSources'
@@ -1394,8 +1395,8 @@ function CostSignals({ review }: { review: Review }) {
               )}
             </Link>
             <span className="font-mono text-tealink">{formatEur(c.amount_gross)}</span>
-            <Badge>{c.category}</Badge>
-            <Badge>{c.status}</Badge>
+            <Badge>{CATEGORIES.find(([k]) => k === c.category)?.[1] ?? c.category}</Badge>
+            <Badge tone={STATUS_TONE[c.status] ?? 'neutral'}>{c.status}</Badge>
           </li>
         ))}
         {review.cost_signals.map((c) => (
