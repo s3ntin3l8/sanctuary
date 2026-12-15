@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 # Namespaces (the first int4 of the two-key advisory lock), one per protected
 # section, so unrelated sections never contend on the same hashed key.
 ENTITIES_NS = 0x454E54  # "ENT"
+COSTS_NS = 0x434F53  # "COS"
 
 
 def advisory_xact_lock(db: Session, namespace: int, key: str) -> None:

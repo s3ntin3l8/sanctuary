@@ -5,12 +5,14 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.core.db_locks import COSTS_NS, advisory_xact_lock
 from app.core.timezone import ensure_utc, now_utc
 from app.models.database import CostSignal, Document, LegalCost
 from app.models.enums import (
     CostCategory,
     CostSignalType,
     CostStatus,
+    DocumentRole,
     OriginatorType,
 )
 from app.repositories.legal_cost import LegalCostRepository
@@ -157,18 +159,39 @@ def _ensure_ledger_row(
             amount_net = amount
             amount_gross = amount
 
+    _lock_family(doc, db)
+
     # Check for existing row
     existing = (
         db.query(LegalCost).filter(LegalCost.source_document_id == doc.id).first()
     )
     if existing:
+        was_untouched = _is_untouched_auto_row(existing)
         existing.amount_net = amount_net
         existing.amount_gross = amount_gross
         existing.vat_rate = default_vat
         existing.category = category
-        _derive_status(existing)
+        if was_untouched:
+            # A row somebody worked on keeps the status they gave it.
+            _derive_status(existing)
         db.flush()
+        if doc.role == DocumentRole.COVER_LETTER:
+            kept = _enclosure_row_twin(doc, existing, db)
+            if kept is not None and _fold_cover_row(
+                existing, kept, db, untouched=was_untouched
+            ):
+                return kept
+        else:
+            _fold_cover_rows(doc, existing, db)
         return existing
+
+    if doc.role == DocumentRole.COVER_LETTER:
+        # The cover letter repeats what its enclosure already booked.
+        twin = _enclosure_row_twin(
+            doc, _Probe(category=category, amount_gross=amount_gross), db
+        )
+        if twin is not None:
+            return twin
 
     row = LegalCost(
         case_id=doc.case_id,
@@ -200,7 +223,108 @@ def _ensure_ledger_row(
             prior.offsets_cost_id = row.id
             db.flush()
 
+    if doc.role != DocumentRole.COVER_LETTER:
+        _fold_cover_rows(doc, row, db)
     return row
+
+
+@dataclass(frozen=True)
+class _Probe:
+    category: CostCategory
+    amount_gross: float
+
+
+def _same_amount(a: float | None, b: float | None) -> bool:
+    return round(a or 0.0, 2) == round(b or 0.0, 2)
+
+
+def _is_untouched_auto_row(row: LegalCost) -> bool:
+    """An automatic row nobody has worked on: safe to remove or skip."""
+    return (
+        row.auto_created
+        and not row.user_edited
+        and (row.amount_paid or 0.0) <= 0
+        and (row.amount_reimbursed or 0.0) <= 0
+        and row.status == CostStatus.OFFEN
+    )
+
+
+def _family_rows(doc: Document, db: Session, *, cover: bool) -> list[LegalCost]:
+    """Automatic rows of the family's cover letters (cover=True) or of its
+    other documents (cover=False), excluding ``doc`` itself."""
+    from app.services.family_context import family_members
+
+    ids = [
+        m.id
+        for m in family_members(db, doc)
+        if m.id != doc.id and (m.role == DocumentRole.COVER_LETTER) == cover
+    ]
+    if not ids:
+        return []
+    return (
+        db.query(LegalCost)
+        .filter(
+            LegalCost.source_document_id.in_(ids),
+            LegalCost.auto_created.is_(True),
+        )
+        .order_by(LegalCost.id)
+        .all()
+    )
+
+
+def _enclosure_row_twin(
+    doc: Document, row: LegalCost | _Probe, db: Session
+) -> LegalCost | None:
+    """An enclosure's automatic row with the cover letter's category and gross."""
+    for other in _family_rows(doc, db, cover=False):
+        if other.category == row.category and _same_amount(
+            other.amount_gross, row.amount_gross
+        ):
+            return other
+    return None
+
+
+def _lock_family(doc: Document, db: Session) -> None:
+    """Serialise ledger decisions within a family: a cover letter and its
+    enclosure are enriched by parallel workers, and each must see the other's
+    committed row before deciding whether to book its own."""
+    from app.services.family_context import family_root
+
+    root = family_root(doc)
+    anchor = root.sub_group_id or doc.sub_group_id
+    key = f"sg:{anchor}" if anchor is not None else f"doc:{root.id}"
+    advisory_xact_lock(db, COSTS_NS, key)
+
+
+def _fold_cover_row(
+    cover_row: LegalCost,
+    kept: LegalCost,
+    db: Session,
+    *,
+    untouched: bool | None = None,
+) -> bool:
+    """Remove an untouched cover-letter row in favour of ``kept``; offset links
+    that pointed at it move to ``kept``. False when the row must stay."""
+    if untouched is None:
+        untouched = _is_untouched_auto_row(cover_row)
+    if cover_row.id == kept.id or not untouched:
+        return False
+    db.query(LegalCost).filter(LegalCost.offsets_cost_id == cover_row.id).update(
+        {LegalCost.offsets_cost_id: kept.id}, synchronize_session="fetch"
+    )
+    db.delete(cover_row)
+    db.flush()
+    return True
+
+
+def _fold_cover_rows(doc: Document, kept: LegalCost, db: Session) -> None:
+    """``kept`` belongs to an enclosure: drop the family's cover-letter rows
+    that book the same category and gross amount."""
+    for cover_row in _family_rows(doc, db, cover=True):
+        if cover_row.category == kept.category and _same_amount(
+            cover_row.amount_gross, kept.amount_gross
+        ):
+            _fold_cover_row(cover_row, kept, db)
 
 
 def _ensure_cost_signal(
@@ -419,7 +543,10 @@ class CostService:
         self, cost_id: int, status: CostStatus, paid_at: datetime | None = None
     ) -> LegalCost | None:
         """Update cost payment status."""
-        return self.cost_repo.update_status(cost_id, status, paid_at)
+        cost = self.cost_repo.update_status(cost_id, status, paid_at)
+        if cost is not None:
+            cost.user_edited = True  # a user decision: dedup never removes it
+        return cost
 
     def mark_as_paid(self, cost_id: int) -> LegalCost | None:
         """Mark cost as paid in full and stamp the paid amount on the row.
@@ -432,6 +559,7 @@ class CostService:
         if not cost:
             return None
         cost.amount_paid = cost.amount_gross or 0.0
+        cost.user_edited = True
         cost.status = CostStatus.BEZAHLT
         cost.paid_at = now_utc()
         self.db.flush()
@@ -443,6 +571,7 @@ class CostService:
         cost = self.cost_repo.get(cost_id)
         if cost:
             cost.amount_reimbursed = amount
+            cost.user_edited = True
             cost.status = CostStatus.ERSTATTET
             self.db.flush()
             self.db.refresh(cost)
@@ -457,6 +586,7 @@ class CostService:
             return None
         cost.amount_paid = 0.0
         cost.paid_at = None
+        cost.user_edited = True
         _derive_status(cost)
         self.db.flush()
         self.db.refresh(cost)
@@ -470,6 +600,7 @@ class CostService:
         if not cost:
             return None
         cost.amount_reimbursed = 0.0
+        cost.user_edited = True
         _derive_status(cost)
         self.db.flush()
         self.db.refresh(cost)
@@ -489,6 +620,7 @@ class CostService:
             cost.amount_paid = amount_paid
         if amount_reimbursed is not None:
             cost.amount_reimbursed = amount_reimbursed
+        cost.user_edited = True
         _derive_status(cost)
         self.db.flush()
         self.db.refresh(cost)

@@ -213,3 +213,25 @@ def test_promote_cost_delta(app_client, db_session, sample_case):
     assert cost is not None
     assert cost.amount_net == 450.0
     assert cost.amount_gross == 450.0  # no VAT override → 0%
+
+
+@pytest.mark.integration
+def test_patch_cost_marks_automatic_row_as_user_edited(
+    app_client, sample_case, db_session
+):
+    row = LegalCost(
+        case_id=sample_case.id,
+        category="gerichtskosten",
+        title="auto",
+        amount_net=80.0,
+        vat_rate=0.0,
+        amount_gross=80.0,
+        auto_created=True,
+    )
+    db_session.add(row)
+    db_session.commit()
+    resp = app_client.patch(f"/api/v1/costs/{row.id}", json={"notes": "checked"})
+    assert resp.status_code == 200, resp.text
+    db_session.refresh(row)
+    assert row.user_edited is True
+    assert row.auto_created is True
