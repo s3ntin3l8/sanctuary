@@ -479,6 +479,12 @@ def extract_with_chandra(
                     if abandoned.wait(
                         CHANDRA_PAGE_RETRY_BACKOFF_SECONDS * 2 ** (attempt - 1)
                     ):
+                        logger.warning(
+                            "chandra OCR retry of page %d of %s abandoned: "
+                            "document deadline exceeded during backoff",
+                            idx,
+                            file_path,
+                        )
                         raise
             md = _html_to_markdown(html)
             if (
