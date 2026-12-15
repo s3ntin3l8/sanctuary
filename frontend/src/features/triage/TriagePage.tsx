@@ -9,6 +9,7 @@ import {
   type TriageBundle,
   type TriageFilters,
   filtersFromParams,
+  heldDocIds,
   paramsWithFilters,
   useBatchRemove,
   useBundleAction,
@@ -835,6 +836,7 @@ function BundleRow({
   // A packet-like PDF waits for the user to split it or keep it whole; the email waits with it.
   const heldDocs = b.documents.filter((d) => d.held_for_split)
   const soleHeld = heldDocs.length === 1 ? heldDocs[0] : undefined
+  const firstHeldId = heldDocIds(b)[0]
   const sourceIcon = { email: 'mail', scan: 'scanner', manual: 'upload_file' }[b.source_type]
   const confidence = b.sub_groups[0]?.case_confidence ?? null
   const confirmable = b.doc_count > 0 && !processing && b.status !== 'stuck'
@@ -1015,10 +1017,15 @@ function BundleRow({
               <Icon name="alt_route" size={16} />
             </Button>
           )}
-          {soleHeld ? (
+          {firstHeldId !== undefined ? (
             <>
-              <SplitButton docId={soleHeld.id} compact />
-              <KeepWholeButton docId={soleHeld.id} compact />
+              <SplitButton
+                docId={firstHeldId}
+                compact
+                bundleKey={b.key}
+                waiting={heldDocs.length}
+              />
+              {soleHeld && <KeepWholeButton docId={soleHeld.id} compact />}
             </>
           ) : (
             processing &&

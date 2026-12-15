@@ -2,7 +2,12 @@ import type { HudOrigin } from '../documents/useOpenDocument'
 
 /** Router state a split review is opened with: the view that started it, and, when that was a
  * document HUD, the view the HUD itself was opened from. */
-export type SplitOrigin = HudOrigin & { hudFrom?: string }
+export type SplitOrigin = HudOrigin & {
+  hudFrom?: string
+  /** Opened from a triage row with several held PDFs: after each one, open the next held PDF of
+   * this bundle (key). */
+  sequence?: { bundle: string }
+}
 
 const BASE = 'http://origin.invalid'
 
@@ -31,6 +36,11 @@ export function withoutDoc(path: string, docId: number): string {
   const url = new URL(path, BASE)
   if (url.searchParams.get('doc') === String(docId)) url.searchParams.delete('doc')
   return url.pathname + url.search + url.hash
+}
+
+/** The triage feed filters an origin path carries. */
+export function searchOf(path: string): URLSearchParams {
+  return new URL(path, BASE).searchParams
 }
 
 /** What a breadcrumb leading to `path` says. */

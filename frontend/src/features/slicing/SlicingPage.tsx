@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import {
+  fetchHeldDocIds,
+  filtersFromParams,
   slicingBase,
   useKeepDocumentWhole,
+  useStartDocumentSlicing,
   useSlicing,
   useSlicingConfirm,
   useSlicingRetry,
@@ -16,7 +20,7 @@ import { Icon } from '../../ui/Icon'
 import { QueryState } from '../../ui/QueryState'
 import { useToast } from '../../ui/toast'
 import { PageViewer } from './PageViewer'
-import { appPath, crumbLabel, isHudPath, type SplitOrigin, withoutDoc } from './origin'
+import { appPath, crumbLabel, isHudPath, searchOf, type SplitOrigin, withoutDoc } from './origin'
 
 type Kind = Schemas['SliceCut']['kind']
 
@@ -24,6 +28,12 @@ type Kind = Schemas['SliceCut']['kind']
  * into documents, and whether each new part is a letter of its own or an attachment of the
  * letter before it. */
 export function SlicingPage() {
+  const params = useParams()
+  // Each review starts clean: moving on to the next held PDF reuses this route.
+  return <SlicingReview key={params.docId ?? `batch-${params.batchId}`} />
+}
+
+function SlicingReview() {
   const params = useParams()
   const scope: SliceScope =
     params.docId !== undefined
@@ -57,7 +67,51 @@ export function SlicingPage() {
           scope.id,
         )
       : '/triage'
-  const leaveBack = () => navigate(backTo, { state: backState })
+  // Leaving (Escape, breadcrumb) or unmounting ends the sequence: a lookup still in flight must
+  // not pull the user into the next review afterwards.
+  const active = useRef(true)
+  const [advancing, setAdvancing] = useState(false)
+  useEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
+  const leaveBack = () => {
+    active.current = false
+    navigate(backTo, { state: backState })
+  }
+
+  // Opened from a triage row with several held PDFs: after this one is decided, the next held PDF
+  // of the same email (read from the server now, not from a list taken at the start) is next.
+  const queryClient = useQueryClient()
+  const startNext = useStartDocumentSlicing()
+  const sequence = scope.kind === 'document' && origin !== null ? state?.sequence : undefined
+  async function proceed(leave: () => void) {
+    if (!sequence || scope.kind !== 'document') return leave()
+    setAdvancing(true)
+    try {
+      const next = (
+        await queryClient.fetchQuery({
+          queryKey: ['triage', 'held', sequence.bundle, origin],
+          queryFn: () =>
+            fetchHeldDocIds(filtersFromParams(searchOf(origin ?? '/triage')), sequence.bundle),
+          staleTime: 0,
+        })
+      ).find((id) => id !== scope.id)
+      if (!active.current) return
+      if (next === undefined) return leave()
+      await startNext.mutateAsync(next)
+      if (!active.current) return
+      navigate(`/document/${next}/slice`, { state })
+    } catch (e) {
+      if (!active.current) return
+      toast(e instanceof Error ? e.message : 'Could not open the next split review', 'error')
+      leave()
+    } finally {
+      if (active.current) setAdvancing(false)
+    }
+  }
 
   useEffect(() => {
     document.title = 'Slicing review | The Sanctuary'
@@ -100,7 +154,7 @@ export function SlicingPage() {
       else if (e.key.toLowerCase() === 'l') setKind(cursor, 'letter')
       else if (e.key.toLowerCase() === 'a') setKind(cursor, 'attachment')
       else if (e.key.toLowerCase() === 'd') toggleDiscard(cursor + 1)
-      else if (e.key === 'Enter' && !confirm.isPending) submit()
+      else if (e.key === 'Enter' && !confirm.isPending && !advancing) submit()
       else if (e.key === 'Escape') leaveBack()
     }
     window.addEventListener('keydown', onKey)
@@ -116,7 +170,7 @@ export function SlicingPage() {
       {
         onSuccess: (r) => {
           toast(`${r.document_ids.length} document(s) queued`)
-          navigate(afterSplit)
+          void proceed(() => navigate(afterSplit))
         },
         onError: (e) => toast(e.message, 'error'),
       },
@@ -201,11 +255,11 @@ export function SlicingPage() {
           {scope.kind === 'document' && view.held_for_split && (
             <Button
               variant="secondary"
-              disabled={keep.isPending}
+              disabled={confirm.isPending || keep.isPending || advancing}
               title="Keep this PDF as one document; the email's processing continues"
               onClick={() =>
                 keep.mutate(scope.id, {
-                  onSuccess: leaveBack,
+                  onSuccess: () => void proceed(leaveBack),
                   onError: (e) => toast(e.message, 'error'),
                 })
               }
@@ -248,7 +302,7 @@ export function SlicingPage() {
                 <Icon name="replay" size={16} /> Re-run proposal
               </Button>
               <Button
-                disabled={confirm.isPending || partCount === 0}
+                disabled={confirm.isPending || keep.isPending || advancing || partCount === 0}
                 title={partCount === 0 ? 'Every page is discarded' : undefined}
                 onClick={submit}
               >

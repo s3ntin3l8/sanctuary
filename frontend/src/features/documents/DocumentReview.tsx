@@ -76,7 +76,7 @@ export function DocumentReview({ docId, onOpenHud, routing }: Props) {
   if (!review) return <QueryState error={query.error} pending={query.isPending} />
   return (
     <div className="text-[12px]">
-      <Header review={review} onOpenHud={onOpenHud} />
+      <Header review={review} onOpenHud={onOpenHud} bundleKey={routing?.bundle.key} />
       <ReviewSections review={review} routing={routing} />
     </div>
   )
@@ -96,7 +96,7 @@ export function ReviewSections({
 }) {
   return (
     <>
-      <PacketHint review={review} />
+      <PacketHint review={review} bundleKey={routing?.bundle.key} />
       <ReviewChecklist review={review} bundle={routing?.bundle} />
       <Pipeline review={review} />
       <SecondOpinion review={review} />
@@ -203,7 +203,7 @@ function SecondOpinion({ review }: { review: Review }) {
 }
 
 /** The page text shows another letter starting inside this PDF: say where, and offer the split. */
-function PacketHint({ review }: { review: Review }) {
+function PacketHint({ review, bundleKey }: { review: Review; bundleKey?: string }) {
   const starts = review.packet_starts
   if (starts.length === 0) return null
   return (
@@ -221,40 +221,73 @@ function PacketHint({ review }: { review: Review }) {
           ? 'Nothing in this email is read by the AI until you split it or keep it as one.'
           : 'The AI reads it as one document until it is split.'}
       </p>
-      <SplitButton docId={review.id} />
+      <SplitButton docId={review.id} bundleKey={bundleKey} />
       {review.held_for_split && <KeepWholeButton docId={review.id} />}
     </section>
   )
 }
 
 /** Several letters in one PDF (a scanned packet that arrived by email): open the cut review. */
-export function SplitButton({ docId, compact = false }: { docId: number; compact?: boolean }) {
+export function SplitButton({
+  docId,
+  compact = false,
+  bundleKey,
+  waiting = 1,
+}: {
+  docId: number
+  compact?: boolean
+  /** A triage row: the review returns to this bundle, expanded, and goes on to the bundle's next
+   * held PDF while `waiting` says there are several. */
+  bundleKey?: string
+  waiting?: number
+}) {
   const start = useStartDocumentSlicing()
   const toast = useToast()
   const navigate = useNavigate()
   const { pathname, search, state } = useLocation()
+  const several = waiting > 1
   return (
     <Button
       variant="secondary"
       size={compact ? 'icon' : 'sm'}
-      aria-label={compact ? 'Split' : undefined}
+      aria-label={compact ? (several ? `Split, ${waiting} waiting` : 'Split') : undefined}
       disabled={start.isPending}
-      title="Cut this PDF into separate documents"
+      title={
+        several
+          ? `Cut the ${waiting} held PDFs into separate documents, one after another`
+          : 'Cut this PDF into separate documents'
+      }
+      className={compact && several ? 'w-auto! gap-1 px-1.5!' : undefined}
       onClick={() =>
         start.mutate(docId, {
           // The review returns to where the split was started (a HUD also hands over its own origin).
-          onSuccess: () =>
+          onSuccess: () => {
+            let from = pathname + search
+            if (bundleKey !== undefined) {
+              const params = new URLSearchParams(search)
+              params.set('bundle', bundleKey)
+              params.delete('doc')
+              from = `${pathname}?${params}`
+            }
             navigate(`/document/${docId}/slice`, {
               state: {
-                from: pathname + search,
+                from,
                 hudFrom: (state as HudOrigin | null)?.from,
+                sequence: bundleKey !== undefined ? { bundle: bundleKey } : undefined,
               } satisfies SplitOrigin,
-            }),
+            })
+          },
           onError: (e) => toast(e.message, 'error'),
         })
       }
     >
-      <Icon name="content_cut" size={compact ? 16 : 12} /> {!compact && 'Split'}
+      <Icon name="content_cut" size={compact ? 16 : 12} />
+      {compact && several && (
+        <span aria-hidden="true" className="font-mono text-[10px]">
+          {waiting}
+        </span>
+      )}
+      {!compact && ' Split'}
     </Button>
   )
 }
@@ -278,7 +311,15 @@ export function KeepWholeButton({ docId, compact = false }: { docId: number; com
   )
 }
 
-function Header({ review, onOpenHud }: { review: Review; onOpenHud?: (id: number) => void }) {
+function Header({
+  review,
+  onOpenHud,
+  bundleKey,
+}: {
+  review: Review
+  onOpenHud?: (id: number) => void
+  bundleKey?: string
+}) {
   const setTitle = useSetTitle()
   const toast = useToast()
   const [editing, setEditing] = useState(false)
@@ -340,7 +381,7 @@ function Header({ review, onOpenHud }: { review: Review; onOpenHud?: (id: number
       {review.page_count > 1 &&
         review.packet_starts.length === 0 &&
         review.original_filename?.toLowerCase().endsWith('.pdf') && (
-          <SplitButton docId={review.id} />
+          <SplitButton docId={review.id} bundleKey={bundleKey} />
         )}
       {onOpenHud && (
         <Button variant="secondary" size="sm" onClick={() => onOpenHud(review.id)}>

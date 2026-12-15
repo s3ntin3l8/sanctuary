@@ -237,6 +237,7 @@ export function BundleTree({ bundle, activeDocId, onSelect, onDocAction, footer 
                             <Icon name="link" size={12} className="text-muted2" />
                           </span>
                         )}
+                        {d.held_for_split && <Badge tone="warning">awaiting split</Badge>}
                         {d.pipeline_state === 'failed' && <Badge tone="danger">failed</Badge>}
                         {lacksProceeding(d) && (
                           <span
@@ -255,7 +256,9 @@ export function BundleTree({ bundle, activeDocId, onSelect, onDocAction, footer 
                             title="needs review"
                           />
                         )}
-                        <span className="font-mono text-[10px] text-muted">{d.page_count} pp</span>
+                        <span className="shrink-0 font-mono text-[10px] whitespace-nowrap text-muted">
+                          {d.page_count} pp
+                        </span>
                       </button>
                       {batchId !== null &&
                         bundle.has_manual_groups &&

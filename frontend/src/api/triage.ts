@@ -74,10 +74,31 @@ function refreshReviewState(queryClient: QueryClient, { documents = false } = {}
   if (documents) queryClient.invalidateQueries({ queryKey: ['document'] })
 }
 
+function fetchTriage(filters: TriageFilters) {
+  return unwrap(api.GET('/api/v1/triage', { params: { query: filters } }))
+}
+
+/** The held PDFs of one bundle, read from the server now, in the order "Bundle contents" lists them. */
+export async function fetchHeldDocIds(
+  filters: TriageFilters,
+  bundleKey: string,
+): Promise<number[]> {
+  const bundle = (await fetchTriage(filters)).bundles.find((b) => b.key === bundleKey)
+  return bundle ? heldDocIds(bundle) : []
+}
+
+/** Held PDFs in the order the bundle's contents list them (sub-groups, then members). */
+export function heldDocIds(bundle: TriageBundle): number[] {
+  const held = new Set(bundle.documents.filter((d) => d.held_for_split).map((d) => d.id))
+  const ordered = bundle.sub_groups.flatMap((g) => g.doc_ids).filter((id) => held.has(id))
+  // A held document no group lists still counts; it follows the listed ones.
+  return [...new Set([...ordered, ...held])]
+}
+
 export function useTriage(filters: TriageFilters) {
   return useQuery<S['TriageView'], ApiError>({
     queryKey: [...KEY, filters],
-    queryFn: () => unwrap(api.GET('/api/v1/triage', { params: { query: filters } })),
+    queryFn: () => fetchTriage(filters),
     // Keep pipeline chips live while anything is still being processed.
     refetchInterval: (query) =>
       query.state.data?.bundles.some((b) => b.status === 'processing') ||
