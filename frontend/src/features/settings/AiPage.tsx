@@ -709,8 +709,8 @@ function VerifierForm({
             <div className="text-[11px] text-muted">
               Runs when a document's claims step ends (also when it is skipped, as for a court cover
               letter) in a chosen case, after the case brief is generated (when Case brief is
-              selected and the brief changed), and on demand from
-              the document and case pages. Off by default.
+              selected and the brief changed), and on demand from the document and case pages. Off
+              by default.
             </div>
           </div>
           <Toggle
