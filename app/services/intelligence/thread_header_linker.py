@@ -60,7 +60,6 @@ from app.repositories.document_relationship import insert_edge_if_absent, is_rej
 from app.repositories.ingest_batch import IngestBatchRepository
 from app.services import access_service, family_context
 from app.services.intelligence.thread_open_scanner import recompute_thread_open
-from app.services.proceeding_rematch import sync_batch_proceeding
 
 logger = logging.getLogger(__name__)
 
@@ -252,8 +251,8 @@ def _inherit_case(
         changed = True
     if not changed:
         return
+    # propagate_batch also syncs the batch's proceeding.
     family_context.propagate_batch(db, batch.id)
-    sync_batch_proceeding(db, batch)
     # "No case assigned" was derived from the old state; the document is filed now.
     from app.services.ingestion.service import refresh_review_reasons
 

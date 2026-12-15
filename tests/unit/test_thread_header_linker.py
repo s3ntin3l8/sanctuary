@@ -744,18 +744,23 @@ def test_a_rejected_edge_gives_no_proceeding(db_session, sample_case, sample_use
 def test_the_gmail_thread_fallback_gives_no_proceeding(
     db_session, sample_case, sample_user
 ):
-    from app.services.intelligence import thread_header_linker as linker
+    from datetime import datetime, timedelta
 
     case, _ = _proceeding_parent(db_session, sample_case, sample_user)
     parent = db_session.query(Document).filter_by(title="original").one()
+    now = datetime(2026, 1, 1)
+    parent_b = db_session.get(IngestBatch, parent.ingest_batch_id)
+    parent_b.gmail_thread_id = "thread-1"
+    parent_b.received_at = now
+    # No In-Reply-To/References: only the shared Gmail thread ties them.
     reply_b = _batch(db_session, "<r@x>", owner_id=sample_user.id)
+    reply_b.gmail_thread_id = "thread-1"
+    reply_b.received_at = now + timedelta(hours=1)
     reply = _doc(db_session, reply_b, case.id, "reply")
+    db_session.commit()
 
-    linker._inherit_case(
-        db_session,
-        reply_b,
-        reply,
-        linker._Parent(parent, RelationshipType.REFERENCES, linker._THREAD_NOTE),
-    )
+    link_batch(db_session, reply_b.id)
+    db_session.commit()
+    db_session.refresh(reply)
 
     assert reply.proceeding_id is None
