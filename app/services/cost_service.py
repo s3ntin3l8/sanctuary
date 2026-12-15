@@ -171,7 +171,9 @@ def _ensure_ledger_row(
         existing.amount_gross = amount_gross
         existing.vat_rate = default_vat
         existing.category = category
-        _derive_status(existing)
+        if was_untouched:
+            # A row somebody worked on keeps the status they gave it.
+            _derive_status(existing)
         db.flush()
         if doc.role == DocumentRole.COVER_LETTER:
             kept = _enclosure_row_twin(doc, existing, db)
@@ -540,7 +542,10 @@ class CostService:
         self, cost_id: int, status: CostStatus, paid_at: datetime | None = None
     ) -> LegalCost | None:
         """Update cost payment status."""
-        return self.cost_repo.update_status(cost_id, status, paid_at)
+        cost = self.cost_repo.update_status(cost_id, status, paid_at)
+        if cost is not None:
+            cost.auto_created = False  # a user decision: dedup never removes it
+        return cost
 
     def mark_as_paid(self, cost_id: int) -> LegalCost | None:
         """Mark cost as paid in full and stamp the paid amount on the row.
@@ -553,6 +558,7 @@ class CostService:
         if not cost:
             return None
         cost.amount_paid = cost.amount_gross or 0.0
+        cost.auto_created = False
         cost.status = CostStatus.BEZAHLT
         cost.paid_at = now_utc()
         self.db.flush()
@@ -564,6 +570,7 @@ class CostService:
         cost = self.cost_repo.get(cost_id)
         if cost:
             cost.amount_reimbursed = amount
+            cost.auto_created = False
             cost.status = CostStatus.ERSTATTET
             self.db.flush()
             self.db.refresh(cost)
@@ -578,6 +585,7 @@ class CostService:
             return None
         cost.amount_paid = 0.0
         cost.paid_at = None
+        cost.auto_created = False
         _derive_status(cost)
         self.db.flush()
         self.db.refresh(cost)
@@ -591,6 +599,7 @@ class CostService:
         if not cost:
             return None
         cost.amount_reimbursed = 0.0
+        cost.auto_created = False
         _derive_status(cost)
         self.db.flush()
         self.db.refresh(cost)
@@ -610,6 +619,7 @@ class CostService:
             cost.amount_paid = amount_paid
         if amount_reimbursed is not None:
             cost.amount_reimbursed = amount_reimbursed
+        cost.auto_created = False
         _derive_status(cost)
         self.db.flush()
         self.db.refresh(cost)

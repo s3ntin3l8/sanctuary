@@ -130,3 +130,24 @@ def test_disputed_cover_row_survives_re_enrichment(db_session, sample_case):
     materialize_cost_signal(cover, SIGNAL, db_session)
     db_session.commit()
     assert len(_rows(db_session)) == 2
+    assert row.status == CostStatus.STRITTIG
+    materialize_cost_signal(encl, SIGNAL, db_session)
+    db_session.commit()
+    assert len(_rows(db_session)) == 2
+    assert row.status == CostStatus.STRITTIG
+
+
+@pytest.mark.unit
+def test_paid_then_unpaid_cover_row_survives(db_session, sample_case):
+    from app.services.cost_service import CostService
+
+    cover, (encl,) = _family(db_session, sample_case)
+    row = materialize_cost_signal(cover, SIGNAL, db_session)
+    db_session.commit()
+    service = CostService(db_session)
+    service.mark_as_paid(row.id)
+    service.mark_as_unpaid(row.id)
+    db_session.commit()
+    materialize_cost_signal(encl, SIGNAL, db_session)
+    db_session.commit()
+    assert len(_rows(db_session)) == 2
