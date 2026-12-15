@@ -50,6 +50,7 @@ from app.models.enums import (
     CaseStatus,
     ClaimEvidenceRole,
     ClaimStatus,
+    CostSignalType,
     DocumentType,
     OriginatorType,
     RelationshipConfidence,
@@ -71,6 +72,7 @@ from app.services.document_review_service import FIELD_SOURCE_MARKS
 from app.services.intelligence import prompts
 from app.services.intelligence._ai_call import _scope_file, _write_block
 from app.services.intelligence._json import parse_json_response
+from app.services.intelligence._party_context import format_party_context
 from app.services.timezone_service import get_user_tz, local_date_str
 
 logger = logging.getLogger(__name__)
@@ -296,7 +298,11 @@ def _offer_action_items(db: Session, doc: Document, offer: _Offer) -> None:
         )
     for signal in (
         db.query(CostSignal)
-        .filter(CostSignal.source_document_id == doc.id)
+        .filter(
+            CostSignal.source_document_id == doc.id,
+            # Only a ruling on who bears the costs has a winner and a loser.
+            CostSignal.signal_type == CostSignalType.COST_RULING,
+        )
         .order_by(CostSignal.id)
         .all()
     ):
@@ -304,7 +310,7 @@ def _offer_action_items(db: Session, doc: Document, offer: _Offer) -> None:
             ReviewTargetKind.COST_SIGNAL,
             signal.id,
             "client_role",
-            (signal.allocation or {}).get("client_role"),
+            (signal.allocation or {}).get("client_role") or "unset",
             allowed=list(ai_review_service.CLIENT_ROLES),
         )
 
@@ -474,9 +480,29 @@ def _call(
         return None
 
 
-def _user_prompt(items: list[dict[str, Any]], source: str, source_kind: str) -> str:
+def _party_block(db: Session, case_id: str | None) -> str:
+    """The user's side and the case's opposing side; "" when none is configured.
+
+    Only called once ``verifier_for_case`` allowed the request.
+    """
+    from app.services.case_service import get_case_opposing_parties
+    from app.services.user_settings_service import get_party_identity
+
+    identity = get_party_identity(db)
+    return format_party_context(
+        own_self=identity.get("own_self", ""),
+        own_parties=identity.get("own_parties", []),
+        opposing_parties=get_case_opposing_parties(case_id, db) if case_id else [],
+        for_verifier=True,
+    )
+
+
+def _user_prompt(
+    items: list[dict[str, Any]], source: str, source_kind: str, parties: str = ""
+) -> str:
     return (
-        "Items to check (the local model's output):\n"
+        (parties + "\n\n" if parties else "")
+        + "Items to check (the local model's output):\n"
         + prompts.fence(json.dumps(items, ensure_ascii=False, indent=1), "ai_extracted")
         + f"\n\nSource ({source_kind}):\n"
         + prompts.fence(source, "document")
@@ -516,6 +542,18 @@ def _record(
             describe_exception(exc),
         )
         return False
+
+
+def _is_noop(
+    db: Session, target: ai_review_service.Target, kind: ReviewTargetKind, proposed: Any
+) -> bool:
+    """A proposal equal to the current value (a missing client_role is ``unset``)."""
+    if not isinstance(proposed, str):
+        return False
+    current = ai_review_service.current_value(db, target)
+    if kind == ReviewTargetKind.COST_SIGNAL and current is None:
+        current = "unset"
+    return isinstance(current, str) and current == proposed.strip()
 
 
 def _verdict(items: list[VerifierItem]) -> ReviewVerdict:
@@ -561,6 +599,9 @@ def _record_all(
             dropped += 1
             continue
         proposed: Any = None if kind in _NO_VALUE_KINDS else item.proposed_value
+        if item.verdict == "disagree" and _is_noop(db, target, kind, proposed):
+            dropped += 1  # proposes what the output already is
+            continue
         ok = _record(
             db,
             target,
@@ -626,7 +667,12 @@ def verify_document(db: Session, doc_id: int) -> VerifyResult:
         db,
         cfg,
         system_prompt=_system_prompt(groups),
-        user_prompt=_user_prompt(offer.items, _document_text(doc), "the document"),
+        user_prompt=_user_prompt(
+            offer.items,
+            _document_text(doc),
+            "the document",
+            _party_block(db, case_id),
+        ),
         kind="doc",
         scope_id=str(doc.id),
         doc_id=doc.id,
@@ -689,7 +735,10 @@ def verify_case_brief(db: Session, case_id: str) -> VerifyResult:
         cfg,
         system_prompt=_system_prompt(groups),
         user_prompt=_user_prompt(
-            offer.items, _case_documents_text(db, case), "the case's documents"
+            offer.items,
+            _case_documents_text(db, case),
+            "the case's documents",
+            _party_block(db, case.id),
         ),
         kind="case",
         scope_id=case.id,
