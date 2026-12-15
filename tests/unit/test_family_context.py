@@ -335,7 +335,7 @@ def test_a_draft_another_bundle_still_points_at_survives_the_exhibit_cleanup(env
     root = doc(
         "motion", case_id="FC-1", az=AZ, proceeding=live, role=DocumentRole.COVER_LETTER
     )
-    doc("old ruling", parent=root, az=OTHER_AZ, proceeding=draft)
+    exhibit = doc("old ruling", parent=root, az=OTHER_AZ, proceeding=draft)
     other_batch = IngestBatch(
         owner_id=batch.owner_id,
         source_type=IngestBatchSourceType.SCAN,
@@ -350,6 +350,81 @@ def test_a_draft_another_bundle_still_points_at_survives_the_exhibit_cleanup(env
     db.flush()
 
     assert db.get(Proceeding, draft.id) is not None
+    assert exhibit.proceeding_id == draft.id
+
+
+def test_an_exhibit_keeps_a_draft_its_cover_letter_shares(env):
+    db, batch, proc, doc = env
+    draft = proc(az=AZ, draft=True)
+    root = doc(
+        "letter",
+        case_id="FC-1",
+        az=AZ,
+        proceeding=draft,
+        role=DocumentRole.COVER_LETTER,
+    )
+    exhibit = doc("order", parent=root, az=AZ, proceeding=draft)
+    db.flush()
+
+    for _ in range(2):
+        fc.propagate_batch(db, batch.id)
+        db.flush()
+        assert exhibit.proceeding_id == draft.id
+        assert root.proceeding_id == draft.id
+        assert db.get(Proceeding, draft.id) is not None
+
+
+def test_an_exhibit_keeps_a_draft_a_document_of_another_batch_uses(env):
+    db, batch, proc, doc = env
+    live = proc(az=AZ)
+    draft = proc(az=OTHER_AZ, draft=True)
+    root = doc(
+        "motion", case_id="FC-1", az=AZ, proceeding=live, role=DocumentRole.COVER_LETTER
+    )
+    exhibit = doc("old ruling", parent=root, az=OTHER_AZ, proceeding=draft)
+    other_batch = IngestBatch(
+        owner_id=batch.owner_id,
+        source_type=IngestBatchSourceType.SCAN,
+        status=IngestBatchStatus.OPEN,
+        received_at=datetime(2026, 10, 9, tzinfo=UTC),
+    )
+    db.add(other_batch)
+    db.flush()
+    db.add(
+        Document(
+            title="elsewhere",
+            owner_id=batch.owner_id,
+            case_id="FC-1",
+            ingest_batch_id=other_batch.id,
+            proceeding_id=draft.id,
+        )
+    )
+    db.flush()
+
+    fc.propagate_batch(db, batch.id)
+    db.flush()
+
+    assert exhibit.proceeding_id == draft.id
+    assert db.get(Proceeding, draft.id) is not None
+
+
+def test_a_draft_two_exhibits_alone_share_is_removed(env):
+    db, batch, proc, doc = env
+    live = proc(az=AZ)
+    draft = proc(az=OTHER_AZ, draft=True)
+    root = doc(
+        "motion", case_id="FC-1", az=AZ, proceeding=live, role=DocumentRole.COVER_LETTER
+    )
+    first = doc("ruling 1", parent=root, az=OTHER_AZ, proceeding=draft)
+    second = doc("ruling 2", parent=root, az=OTHER_AZ, proceeding=draft)
+    db.flush()
+
+    fc.propagate_batch(db, batch.id)
+    db.flush()
+
+    assert first.proceeding_id is None
+    assert second.proceeding_id is None
+    assert db.get(Proceeding, draft.id) is None
 
 
 def test_resolve_compares_azs_through_the_normaliser(env):

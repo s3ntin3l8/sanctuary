@@ -394,22 +394,30 @@ def propagate_batch(db: Session, batch_id: int) -> list[Document]:
             batch.case_id = case_id
 
     # An exhibit's own AZ may have seeded a draft proceeding at METADATA time,
-    # before the exhibit was known to be one.
-    drafts: dict[int, Proceeding] = {}
+    # before the exhibit was known to be one. The exhibit loses it only when
+    # the draft is really deleted: anything else that uses it (the cover
+    # letter, another bundle, an action item, a cost) keeps it for the exhibit.
+    seeded: dict[int, tuple[Proceeding, list[Document]]] = {}
     for d in docs:
         if d.proceeding_id is None or not is_exhibit(d) or d.confirmed_at:
             continue
         proc = db.get(Proceeding, d.proceeding_id)
         if proc is not None and proc.is_draft and proc.az_court == own_az(d):
-            drafts[proc.id] = proc
+            seeded.setdefault(proc.id, (proc, []))[1].append(d)
+    for proc, exhibits in seeded.values():
+        for d in exhibits:
             set_proceeding(db, d, None)
-            changed[d.id] = d
-    db.flush()
-    for proc in drafts.values():
+        db.flush()
         if is_unused_draft(proc, db, batch_id):
             if batch.proceeding_id == proc.id:
                 batch.proceeding_id = None
             db.delete(proc)
+            for d in exhibits:
+                changed[d.id] = d
+        else:
+            for d in exhibits:
+                set_proceeding(db, d, proc.id)
+            db.flush()
 
     for m in changed.values():
         apply_review_reasons(m)
