@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.models.database import Document, IngestBatch, Proceeding
 from app.models.enums import DocumentRole, DocumentStatus, DocumentType, OriginatorType
-from app.services.document_proceeding import set_proceeding
+from app.services.document_proceeding import set_proceeding, sync_derived_case
 from app.services.ingestion.extractors import normalize_az_court
 
 CaseSource = Literal["own", "inherited", "user"]
@@ -237,6 +237,7 @@ def propagate(db: Session, doc: Document) -> list[Document]:
         if not has_case(m) or (case_source(m) == "inherited" and m.case_id != case_id):
             m.case_id = case_id
             mark_case(m, "inherited")
+            sync_derived_case(db, m)
             changed[m.id] = m
 
     batch = db.get(IngestBatch, doc.ingest_batch_id) if doc.ingest_batch_id else None
@@ -383,6 +384,7 @@ def propagate_batch(db: Session, batch_id: int) -> list[Document]:
                 if not has_case(m):
                     m.case_id = case_id
                     mark_case(m, "inherited")
+                    sync_derived_case(db, m)
                     changed[m.id] = m
             # Now that the family is in a case, its members can be filed under
             # the proceeding their own Aktenzeichen names.

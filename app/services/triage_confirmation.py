@@ -27,7 +27,7 @@ from app.models.enums import DocumentStatus, IngestBatchStatus
 from app.repositories.document import DocumentRepository
 from app.repositories.ingest_batch import IngestBatchRepository
 from app.services import family_context
-from app.services.document_proceeding import set_proceeding
+from app.services.document_proceeding import set_proceeding, sync_derived_case
 from app.services.pipeline_status import stages_dict
 
 logger = logging.getLogger(__name__)
@@ -151,6 +151,7 @@ def confirm_document(
         if case_id is not None:
             doc.case_id = case_id
             family_context.mark_case(doc, "user_set")
+            sync_derived_case(db, doc)
         if originator_type is not None:
             doc.originator_type = originator_type
         if sender is not None:
@@ -318,6 +319,7 @@ def confirm_bundle(
         for doc in ordered:
             doc.case_id = case_id
             family_context.mark_case(doc, "user_set")
+            sync_derived_case(db, doc)
             relay_root = relay_roots[doc.id]
             if proceeding_id is not None:
                 az = family_context.own_az(doc)

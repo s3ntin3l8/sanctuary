@@ -12,6 +12,28 @@ from sqlalchemy.orm import Session
 from app.models.database import ActionItem, CostSignal, Document, LegalCost, Proceeding
 
 
+def sync_derived_case(db: Session, doc: Document) -> None:
+    """Move the rows derived from ``doc`` to the document's case.
+
+    A document filed out of the triage inbox leaves its cost signal, auto-booked
+    ledger row and action items under ``_TRIAGE``, and the case views filter by
+    case. Call wherever ``doc.case_id`` changes on an existing document, with or
+    without a proceeding. Manual costs stay. Does not commit.
+    """
+    if doc.id is None or not doc.case_id:
+        return
+    for model, extra in (
+        (CostSignal, []),
+        (LegalCost, [LegalCost.auto_created.is_(True)]),
+        (ActionItem, []),
+    ):
+        db.query(model).filter(
+            model.source_document_id == doc.id,
+            model.case_id != doc.case_id,
+            *extra,
+        ).update({"case_id": doc.case_id}, synchronize_session="fetch")
+
+
 def set_proceeding(db: Session, doc: Document, new_id: int | None) -> None:
     """Set ``doc.proceeding_id`` and move the rows derived from the document.
 
@@ -20,16 +42,13 @@ def set_proceeding(db: Session, doc: Document, new_id: int | None) -> None:
     ``auto_created`` (a manually booked cost is never touched). Does not commit.
     """
     old_id = doc.proceeding_id
+    sync_derived_case(db, doc)
     if old_id == new_id:
         return
     doc.proceeding_id = new_id
     if doc.id is None:
         return  # not flushed yet: nothing derived from it exists
     values: dict = {"proceeding_id": new_id}
-    if doc.case_id:
-        # Filed out of the triage inbox: the derived rows were written under
-        # _TRIAGE and the cost views filter by case.
-        values["case_id"] = doc.case_id
 
     for model, extra in (
         (CostSignal, []),

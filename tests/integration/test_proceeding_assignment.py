@@ -265,3 +265,32 @@ def test_set_proceeding_moves_case_of_derived_rows_filed_from_triage(setup):
     db.refresh(sig)
 
     assert (sig.case_id, sig.proceeding_id) == ("PA-1", proc.id)
+
+
+def test_filing_into_case_without_proceeding_moves_derived_rows(setup):
+    from app.models.database import CostSignal
+    from app.models.enums import CostSignalType
+    from app.services.triage_confirmation import confirm_document
+
+    db, _proc, _batch, doc = setup
+    d = doc(DocumentRole.STANDALONE)
+    d.case_id = "_TRIAGE"
+    d.proceeding_id = None
+    d.az_court = None
+    db.flush()
+    sig = CostSignal(
+        case_id="_TRIAGE",
+        proceeding_id=None,
+        source_document_id=d.id,
+        signal_type=CostSignalType.STREITWERT,
+        amount=1000.0,
+    )
+    db.add(sig)
+    db.flush()
+
+    confirm_document(db, d.id, case_id="PA-1")
+    db.flush()
+    db.refresh(sig)
+
+    assert d.proceeding_id is None
+    assert (sig.case_id, sig.proceeding_id) == ("PA-1", None)
