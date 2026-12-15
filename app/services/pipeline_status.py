@@ -55,6 +55,7 @@ _ALLOWED_EXTRA_KEYS = frozenset(
         "model",
         "provider",
         "prompt_version",
+        "app_version",
     }
 )
 
@@ -399,10 +400,13 @@ def mark_completed(
     (idempotent re-dispatch, recovery sweep) keeps what the row already holds.
     """
     from app.services.intelligence import ai_provenance
+    from app.version import app_version_label
 
     extra: dict = {"completed_at": now_utc(), "error": None, "orphan_resets": 0}
     prov = ai_provenance.for_document(doc_id)
     if prov is not None:
+        # Unlike the model, the build is recorded for stages without an AI call too.
+        extra["app_version"] = app_version_label()
         extra.update(
             model=prov.model,
             provider=prov.provider,
@@ -461,6 +465,7 @@ def mark_failed(
             "model": None,
             "provider": None,
             "prompt_version": None,
+            "app_version": None,
         },
         commit=commit,
     )
@@ -585,6 +590,7 @@ def mark_skipped(
             "model": None,
             "provider": None,
             "prompt_version": None,
+            "app_version": None,
         },
         commit=commit,
     )
@@ -623,6 +629,7 @@ _RESET_SETS: dict = {
     "model": None,
     "provider": None,
     "prompt_version": None,
+    "app_version": None,
 }
 
 
@@ -2129,11 +2136,11 @@ def _update_stage(
                 "INSERT INTO document_pipeline_stages "
                 "(document_id, stage, status, started_at, completed_at, error, reason, "
                 "attempt, max_attempts, next_at, orphan_resets, model, provider, "
-                "prompt_version) "
+                "prompt_version, app_version) "
                 "VALUES (:_doc_id, :_stage, :_status, :_k_started_at, :_k_completed_at, "
                 ":_k_error, :_k_reason, :_k_attempt, :_k_max_attempts, :_k_next_at, "
                 "COALESCE(:_k_orphan_resets, 0), :_k_model, :_k_provider, "
-                ":_k_prompt_version)"
+                ":_k_prompt_version, :_k_app_version)"
             ),
             ins,
         )

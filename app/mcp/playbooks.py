@@ -166,8 +166,11 @@ app or through `resolve_review_finding`, which asks the user in a form.
 **Provenance.** `get_document` shows, per metadata field, the reader's own \
 `confidence` grade and the `source` that set it when recorded (`user_set`, \
 `email_header`, `inherited`, `bea_manifest`); each pipeline stage names the \
-`model` and `prompt_version` behind its output; `get_case` says whether the \
-case brief is `stale`. Treat user-set values as decided.
+`model` and `prompt_version` behind its output, when it ran (`started_at`, \
+`completed_at`) and the `app_version` (`<version>+<git sha>`) that produced it; \
+`get_case` returns the running build as `app_version` to compare with, and \
+says whether the case brief is `stale`. A null `app_version` means "before this \
+was recorded" (or the build was unknown). Treat user-set values as decided.
 
 **Rules.**
 - Cite every statement with the document id, title and date (every reference \
