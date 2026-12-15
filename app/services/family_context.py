@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.models.database import Document, IngestBatch, Proceeding
 from app.models.enums import DocumentRole, DocumentStatus, DocumentType, OriginatorType
+from app.services.document_proceeding import set_proceeding
 from app.services.ingestion.extractors import normalize_az_court
 
 CaseSource = Literal["own", "inherited", "user"]
@@ -251,7 +252,7 @@ def propagate(db: Session, doc: Document) -> list[Document]:
         before = m.proceeding_id
         current = db.get(Proceeding, m.proceeding_id) if m.proceeding_id else None
         if current is not None and current.case_id != case_id:
-            m.proceeding_id = None
+            set_proceeding(db, m, None)
             current = None
         az = own_az(m)
         # Only when the relay itself has a proceeding; without one the members
@@ -260,7 +261,7 @@ def propagate(db: Session, doc: Document) -> list[Document]:
             # The relay's proceeding governs what it forwards, own AZ included
             # (``az_court`` stays as printed, so the old reference is still shown).
             if m.proceeding_id != family_proc.id and m.confirmed_at is None:
-                m.proceeding_id = family_proc.id
+                set_proceeding(db, m, family_proc.id)
         elif az:
             # Observed beats inherited: a proceeding a member did not earn by
             # its own AZ is dropped (unless a person confirmed it), then the one
@@ -272,14 +273,14 @@ def propagate(db: Session, doc: Document) -> list[Document]:
                 and current.az_court != az
                 and m.confirmed_at is None
             ):
-                m.proceeding_id = None
+                set_proceeding(db, m, None)
             fill_proceeding_from_az(db, m)
         elif (
             family_proc is not None
             and m.proceeding_id != family_proc.id
             and m.confirmed_at is None
         ):
-            m.proceeding_id = family_proc.id
+            set_proceeding(db, m, family_proc.id)
         if m.proceeding_id != before:
             changed[m.id] = m
 
@@ -399,7 +400,7 @@ def propagate_batch(db: Session, batch_id: int) -> list[Document]:
         proc = db.get(Proceeding, d.proceeding_id)
         if proc is not None and proc.is_draft and proc.az_court == own_az(d):
             drafts[proc.id] = proc
-            d.proceeding_id = None
+            set_proceeding(db, d, None)
             changed[d.id] = d
     db.flush()
     for proc in drafts.values():

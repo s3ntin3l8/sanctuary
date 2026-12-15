@@ -27,6 +27,7 @@ from app.models.enums import DocumentStatus, IngestBatchStatus
 from app.repositories.document import DocumentRepository
 from app.repositories.ingest_batch import IngestBatchRepository
 from app.services import family_context
+from app.services.document_proceeding import set_proceeding
 from app.services.pipeline_status import stages_dict
 
 logger = logging.getLogger(__name__)
@@ -321,7 +322,7 @@ def confirm_bundle(
             if proceeding_id is not None:
                 az = family_context.own_az(doc)
                 if relay_root is not None and relay_root.proceeding_id == proceeding_id:
-                    doc.proceeding_id = proceeding_id
+                    set_proceeding(db, doc, proceeding_id)
                 elif az and proc is not None and proc.az_court and az != proc.az_court:
                     # A document that prints another Aktenzeichen is not in
                     # this proceeding just because the bundle was filed there.
@@ -331,10 +332,10 @@ def confirm_bundle(
                         else None
                     )
                     if own is None or own.az_court != az:
-                        doc.proceeding_id = None
+                        set_proceeding(db, doc, None)
                     fill_proceeding_from_az(db, doc)
                 else:
-                    doc.proceeding_id = proceeding_id
+                    set_proceeding(db, doc, proceeding_id)
             if finalize and doc.confirmed_at is None:
                 doc.confirmed_at = now_utc()
             apply_review_reasons(doc)

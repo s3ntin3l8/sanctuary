@@ -208,7 +208,9 @@ def _ensure_ledger_row(
         existing.amount_gross = amount_gross
         existing.vat_rate = default_vat
         existing.category = category
-        # Only fill what is empty: a date the user set stays.
+        # Only fill what is empty: a proceeding or date the user set stays.
+        if existing.proceeding_id is None:
+            existing.proceeding_id = doc.proceeding_id
         if existing.issued_at is None:
             existing.issued_at = issued_at
         if existing.due_at is None:

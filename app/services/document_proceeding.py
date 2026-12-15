@@ -1,0 +1,47 @@
+"""Change the proceeding of an existing document and move what ENRICH derived from it.
+
+ENRICH copies ``doc.proceeding_id`` into the cost signal, the auto-booked
+ledger row and the action items it creates. A document filed (or re-filed)
+afterwards would leave them behind, and the cost view skips a signal without
+a proceeding. ``set_proceeding`` is the one place that assigns the value.
+"""
+
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.models.database import ActionItem, CostSignal, Document, LegalCost, Proceeding
+
+
+def set_proceeding(db: Session, doc: Document, new_id: int | None) -> None:
+    """Set ``doc.proceeding_id`` and move the rows derived from the document.
+
+    A row follows only when its proceeding is empty or the document's previous
+    one; a proceeding somebody chose by hand stays. Costs follow only when
+    ``auto_created`` (a manually booked cost is never touched). Does not commit.
+    """
+    old_id = doc.proceeding_id
+    if old_id == new_id:
+        return
+    doc.proceeding_id = new_id
+    if doc.id is None:
+        return  # not flushed yet: nothing derived from it exists
+
+    for model, extra in (
+        (CostSignal, []),
+        (LegalCost, [LegalCost.auto_created.is_(True)]),
+        (ActionItem, []),
+    ):
+        follows = (
+            model.proceeding_id.is_(None)
+            if old_id is None
+            else or_(model.proceeding_id.is_(None), model.proceeding_id == old_id)
+        )
+        db.query(model).filter(
+            model.source_document_id == doc.id, follows, *extra
+        ).update({"proceeding_id": new_id}, synchronize_session="fetch")
+
+    # A draft proceeding deleted next must not cascade over a stale collection.
+    if old_id is not None:
+        old = db.get(Proceeding, old_id)
+        if old is not None:
+            db.expire(old, ["cost_signals"])

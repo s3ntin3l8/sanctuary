@@ -14,6 +14,7 @@ from app.models.enums import OriginatorType, ProceedingCourtLevel, ProceedingSta
 from app.services import family_context
 from app.services.ai_config import get_chat_config
 from app.services.content_text import condense_image_descriptions
+from app.services.document_proceeding import set_proceeding
 from app.services.ingestion.extractors import (
     EMAIL_HEADER_CONFIDENCE,
     date_in_text,
@@ -369,7 +370,7 @@ def _apply_proceeding_extraction(
                 .first()
             )
         if existing:
-            doc.proceeding_id = existing.id
+            set_proceeding(db, doc, existing.id)
         else:
             placeholder = None
             if extracted_az:
@@ -392,7 +393,7 @@ def _apply_proceeding_extraction(
                     placeholder.court_name = data["court_name"]
                 if data.get("subject_matter") and not placeholder.subject_matter:
                     placeholder.subject_matter = data["subject_matter"]
-                doc.proceeding_id = placeholder.id
+                set_proceeding(db, doc, placeholder.id)
             elif extracted_az:
                 new_proc = Proceeding(
                     case_id=doc.case_id,
@@ -408,7 +409,7 @@ def _apply_proceeding_extraction(
                 )
                 db.add(new_proc)
                 db.flush()
-                doc.proceeding_id = new_proc.id
+                set_proceeding(db, doc, new_proc.id)
             else:
                 return "no az extracted"
 
@@ -475,7 +476,7 @@ def _apply_proceeding_extraction(
             current_proc.ended_at = datetime.now(UTC)
             db.flush()
 
-        doc.proceeding_id = new_proc.id
+        set_proceeding(db, doc, new_proc.id)
         # Members of the family without an AZ of their own follow the document
         # into the new instance; the bundle follows its documents.
         for member in family_context.family_members(db, doc):
@@ -484,7 +485,7 @@ def _apply_proceeding_extraction(
                 and not family_context.own_az(member)
                 and member.confirmed_at is None
             ):
-                member.proceeding_id = new_proc.id
+                set_proceeding(db, member, new_proc.id)
         if doc.ingest_batch:
             from app.services.proceeding_rematch import sync_batch_proceeding
 
@@ -758,7 +759,7 @@ def enrich_document_with_ai(doc: Document, summary_data: dict, db: Session) -> N
         if matching_case:
             doc.case_id = matching_case.id
             if matching_proceeding:
-                doc.proceeding_id = matching_proceeding.id
+                set_proceeding(db, doc, matching_proceeding.id)
             logger.info(
                 f"AI Auto-Triage: moved doc {doc.id} to case {matching_case.id}"
                 + (
@@ -802,7 +803,7 @@ def enrich_document_with_ai(doc: Document, summary_data: dict, db: Session) -> N
             db.flush()
             doc.case_id = draft_case.id
             if draft_proc:
-                doc.proceeding_id = draft_proc.id
+                set_proceeding(db, doc, draft_proc.id)
             family_context.mark_case(doc, None)
             family_context.propagate(db, doc)
             if created:

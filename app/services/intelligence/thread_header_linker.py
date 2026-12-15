@@ -59,6 +59,7 @@ from app.models.enums import (
 from app.repositories.document_relationship import insert_edge_if_absent, is_rejected
 from app.repositories.ingest_batch import IngestBatchRepository
 from app.services import access_service, family_context
+from app.services.document_proceeding import set_proceeding
 from app.services.intelligence.thread_open_scanner import recompute_thread_open
 
 logger = logging.getLogger(__name__)
@@ -247,7 +248,7 @@ def _inherit_case(
         and family_context.own_az(lead) is None
         and lead.confirmed_at is None
     ):
-        lead.proceeding_id = ancestor.proceeding_id
+        set_proceeding(db, lead, ancestor.proceeding_id)
         changed = True
     if not changed:
         return
