@@ -243,3 +243,26 @@ def test_failed_verification_allows_requeue(db_session, sample_case, enriched):
         )
         _run_real_gate(enriched.id)
         assert delay.call_count == 2
+
+
+def test_uncalled_verification_allows_requeue(db_session, sample_case, enriched):
+    """A queued task that sends nothing (verifier switched off meanwhile)
+    clears the marker too, so a later CLAIMS run queues the document again."""
+    from app.services.intelligence.verifier import VerifyResult
+    from app.tasks.verify import verify_document_task
+
+    _verifier_on(db_session, [sample_case.id])
+    with patch("app.tasks.verify.verify_document_task.delay") as delay:
+        _run_real_gate(enriched.id)
+        with patch(
+            "app.services.intelligence.verifier.verify_document",
+            return_value=VerifyResult(called=False),
+        ):
+            out = verify_document_task.run(enriched.id)
+        assert out["status"] == "skipped"
+        db_session.expire_all()
+        assert "verification_queued_for" not in (
+            db_session.get(Document, enriched.id).meta or {}
+        )
+        _run_real_gate(enriched.id)
+        assert delay.call_count == 2

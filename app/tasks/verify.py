@@ -35,6 +35,10 @@ def verify_document_task(doc_id: int) -> dict:
     if result.failed:
         _clear_queued_marker(doc_id)
         return {"status": "failed", "doc_id": doc_id}
+    if not result.called:
+        # Nothing was sent (verifier off, out of scope): a later dispatch may
+        # queue this summary again once the verifier is back.
+        _clear_queued_marker(doc_id)
     return {
         "status": "done" if result.called else "skipped",
         "doc_id": doc_id,
