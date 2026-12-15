@@ -331,7 +331,7 @@ def adopt_enclosures_proceeding(db: Session, doc: Document) -> bool:
     if proc is None or proc.case_id != head.case_id:
         return False
 
-    head.proceeding_id = proc.id
+    set_proceeding(db, head, proc.id)
     db.flush()
     apply_review_reasons(head)
     propagate(db, head)
