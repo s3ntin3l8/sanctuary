@@ -201,3 +201,67 @@ def test_sider_call_keeps_the_enrich_provenance(db_session, ruling):
     _enrich(db_session, ruling, _result({"loser": 1.0}))
     prov = ai_provenance.for_document(ruling.id)
     assert prov is not None and prov.model == "enrich-model"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("old", "new", "role", "source"),
+    [
+        # detected each_own / shared survive an enricher that emits a bare loser
+        (
+            {"each_own": True, "client_role": "each_own", "auto_detected": True},
+            {"loser": 1.0},
+            "each_own",
+            "ruling_each_own",
+        ),
+        (
+            {
+                "own": 0.3,
+                "opposing": 0.7,
+                "client_role": "shared",
+                "auto_detected": True,
+            },
+            {"loser": 1.0},
+            "shared",
+            "ruling_shared",
+        ),
+        # a role set by the user before the marker existed
+        (
+            {"loser": 1.0, "client_role": "winner"},
+            {"loser": 1.0},
+            "winner",
+            "ruling_we_won",
+        ),
+        # an empty re-enrichment keeps the envelope of a user's role
+        (
+            {"loser": 1.0, "client_role": "winner", "client_role_user_set": True},
+            None,
+            "winner",
+            "ruling_we_won",
+        ),
+        # ... and of a user's "unset": worst case stays
+        (
+            {"loser": 1.0, "client_role_user_set": True},
+            None,
+            None,
+            "ruling_we_lost",
+        ),
+    ],
+)
+def test_keep_role_decisions_keeps_role_and_shape(old, new, role, source):
+    from app.services.cost_service import _keep_role_decisions
+    from app.services.fees.calculator import allocation_from_ruling
+
+    merged = _keep_role_decisions(old, new)
+    assert merged is not None
+    assert merged.get("client_role") == role
+    assert allocation_from_ruling(merged)["source"] == source
+
+
+@pytest.mark.unit
+def test_keep_role_decisions_lets_the_enricher_state_a_role():
+    from app.services.cost_service import _keep_role_decisions
+
+    new = {"loser": 1.0, "client_role": "loser"}
+    old = {"loser": 1.0, "client_role": "winner", "auto_detected": True}
+    assert _keep_role_decisions(old, new) == new

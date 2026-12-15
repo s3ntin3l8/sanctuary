@@ -244,9 +244,13 @@ def detect_missing_roles_for_document(doc_id: int) -> None:
                     continue
                 db.rollback()  # read the signal as it is now, not as it was
                 signal = db.get(CostSignal, signal_id)
-                if signal is None or not needs_role_detection(signal.allocation):
+                if signal is None:
                     continue
-                save_detected_allocation(db, signal, new_alloc)
+                # Locks the row and re-checks: a decision committed since the
+                # model call (even a moment ago) is never overwritten.
+                save_detected_allocation(
+                    db, signal, new_alloc, only_if_undetermined=True
+                )
             finally:
                 db.close()
     except Exception as exc:  # noqa: BLE001 — never fail ENRICH for this

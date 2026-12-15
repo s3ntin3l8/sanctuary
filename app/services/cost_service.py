@@ -699,15 +699,29 @@ def set_client_role(db: Session, signal: CostSignal, role: str) -> None:
         recompute_total_cost_exposure(signal.case_id, db)
 
 
-def save_detected_allocation(db: Session, signal: CostSignal, allocation: dict) -> None:
+def save_detected_allocation(
+    db: Session,
+    signal: CostSignal,
+    allocation: dict,
+    *,
+    only_if_undetermined: bool = False,
+) -> bool:
     """Store an allocation the cost-ruling sider produced and recompute the case
-    exposure. Commits."""
+    exposure. Commits. With ``only_if_undetermined`` the row is locked and
+    re-read first, and nothing is written when a role was decided meanwhile
+    (returns False)."""
     from app.services.case_service import recompute_total_cost_exposure
 
+    if only_if_undetermined:
+        db.refresh(signal, with_for_update=True)
+        if not needs_role_detection(signal.allocation):
+            db.rollback()
+            return False
     signal.allocation = allocation
     db.commit()
     if signal.case_id:
         recompute_total_cost_exposure(signal.case_id, db)
+    return True
 
 
 def needs_role_detection(allocation: dict | None) -> bool:
@@ -720,27 +734,32 @@ def needs_role_detection(allocation: dict | None) -> bool:
     return not alloc or "loser" in alloc
 
 
+_ROLE_SHAPE_KEYS = ("loser", "each_own", "own", "opposing")
+
+
 def _keep_role_decisions(old: dict | None, new: dict | None) -> dict | None:
     """Carry what was decided about a ruling's winning side over a re-enrichment.
 
-    A user's decision (a role, or none) always wins; a role the sider detected
-    stays unless the enricher states one itself."""
+    A user's decision (a role, or none) always wins. Any other stored role
+    (detected by the sider, or set before the marker existed) stays unless the
+    enricher states a role itself. The shape that gives the role its meaning
+    (``loser``/``each_own``/``own``/``opposing``) is carried with it, so the
+    role stays effective even when the new allocation is empty."""
     old = old or {}
-    if old.get(ROLE_USER_SET):
-        merged = dict(new or {})
-        merged.pop("client_role", None)
-        for key in ("client_role", ROLE_USER_SET):
+    new = new or {}
+    user_set = bool(old.get(ROLE_USER_SET))
+    role = old.get("client_role")
+    if not user_set and (not role or new.get("client_role") or new.get("each_own")):
+        return new or None
+
+    source = old if any(k in old for k in _ROLE_SHAPE_KEYS) else new
+    merged = {k: source[k] for k in _ROLE_SHAPE_KEYS if k in source}
+    if role:
+        merged["client_role"] = role
+    if user_set:
+        merged[ROLE_USER_SET] = True
+    else:
+        for key in ("auto_detected", "rationale"):
             if key in old:
                 merged[key] = old[key]
-        return merged
-    detected = old.get("auto_detected") and old.get("client_role") in (
-        "winner",
-        "loser",
-    )
-    if detected and (not new or (not new.get("client_role") and "loser" in new)):
-        merged = dict(new or {"loser": 1.0})
-        for key in ("client_role", "auto_detected", "rationale"):
-            if key in old:
-                merged[key] = old[key]
-        return merged
-    return new
+    return merged
