@@ -299,8 +299,10 @@ def infer_court_level(court_name: str | None) -> ProceedingCourtLevel | None:
 # prose that starts with "An der …" or "An dieser …" (lowercase word after "An").
 _RECIPIENT_LINE_RE = re.compile(
     r"^[#*_>\s]*An(?:[\s*_]*:|[\s*_]*$"
-    r"|[*_]*\s+(?:das|den|die|dem)\b.{0,80}$"
-    r"|[*_]*\s+(?-i:[A-ZÄÖÜ])[^\n]{0,80}$)",
+    r"|[\s*_]+(?:das|den|die|dem)\b.{0,80}$"
+    r"|[\s*_]+(?:Herrn?|Frau|Amtsgericht|Landgericht|Oberlandesgericht|Bundesgerichtshof|"
+    r"Verwaltungsgericht|Finanzgericht|Sozialgericht|Arbeitsgericht|"
+    r"Rechtsanw(?:alt|ältin|älte)|Kanzlei|Notar(?:iat)?)\b[^\n]{0,80}$)",
     re.IGNORECASE,
 )
 _VON_HEADER_RE = re.compile(

@@ -260,6 +260,12 @@ def test_sender_prose_starting_with_an_is_not_a_recipient_block():
         extract_sender("An der Immobilie\nAmtsgericht Musterstadt")["value"]
         == "Amtsgericht Musterstadt"
     )
+    assert (
+        extract_sender("An Hand der vorliegenden Unterlagen\nAmtsgericht Musterstadt")[
+            "value"
+        ]
+        == "Amtsgericht Musterstadt"
+    )
 
 
 @pytest.mark.unit
@@ -270,6 +276,10 @@ def test_sender_prose_starting_with_an_is_not_a_recipient_block():
         "An Rechtsanwalt Muster\n\nKanzlei Beispiel",
         "An Herrn Rechtsanwalt Muster\n\nKanzlei Beispiel",
         "An das Amtsgericht Musterstadt.\n\nKanzlei Beispiel",
+        "An **Amtsgericht Musterstadt**\n\nKanzlei Beispiel",
+        "An **Rechtsanwalt Muster**\n\nKanzlei Beispiel",
+        "An _Amtsgericht Musterstadt_\n\nKanzlei Beispiel",
+        "An **das Amtsgericht Musterstadt**\n\nKanzlei Beispiel",
     ],
 )
 def test_sender_recipient_block_without_article_is_skipped(text):
