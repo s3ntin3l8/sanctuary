@@ -671,16 +671,13 @@ def _brief_agree(fake_api) -> None:
     ]
 
 
-def _generate_with(task_name: str, case_id: str, brief: str | None = None):
+def _generate_with(task_name: str, case_id: str):
     """Run a brief task with generation stubbed; the verifier call is real."""
     from app.tasks import generate_case_brief as tasks
 
     task = getattr(tasks, task_name)
     with (
-        patch(
-            "app.services.intelligence.case_brief_generator.generate",
-            side_effect=None if brief != "fail" else RuntimeError("boom"),
-        ),
+        patch("app.services.intelligence.case_brief_generator.generate"),
         patch("app.tasks.generate_case_brief._release_brief_claim"),
         patch("app.tasks.verify.verify_case_brief_task.delay") as delay,
     ):
@@ -765,3 +762,8 @@ def test_unchanged_brief_costs_no_second_request(db_session, sample_case, fake_a
     _generate_with("refresh_case_brief_task", sample_case.id).assert_called_once()
     assert verify_case_brief_task(sample_case.id)["status"] == "done"
     assert len(fake_api.messages()) == 2
+    # Back to the first text: only the latest check counts, so it is checked
+    # again rather than matched against the older snapshot.
+    sample_case.ai_brief = {"posture": "Defensive.", "next_move": "Wait."}
+    db_session.commit()
+    _generate_with("generate_case_brief_task", sample_case.id).assert_called_once()

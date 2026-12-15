@@ -716,8 +716,10 @@ def brief_already_checked(db: Session, case_id: str) -> bool:
     """True when the verifier already checked the brief as it reads now.
 
     Decided from stored data: every brief field has a verifier finding (any
-    status) whose ``ai_value`` snapshot equals the field's current text, so a
-    regeneration that produced the same brief costs no second request.
+    status) whose newest ``ai_value`` snapshot equals the field's current text,
+    so a regeneration that produced the same brief costs no second request.
+    Only the latest check of a field decides: a brief that went A, B, A is
+    checked again.
     """
     case = db.get(Case, case_id)
     if case is None or not case.ai_brief:
@@ -737,11 +739,13 @@ def brief_already_checked(db: Session, case_id: str) -> bool:
             AiReviewFinding.target_kind == ReviewTargetKind.CASE_BRIEF,
             AiReviewFinding.reviewer_kind == ReviewerKind.VERIFIER,
         )
+        .order_by(AiReviewFinding.id.desc())
         .all()
     )
-    return all(
-        any(f == fld and v == value for f, v in rows) for fld, value in current.items()
-    )
+    newest: dict[str, object] = {}
+    for fld, v in rows:
+        newest.setdefault(fld, v)
+    return all(fld in newest and newest[fld] == value for fld, value in current.items())
 
 
 def case_document_ids(db: Session, case_id: str) -> list[int]:

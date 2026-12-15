@@ -1,6 +1,6 @@
 """Verifier tasks (``ai`` queue): a second model checks the local AI's output.
 
-Both tasks re-check the verifier's switch and scope when they run (it may have
+Every task re-checks the verifier's switch and scope when it runs (it may have
 changed since they were queued); out of scope means no request. They never
 raise: a failed verification only leaves fewer findings, never a failed stage.
 """
