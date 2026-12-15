@@ -228,33 +228,66 @@ function PacketHint({ review }: { review: Review }) {
 }
 
 /** Several letters in one PDF (a scanned packet that arrived by email): open the cut review. */
-export function SplitButton({ docId, compact = false }: { docId: number; compact?: boolean }) {
+export function SplitButton({
+  docId,
+  compact = false,
+  bundleKey,
+  waiting = 1,
+}: {
+  docId: number
+  compact?: boolean
+  /** A triage row: the review returns to this bundle, expanded, and goes on to the bundle's next
+   * held PDF while `waiting` says there are several. */
+  bundleKey?: string
+  waiting?: number
+}) {
   const start = useStartDocumentSlicing()
   const toast = useToast()
   const navigate = useNavigate()
   const { pathname, search, state } = useLocation()
+  const several = waiting > 1
   return (
     <Button
       variant="secondary"
       size={compact ? 'icon' : 'sm'}
-      aria-label={compact ? 'Split' : undefined}
+      aria-label={compact ? (several ? `Split, ${waiting} waiting` : 'Split') : undefined}
       disabled={start.isPending}
-      title="Cut this PDF into separate documents"
+      title={
+        several
+          ? `Cut the ${waiting} held PDFs into separate documents, one after another`
+          : 'Cut this PDF into separate documents'
+      }
+      className={compact && several ? 'w-auto! gap-1 px-1.5!' : undefined}
       onClick={() =>
         start.mutate(docId, {
           // The review returns to where the split was started (a HUD also hands over its own origin).
-          onSuccess: () =>
+          onSuccess: () => {
+            let from = pathname + search
+            if (bundleKey !== undefined) {
+              const params = new URLSearchParams(search)
+              params.set('bundle', bundleKey)
+              params.delete('doc')
+              from = `${pathname}?${params}`
+            }
             navigate(`/document/${docId}/slice`, {
               state: {
-                from: pathname + search,
+                from,
                 hudFrom: (state as HudOrigin | null)?.from,
+                sequence: bundleKey !== undefined ? { bundle: bundleKey } : undefined,
               } satisfies SplitOrigin,
-            }),
+            })
+          },
           onError: (e) => toast(e.message, 'error'),
         })
       }
     >
-      <Icon name="content_cut" size={compact ? 16 : 12} /> {!compact && 'Split'}
+      <Icon name="content_cut" size={compact ? 16 : 12} />
+      {compact && several && (
+        <span aria-hidden="true" className="font-mono text-[10px]">
+          {waiting}
+        </span>
+      )}
+      {!compact && ' Split'}
     </Button>
   )
 }

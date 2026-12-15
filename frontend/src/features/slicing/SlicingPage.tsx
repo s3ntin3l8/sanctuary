@@ -1,9 +1,13 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import {
+  fetchHeldDocIds,
+  filtersFromParams,
   slicingBase,
   useKeepDocumentWhole,
+  useStartDocumentSlicing,
   useSlicing,
   useSlicingConfirm,
   useSlicingRetry,
@@ -16,7 +20,7 @@ import { Icon } from '../../ui/Icon'
 import { QueryState } from '../../ui/QueryState'
 import { useToast } from '../../ui/toast'
 import { PageViewer } from './PageViewer'
-import { appPath, crumbLabel, isHudPath, type SplitOrigin, withoutDoc } from './origin'
+import { appPath, crumbLabel, isHudPath, searchOf, type SplitOrigin, withoutDoc } from './origin'
 
 type Kind = Schemas['SliceCut']['kind']
 
@@ -24,6 +28,12 @@ type Kind = Schemas['SliceCut']['kind']
  * into documents, and whether each new part is a letter of its own or an attachment of the
  * letter before it. */
 export function SlicingPage() {
+  const params = useParams()
+  // Each review starts clean: moving on to the next held PDF reuses this route.
+  return <SlicingReview key={params.docId ?? `batch-${params.batchId}`} />
+}
+
+function SlicingReview() {
   const params = useParams()
   const scope: SliceScope =
     params.docId !== undefined
@@ -58,6 +68,31 @@ export function SlicingPage() {
         )
       : '/triage'
   const leaveBack = () => navigate(backTo, { state: backState })
+
+  // Opened from a triage row with several held PDFs: after this one is decided, the next held PDF
+  // of the same email (read from the server now, not from a list taken at the start) is next.
+  const queryClient = useQueryClient()
+  const startNext = useStartDocumentSlicing()
+  const sequence = scope.kind === 'document' && origin !== null ? state?.sequence : undefined
+  async function proceed(leave: () => void) {
+    if (!sequence || scope.kind !== 'document') return leave()
+    try {
+      const next = (
+        await queryClient.fetchQuery({
+          queryKey: ['triage', 'held', sequence.bundle, origin],
+          queryFn: () =>
+            fetchHeldDocIds(filtersFromParams(searchOf(origin ?? '/triage')), sequence.bundle),
+          staleTime: 0,
+        })
+      ).find((id) => id !== scope.id)
+      if (next === undefined) return leave()
+      await startNext.mutateAsync(next)
+      navigate(`/document/${next}/slice`, { state })
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not open the next split review', 'error')
+      leave()
+    }
+  }
 
   useEffect(() => {
     document.title = 'Slicing review | The Sanctuary'
@@ -116,7 +151,7 @@ export function SlicingPage() {
       {
         onSuccess: (r) => {
           toast(`${r.document_ids.length} document(s) queued`)
-          navigate(afterSplit)
+          void proceed(() => navigate(afterSplit))
         },
         onError: (e) => toast(e.message, 'error'),
       },
@@ -205,7 +240,7 @@ export function SlicingPage() {
               title="Keep this PDF as one document; the email's processing continues"
               onClick={() =>
                 keep.mutate(scope.id, {
-                  onSuccess: leaveBack,
+                  onSuccess: () => void proceed(leaveBack),
                   onError: (e) => toast(e.message, 'error'),
                 })
               }

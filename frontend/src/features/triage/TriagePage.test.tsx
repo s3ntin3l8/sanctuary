@@ -914,14 +914,82 @@ test('a bundle with a held packet offers Split and Keep as one as icon actions',
   expect(await screen.findByText('Split d-2211')).toBeVisible()
 })
 
-test('with two held packets the row asks for no decision itself', async () => {
+test('with two held packets the row offers Split with the count, and no Keep as one', async () => {
   stub({ 'GET /api/v1/triage': { body: heldView([2211, 2212]) } })
   renderAt('/triage', <TriagePage />)
   const row = (await screen.findByText('Klageerwiderung')).closest('li')
   if (!row) throw new Error('row')
   expect(within(row).getAllByText(/awaiting split/i)).toHaveLength(1)
   expect(within(row).queryByRole('button', { name: 'Keep as one' })).toBeNull()
-  expect(within(row).queryByRole('button', { name: 'Split' })).toBeNull()
+  const split = within(row).getByRole('button', { name: 'Split, 2 waiting' })
+  expect(split).toHaveTextContent('2')
+})
+
+test('held documents carry an awaiting split badge in the bundle contents, others do not', async () => {
+  stub({ 'GET /api/v1/triage': { body: heldView([2211, 2212]) } })
+  renderAt('/triage?bundle=batch-42', <TriagePage />)
+  const contents = (await screen.findByText(/Bundle contents/)).closest('div')?.parentElement
+  if (!contents) throw new Error('contents')
+  const badged = within(contents)
+    .getAllByText('awaiting split')
+    .map((el) => el.closest('li')?.textContent ?? '')
+  expect(badged).toHaveLength(2)
+  const items = within(contents).getAllByRole('listitem')
+  const unheld = items.filter((li) => !/awaiting split/.test(li.textContent ?? ''))
+  expect(unheld.length).toBe(items.length - 2)
+  expect(unheld.length).toBeGreaterThan(0)
+})
+
+test('with several held PDFs each decision opens the next, the last returns to the expanded bundle', async () => {
+  let held = [2211, 2212]
+  const posts: string[] = []
+  const fetch = vi.fn(async (request: Request) => {
+    const { pathname } = new URL(request.url)
+    const key = `${request.method} ${pathname}`
+    if (key === 'GET /api/v1/triage') return Response.json(heldView(held))
+    if (key === 'GET /api/v1/documents/2211/review') return Response.json(documentReview)
+    const doc = /\/slicing\/documents\/(\d+)/.exec(pathname)?.[1]
+    if (doc && request.method === 'GET')
+      return Response.json({ ...sliceView, document_id: Number(doc), held_for_split: true })
+    if (doc && key.endsWith('/keep')) {
+      posts.push(key)
+      held = held.filter((id) => id !== Number(doc))
+      return Response.json({ document_id: Number(doc) })
+    }
+    if (doc && key.endsWith('/confirm')) {
+      posts.push(key)
+      held = held.filter((id) => id !== Number(doc))
+      return Response.json({ document_ids: [3001, 3002] })
+    }
+    if (doc && request.method === 'POST') {
+      posts.push(key)
+      return Response.json({ ...sliceView, document_id: Number(doc), held_for_split: true })
+    }
+    throw new Error(`unexpected request: ${key}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  renderTriageWithSplit('/triage')
+  const user = userEvent.setup()
+  const row = (await screen.findByText('Klageerwiderung')).closest('li')
+  if (!row) throw new Error('row')
+  await user.click(within(row).getByRole('button', { name: 'Split, 2 waiting' }))
+  expect(await screen.findByText('Split d-2211')).toBeVisible()
+
+  // Keep as one lives in the review; deciding opens the next held PDF of the email.
+  await user.click(screen.getByRole('button', { name: /Keep as one/ }))
+  expect(await screen.findByText('Split d-2212')).toBeVisible()
+  expect(screen.queryByText('Split d-2211')).toBeNull()
+
+  await user.click(await screen.findByRole('button', { name: /^Confirm/ }))
+  await waitFor(() => expect(screen.queryByText('Split d-2212')).toBeNull())
+  expect(await screen.findByTestId('search')).toHaveTextContent('bundle=batch-42')
+  expect(screen.getByTestId('search')).not.toHaveTextContent('doc=')
+  expect(posts).toEqual([
+    'POST /api/v1/slicing/documents/2211',
+    'POST /api/v1/slicing/documents/2211/keep',
+    'POST /api/v1/slicing/documents/2212',
+    'POST /api/v1/slicing/documents/2212/confirm',
+  ])
 })
 
 test('a held packet explains the wait in its review and can be kept whole', async () => {

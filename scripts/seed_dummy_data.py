@@ -3357,6 +3357,32 @@ p8_konvolut = _p8_doc(
         )
     },
 )
+
+# 3. An email with two packet-like PDFs, both held until the user splits or keeps them.
+_held_batch = make_batch(
+    IngestBatchSourceType.EMAIL,
+    "Kanzlei Voss — zwei Sammel-PDFs (Split offen)",
+    sender_email="kanzlei@kanzlei-opposition.de",
+    days_ago=0,
+)
+for _n, _name in enumerate(
+    ("Schriftsatz-Konvolut Teil 1", "Schriftsatz-Konvolut Teil 2"), 1
+):
+    _held_pdf = DATA_DIR / "seed-held" / f"konvolut-{_n}.pdf"
+    _write_pdf(_held_pdf, _PACKET_PAGES)
+    _held_doc = make_doc(
+        _name,
+        batch=_held_batch,
+        role=DocumentRole.STANDALONE,
+        originator=OriginatorType.OPPOSING,
+        sender="kanzlei@kanzlei-opposition.de",
+        needs_review=True,
+        doc_type=DocumentType.ANNEX,
+    )
+    _held_doc.file_path = to_storage_path(_held_pdf)
+    _held_doc.original_filename = _held_pdf.name
+    _held_doc.page_count = len(_PACKET_PAGES)
+    _held_doc.held_for_split_at = now.replace(tzinfo=None)
 db.commit()
 
 

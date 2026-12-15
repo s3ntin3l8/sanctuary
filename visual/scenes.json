@@ -106,6 +106,20 @@
       ]
     },
     {
+      "name": "triage-split",
+      "path": "/triage",
+      "tags": [
+        "check",
+        "audit"
+      ],
+      "steps": [
+        {
+          "click": "text=Kanzlei Voss — zwei Sammel-PDFs"
+        }
+      ],
+      "settle": "text=Bundle contents"
+    },
+    {
       "name": "triage-filter",
       "path": "/triage",
       "tags": [
