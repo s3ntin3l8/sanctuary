@@ -107,6 +107,11 @@ def purge_disqualified_streitwert(doc: Document, db: Session) -> int:
     return 0
 
 
+# Marker in a cost ruling's ``allocation``: the user decided who won (or reset
+# it to "unset"), so nothing automatic may change the role.
+ROLE_USER_SET = "client_role_user_set"
+
+
 def materialize_cost_signal(
     doc: Document, cost_delta: dict, db: Session
 ) -> LegalCost | CostSignal | None:
@@ -430,7 +435,11 @@ def _ensure_cost_signal(
         existing.case_id = doc.case_id
         existing.proceeding_id = doc.proceeding_id
         existing.amount = amount
-        existing.allocation = cost_delta.get("allocation")
+        existing.allocation = (
+            _keep_role_decisions(existing.allocation, cost_delta.get("allocation"))
+            if signal_type == CostSignalType.COST_RULING
+            else cost_delta.get("allocation")
+        )
         existing.description = cost_delta.get("description") or doc.title
         existing.issued_at = issued_at
         db.flush()
@@ -680,7 +689,77 @@ def set_client_role(db: Session, signal: CostSignal, role: str) -> None:
     # A manual choice supersedes any prior auto-detect, so drop its markers.
     allocation.pop("auto_detected", None)
     allocation.pop("rationale", None)
+    # The user's decision, "unset" included: neither re-enrichment nor the
+    # automatic detection touches it (an absent role alone could not tell
+    # "unset by the user" from "never determined").
+    allocation[ROLE_USER_SET] = True
     signal.allocation = allocation
     db.commit()
     if signal.case_id:
         recompute_total_cost_exposure(signal.case_id, db)
+
+
+def save_detected_allocation(
+    db: Session,
+    signal: CostSignal,
+    allocation: dict,
+    *,
+    only_if_undetermined: bool = False,
+) -> bool:
+    """Store an allocation the cost-ruling sider produced and recompute the case
+    exposure. Commits. With ``only_if_undetermined`` the row is locked and
+    re-read first, and nothing is written when a role was decided meanwhile
+    (returns False)."""
+    from app.services.case_service import recompute_total_cost_exposure
+
+    if only_if_undetermined:
+        db.refresh(signal, with_for_update=True)
+        if not needs_role_detection(signal.allocation):
+            db.rollback()
+            return False
+    signal.allocation = allocation
+    db.commit()
+    if signal.case_id:
+        recompute_total_cost_exposure(signal.case_id, db)
+    return True
+
+
+def needs_role_detection(allocation: dict | None) -> bool:
+    """True for a ruling whose winning side was never determined: it names a
+    loser (or is empty), carries no ``client_role``, is not ``each_own`` and
+    no user has decided it."""
+    alloc = allocation or {}
+    if alloc.get(ROLE_USER_SET) or alloc.get("client_role") or alloc.get("each_own"):
+        return False
+    return not alloc or "loser" in alloc
+
+
+_ROLE_SHAPE_KEYS = ("loser", "each_own", "own", "opposing")
+
+
+def _keep_role_decisions(old: dict | None, new: dict | None) -> dict | None:
+    """Carry what was decided about a ruling's winning side over a re-enrichment.
+
+    A user's decision (a role, or none) always wins. Any other stored role
+    (detected by the sider, or set before the marker existed) stays unless the
+    enricher states a role itself. The shape that gives the role its meaning
+    (``loser``/``each_own``/``own``/``opposing``) is carried with it, so the
+    role stays effective even when the new allocation is empty."""
+    old = old or {}
+    new = new or {}
+    user_set = bool(old.get(ROLE_USER_SET))
+    role = old.get("client_role")
+    if not user_set and (not role or new.get("client_role") or new.get("each_own")):
+        return new or None
+
+    source = old if any(k in old for k in _ROLE_SHAPE_KEYS) else new
+    merged = {k: source[k] for k in _ROLE_SHAPE_KEYS if k in source}
+    if role:
+        merged["client_role"] = role
+    if user_set:
+        merged[ROLE_USER_SET] = True
+    else:
+        for key in ("auto_detected", "rationale"):
+            if key in old:
+                merged[key] = old[key]
+    return merged

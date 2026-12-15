@@ -645,3 +645,11 @@ def enrich(doc_id: int) -> None:
         logger.info(f"Doc {doc_id} enriched successfully")
     finally:
         db.close()
+
+    # --- After the write phase: side cost rulings the model left without a
+    # winner (own sessions, never fails ENRICH). ---
+    from app.services.intelligence.cost_ruling_sider import (
+        detect_missing_roles_for_document,
+    )
+
+    detect_missing_roles_for_document(doc_id)
