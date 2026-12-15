@@ -28,7 +28,11 @@ from app.models.enums import DocumentStatus, IngestBatchStatus
 from app.repositories.document import DocumentRepository
 from app.repositories.ingest_batch import IngestBatchRepository
 from app.services import family_context
-from app.services.document_proceeding import set_proceeding, sync_derived_case
+from app.services.document_proceeding import (
+    mark_proceeding,
+    set_proceeding,
+    sync_derived_case,
+)
 from app.services.pipeline_status import stages_dict
 
 logger = logging.getLogger(__name__)
@@ -193,6 +197,8 @@ def confirm_document(
         if finalize and doc.confirmed_at is None:
             doc.confirmed_at = now_utc()
         if az_changed:
+            # Correcting the Aktenzeichen replaces a proceeding picked by hand.
+            mark_proceeding(doc, False)
             rematch_proceeding(doc, db)
         if case_id is not None or az_changed:
             # The family follows: exhibits take the case, and members without
@@ -308,13 +314,19 @@ def confirm_bundle(
             proc.is_draft = False
 
         # A relay heading a family decides where what it forwards is filed:
-        # its members follow it whatever Aktenzeichen they print, but only
-        # when the relay itself ends up in the chosen proceeding. Relays go
-        # first so their members can read the outcome.
+        # its members follow its resulting proceeding, which need not be the
+        # chosen one (the relay may print another Aktenzeichen). Relays go
+        # first so their members can read the outcome. A document a person
+        # filed by hand follows the pick: they chose the whole bundle.
+        bundle_ids = {d.id for d in docs}
         relay_roots: dict[int, Document | None] = {}
         for d in docs:
             head = family_context.relay_head(db, d)
-            relay_roots[d.id] = head if head is not None and head.id != d.id else None
+            relay_roots[d.id] = (
+                head
+                if head is not None and head.id != d.id and head.id in bundle_ids
+                else None
+            )
 
         ordered = sorted(docs, key=lambda d: relay_roots[d.id] is not None)
         for doc in ordered:
@@ -324,8 +336,11 @@ def confirm_bundle(
             relay_root = relay_roots[doc.id]
             if proceeding_id is not None:
                 az = family_context.own_az(doc)
-                if relay_root is not None and relay_root.proceeding_id == proceeding_id:
-                    set_proceeding(db, doc, proceeding_id)
+                if relay_root is not None:
+                    if relay_root.proceeding_id is not None:
+                        set_proceeding(db, doc, relay_root.proceeding_id, by_user=True)
+                    else:
+                        mark_proceeding(doc, False)
                 elif az and proc is not None and proc.az_court and az != proc.az_court:
                     # A document that prints another Aktenzeichen is not in
                     # this proceeding just because the bundle was filed there.
@@ -335,10 +350,11 @@ def confirm_bundle(
                         else None
                     )
                     if own is None or own.az_court != az:
-                        set_proceeding(db, doc, None)
+                        set_proceeding(db, doc, None, by_user=True)
+                    mark_proceeding(doc, False)
                     fill_proceeding_from_az(db, doc)
                 else:
-                    set_proceeding(db, doc, proceeding_id)
+                    set_proceeding(db, doc, proceeding_id, by_user=True)
             if finalize and doc.confirmed_at is None:
                 doc.confirmed_at = now_utc()
             apply_review_reasons(doc)
@@ -368,6 +384,67 @@ def confirm_bundle(
     cleanup_orphaned_drafts(db)
     db.refresh(batch)
     return batch
+
+
+def file_document_under_proceeding(
+    db: Session, doc_id: int, proceeding_id: int | None
+) -> Document | None:
+    """File one document under a proceeding of its case, whatever Aktenzeichen it
+    prints (``az_court`` stays as printed) and keep the choice.
+
+    The document is marked ``extraction_confidence["proceeding_id"] = "user_set"``:
+    every automatic writer leaves it alone until a person picks again or
+    corrects the Aktenzeichen. When it heads a family, the members without an
+    Aktenzeichen and without a choice of their own follow it. The bundle's other
+    documents do not move. The caller has checked that the proceeding belongs to
+    the document's case. Commits.
+    """
+    from app.models.database import Proceeding
+    from app.services.ingestion.service import apply_review_reasons
+    from app.services.pipeline_status import retry_on_db_locked
+    from app.services.proceeding_rematch import sync_batch_proceeding
+
+    doc = db.get(Document, doc_id)
+    if doc is None:
+        return None
+    proc = db.get(Proceeding, proceeding_id) if proceeding_id is not None else None
+
+    def _apply_and_commit() -> None:
+        family_context.lock_family(db, doc)
+        if proc is not None and proc.is_draft:
+            proc.is_draft = False
+        set_proceeding(db, doc, proceeding_id, by_user=True)
+        mark_proceeding(doc, True)
+        family_context.propagate(db, doc)
+        apply_review_reasons(doc)
+        sync_batch_proceeding(db, doc.ingest_batch)
+        db.commit()
+
+    retry_on_db_locked(_apply_and_commit, db)
+    cleanup_orphaned_drafts(db)
+    db.refresh(doc)
+    return doc
+
+
+def proceeding_outcome(
+    db: Session, batch_id: int, proceeding_id: int
+) -> tuple[int, int, int]:
+    """How a proceeding pick came out for a bundle: (filed, total, kept_own).
+
+    ``filed`` documents sit in the proceeding, ``kept_own`` sit in another one,
+    ``total`` counts the bundle's live documents.
+    """
+    rows = (
+        db.query(Document.proceeding_id)
+        .filter(
+            Document.ingest_batch_id == batch_id,
+            Document.status != DocumentStatus.DISMISSED,
+        )
+        .all()
+    )
+    filed = sum(1 for (pid,) in rows if pid == proceeding_id)
+    kept = sum(1 for (pid,) in rows if pid is not None and pid != proceeding_id)
+    return filed, len(rows), kept
 
 
 def cleanup_orphaned_drafts(db: Session) -> int:

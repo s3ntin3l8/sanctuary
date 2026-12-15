@@ -21,9 +21,17 @@ export const CONFIDENCE_TONE: Record<string, Tone> = {
   low: 'danger',
 }
 
+/** What a proceeding pick did, from the response: one document, or n of m of the bundle. */
+function proceedingToast(p: Schemas['ConfirmedProceeding']): string {
+  const az = p.az_court ?? 'the proceeding'
+  if (p.scope === 'document') return `This document filed under ${az}`
+  const kept = p.kept_own > 0 ? `, ${p.kept_own} kept their own` : ''
+  return `${p.filed} of ${p.total} documents filed under ${az}${kept}`
+}
+
 const CARD_LABEL = 'mb-1.5 text-[8px] font-bold tracking-[.1em] text-muted2 uppercase'
 
-/** Case and proceeding cards; each opens an anchored picker that re-routes the whole bundle. */
+/** Case and proceeding cards; the case picker re-routes the whole bundle, the proceeding picker one document or the whole bundle. */
 export function RoutingCards({
   review,
   routing,
@@ -36,6 +44,9 @@ export function RoutingCards({
   const queryClient = useQueryClient()
   const toast = useToast()
   const [open, setOpen] = useState<'case' | 'proceeding' | null>(null)
+  const [scope, setScope] = useState<'document' | 'bundle'>('bundle')
+  // With one document there is nothing to choose between.
+  const canScope = bundle.batch_id !== null && bundle.documents.length > 1
   const caseId = review.case?.id ?? null
   const suggested = bundle.suggestion?.case_id ?? null
   const confidence = bundle.sub_groups[0]?.case_confidence ?? null
@@ -46,6 +57,7 @@ export function RoutingCards({
     nextCase: string,
     nextProceeding: number | null,
     created?: { id: string; title: string },
+    documentId: number | null = null,
   ) {
     setOpen(null)
     confirm.mutate(
@@ -58,17 +70,27 @@ export function RoutingCards({
         new_case_id: created?.id ?? null,
         new_case_title: created?.title ?? null,
         proceeding_id: nextProceeding,
+        document_id: documentId,
       },
       {
         onSuccess: (r) => {
           queryClient.invalidateQueries({ queryKey: ['document'] })
           toast(
-            r.case.action === 'created' ? `Case ${r.case.id} created` : `Assigned to ${r.case.id}`,
+            r.proceeding
+              ? proceedingToast(r.proceeding)
+              : r.case.action === 'created'
+                ? `Case ${r.case.id} created`
+                : `Assigned to ${r.case.id}`,
           )
         },
         onError: (e) => toast(e.message, 'error'),
       },
     )
+  }
+
+  /** The document a proceeding pick applies to, or null for the whole bundle. */
+  function pickedDocument(): number | null {
+    return canScope && scope === 'document' ? review.id : null
   }
 
   return (
@@ -119,7 +141,15 @@ export function RoutingCards({
           ariaLabel="Change proceeding"
           expanded={open === 'proceeding'}
           disabled={confirm.isPending || caseId === null}
-          onClick={() => setOpen(open === 'proceeding' ? null : 'proceeding')}
+          onClick={() => {
+            if (open !== 'proceeding') {
+              // Whole bundle only while nothing in it is filed yet.
+              setScope(
+                bundle.documents.some((d) => d.proceeding_id !== null) ? 'document' : 'bundle',
+              )
+            }
+            setOpen(open === 'proceeding' ? null : 'proceeding')
+          }}
           sub={review.proceeding?.court_name}
           reserveSub={reserveSub}
         >
@@ -140,18 +170,45 @@ export function RoutingCards({
         </PickerCard>
         {open === 'proceeding' && caseId && (
           <Popover onClose={() => setOpen(null)}>
+            {canScope && (
+              <div
+                role="radiogroup"
+                aria-label="Apply to"
+                className="flex gap-1 border-b border-line p-1.5"
+              >
+                {(
+                  [
+                    ['document', 'This document'],
+                    ['bundle', 'Whole bundle'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={scope === value}
+                    onClick={() => setScope(value)}
+                    className={`flex-1 rounded-[6px] px-2 py-1 text-[10.5px] ${
+                      scope === value ? 'bg-accent/15 text-ink' : 'text-muted hover:bg-accent/7'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
             {procOptions.map((p) => (
               <PickRow
                 key={p.id}
                 active={review.proceeding?.id === p.id}
                 title={p.label}
-                onClick={() => route(caseId, p.id)}
+                onClick={() => route(caseId, p.id, undefined, pickedDocument())}
               />
             ))}
             <PickRow
               active={!review.proceeding}
               title="— none —"
-              onClick={() => route(caseId, null)}
+              onClick={() => route(caseId, null, undefined, pickedDocument())}
             />
           </Popover>
         )}

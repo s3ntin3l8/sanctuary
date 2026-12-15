@@ -4281,6 +4281,27 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * ConfirmedProceeding
+         * @description How a proceeding pick came out, for the toast.
+         */
+        ConfirmedProceeding: {
+            /** Az Court */
+            az_court: string | null;
+            /** Filed */
+            filed: number;
+            /** Id */
+            id: number;
+            /** Kept Own */
+            kept_own: number;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "document" | "bundle";
+            /** Total */
+            total: number;
+        };
         /** ContactCase */
         ContactCase: {
             /** Id */
@@ -7065,6 +7086,8 @@ export interface components {
             case_id?: string | null;
             /** Doc Id */
             doc_id?: number | null;
+            /** Document Id */
+            document_id?: number | null;
             /** New Case Id */
             new_case_id?: string | null;
             /** New Case Title */
@@ -7076,6 +7099,7 @@ export interface components {
         TriageConfirmResult: {
             bundle: components["schemas"]["TriageBundle"] | null;
             case: components["schemas"]["ConfirmedCase"];
+            proceeding?: components["schemas"]["ConfirmedProceeding"] | null;
         };
         /** TriageDocument */
         TriageDocument: {
@@ -7095,6 +7119,8 @@ export interface components {
             /** Page Count */
             page_count: number;
             pipeline_state: components["schemas"]["PipelineState"];
+            /** Proceeding Id */
+            proceeding_id: number | null;
             /** Reference Inherited */
             reference_inherited: boolean;
             /** Review Reasons */

@@ -494,6 +494,96 @@ test('the proceeding picker lists only the assigned case’s proceedings', async
   )
 })
 
+function proceedingStub(proceeding: Record<string, unknown>, docProceedingId: number | null) {
+  const [base] = triageView.bundles
+  if (!base) throw new Error('fixture has no bundle')
+  return stub({
+    'GET /api/v1/triage': {
+      body: {
+        ...triageView,
+        bundles: [
+          {
+            ...base,
+            documents: base.documents.map((d) => ({ ...d, proceeding_id: docProceedingId })),
+          },
+        ],
+      },
+    },
+    'GET /api/v1/documents/2211/review': {
+      body: {
+        ...documentReview,
+        case: { id: 'ADV-024-A', title: 'Weber ./. Weber', is_draft: false },
+      },
+    },
+    'POST /api/v1/triage/confirm': {
+      body: {
+        bundle: null,
+        case: { id: 'ADV-024-A', title: 'Weber ./. Weber', action: 'assigned' },
+        proceeding,
+      },
+    },
+  })
+}
+
+async function openProceedingPicker() {
+  renderAt('/triage', <TriagePage />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: /ib-0042/ }))
+  await user.click(await screen.findByRole('button', { name: 'Change proceeding' }))
+  return user
+}
+
+test('the proceeding picker preselects the whole bundle while nothing in it is filed', async () => {
+  const fetch = proceedingStub(
+    { id: 5, az_court: '3 F 426/25', scope: 'bundle', filed: 3, kept_own: 0, total: 3 },
+    null,
+  )
+  const user = await openProceedingPicker()
+  expect(screen.getByRole('radio', { name: 'Whole bundle' })).toBeChecked()
+  await user.click(screen.getByRole('menuitem', { name: /Amtsgericht Hamburg/ }))
+  await waitFor(async () =>
+    expect(await postedJson(fetch, '/triage/confirm')).toMatchObject({
+      proceeding_id: 5,
+      document_id: null,
+    }),
+  )
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    '3 of 3 documents filed under 3 F 426/25',
+  )
+})
+
+test('with a filed document the picker preselects this document and reports the pick', async () => {
+  const fetch = proceedingStub(
+    { id: 5, az_court: '3 F 426/25', scope: 'document', filed: 1, kept_own: 2, total: 3 },
+    7,
+  )
+  const user = await openProceedingPicker()
+  expect(screen.getByRole('radio', { name: 'This document' })).toBeChecked()
+  await user.click(screen.getByRole('menuitem', { name: /Amtsgericht Hamburg/ }))
+  await waitFor(async () =>
+    expect(await postedJson(fetch, '/triage/confirm')).toMatchObject({
+      proceeding_id: 5,
+      document_id: 2211,
+    }),
+  )
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'This document filed under 3 F 426/25',
+  )
+})
+
+test('a whole-bundle pick reports how many documents kept their own proceeding', async () => {
+  proceedingStub(
+    { id: 5, az_court: '3 F 426/25', scope: 'bundle', filed: 1, kept_own: 2, total: 3 },
+    7,
+  )
+  const user = await openProceedingPicker()
+  await user.click(screen.getByRole('radio', { name: 'Whole bundle' }))
+  await user.click(screen.getByRole('menuitem', { name: /Amtsgericht Hamburg/ }))
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    '1 of 3 documents filed under 3 F 426/25, 2 kept their own',
+  )
+})
+
 test('email-header relationships get a badge, not confirm/reject controls', async () => {
   stub({
     'GET /api/v1/documents/2211/review': {

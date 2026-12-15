@@ -35,6 +35,7 @@ from app.schemas.triage import (
     BatchRetryResult,
     BundlePipeline,
     ConfirmedCase,
+    ConfirmedProceeding,
     CoverUpdate,
     GroupOrder,
     GroupRename,
@@ -69,6 +70,7 @@ from app.services.triage_bundles import (
 from app.services.triage_confirmation import (
     cleanup_orphaned_drafts,
     get_bundle_suggestion,
+    proceeding_outcome,
 )
 from app.services.triage_dismissal import delete_bundle, dismiss_bundle
 from app.services.triage_grouping import group_depths
@@ -79,6 +81,7 @@ from app.services.triage_routing_service import (
     require_editable_target,
     resolve_case,
     route_batch,
+    route_bundle_document,
     route_document,
 )
 from app.services.triage_view import failed_doc_summary, stats_for_chips
@@ -249,6 +252,7 @@ def bundle_dto(bundle: BundleView) -> TriageBundle:
                 reference_inherited=family_context.case_source(d) == "inherited",
                 exhibit_label=((d.meta or {}).get("exhibit") or {}).get("label"),
                 held_for_split=d.held_for_split_at is not None,
+                proceeding_id=d.proceeding_id,
             )
             for d in bundle.documents
         ],
@@ -523,7 +527,24 @@ def confirm_bundle_route(
     finalize = body.action == "confirm_bundle"
     if finalize and case_id == "_TRIAGE":
         raise ApiError(422, "validation_error", "Choose a case to confirm into.")
-    if body.batch_id is not None:
+    if body.document_id is not None and (body.batch_id is None or finalize):
+        raise ApiError(
+            422,
+            "validation_error",
+            "document_id needs batch_id and the assign_case action.",
+        )
+    if body.document_id is not None:
+        assert body.batch_id is not None
+        key = f"batch-{body.batch_id}"
+        _routing(
+            route_bundle_document,
+            db,
+            body.batch_id,
+            body.document_id,
+            case_id,
+            body.proceeding_id,
+        )
+    elif body.batch_id is not None:
         key = f"batch-{body.batch_id}"
         _routing(route_batch, db, body.batch_id, case_id, body.proceeding_id, finalize)
     else:
@@ -532,11 +553,24 @@ def confirm_bundle_route(
             route_document, db, body.doc_id or 0, case_id, body.proceeding_id, finalize
         )
 
+    outcome = None
+    if body.proceeding_id is not None and body.batch_id is not None:
+        proc = db.get(Proceeding, body.proceeding_id)
+        filed, total, kept = proceeding_outcome(db, body.batch_id, body.proceeding_id)
+        outcome = ConfirmedProceeding(
+            id=body.proceeding_id,
+            az_court=proc.az_court if proc else None,
+            scope="document" if body.document_id is not None else "bundle",
+            filed=filed,
+            kept_own=kept,
+            total=total,
+        )
     return TriageConfirmResult(
         bundle=_bundle_by_key(db, user, key),
         case=ConfirmedCase(
             id=case_id, title=case.title if case else case_id, action=action
         ),  # type: ignore[arg-type]
+        proceeding=outcome,
     )
 
 

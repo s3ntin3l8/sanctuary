@@ -2678,6 +2678,56 @@
         "title": "ConfirmedCase",
         "type": "object"
       },
+      "ConfirmedProceeding": {
+        "description": "How a proceeding pick came out, for the toast.",
+        "properties": {
+          "az_court": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Az Court"
+          },
+          "filed": {
+            "title": "Filed",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kept_own": {
+            "title": "Kept Own",
+            "type": "integer"
+          },
+          "scope": {
+            "enum": [
+              "document",
+              "bundle"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "az_court",
+          "scope",
+          "filed",
+          "kept_own",
+          "total"
+        ],
+        "title": "ConfirmedProceeding",
+        "type": "object"
+      },
       "ContactCase": {
         "properties": {
           "id": {
@@ -11805,6 +11855,17 @@
             ],
             "title": "Doc Id"
           },
+          "document_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
           "new_case_id": {
             "anyOf": [
               {
@@ -11858,6 +11919,16 @@
           },
           "case": {
             "$ref": "#/components/schemas/ConfirmedCase"
+          },
+          "proceeding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmedProceeding"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -11909,6 +11980,17 @@
           },
           "pipeline_state": {
             "$ref": "#/components/schemas/PipelineState"
+          },
+          "proceeding_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proceeding Id"
           },
           "reference_inherited": {
             "title": "Reference Inherited",
@@ -11970,7 +12052,8 @@
           "sub_group_id",
           "reference_inherited",
           "exhibit_label",
-          "held_for_split"
+          "held_for_split",
+          "proceeding_id"
         ],
         "title": "TriageDocument",
         "type": "object"

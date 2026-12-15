@@ -15,7 +15,11 @@ from app.models.enums import OriginatorType, ProceedingCourtLevel, ProceedingSta
 from app.services import family_context
 from app.services.ai_config import get_chat_config
 from app.services.content_text import condense_image_descriptions
-from app.services.document_proceeding import set_proceeding, sync_derived_case
+from app.services.document_proceeding import (
+    proceeding_user_set,
+    set_proceeding,
+    sync_derived_case,
+)
 from app.services.ingestion.extractors import (
     EMAIL_HEADER_CONFIDENCE,
     date_in_text,
@@ -432,6 +436,10 @@ def _apply_proceeding_extraction(
     )
     if not current_proc:
         return "proceeding not found"
+    if proceeding_user_set(doc):
+        # A person filed the document here, whatever Aktenzeichen it prints:
+        # neither fork nor rename the proceeding they chose.
+        return "proceeding set by user"
 
     # A new instance needs a different Aktenzeichen. The court level alone never
     # forks one: the same AZ is the same proceeding, and a level the model

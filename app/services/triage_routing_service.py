@@ -21,6 +21,7 @@ from app.services.ingestion.service import apply_review_reasons
 from app.services.triage_confirmation import (
     confirm_bundle,
     confirm_document,
+    file_document_under_proceeding,
     reset_and_reenrich,
 )
 
@@ -103,6 +104,27 @@ def route_batch(
         reset_and_reenrich(db, pre_triage)
 
 
+def route_bundle_document(
+    db: Session,
+    batch_id: int,
+    document_id: int,
+    case_id: str,
+    proceeding_id: int | None,
+) -> None:
+    """File one document of a bundle under a proceeding, leaving its siblings be."""
+    doc = db.get(Document, document_id)
+    if doc is None or doc.ingest_batch_id != batch_id:
+        raise RoutingError(
+            422, "validation_error", "document_id is not in this bundle."
+        )
+    if doc.case_id != case_id:
+        raise RoutingError(
+            422, "validation_error", "The document is not filed under that case."
+        )
+    if file_document_under_proceeding(db, document_id, proceeding_id) is None:
+        raise RoutingError(404, "not_found", "Document not found.")
+
+
 def route_document(
     db: Session, doc_id: int, case_id: str, proceeding_id: int | None, finalize: bool
 ) -> None:
@@ -116,7 +138,7 @@ def route_document(
     if target is not None and promoted:
         target.is_draft = False
     if proceeding_id is not None:
-        set_proceeding(db, doc, proceeding_id)
+        set_proceeding(db, doc, proceeding_id, by_user=True)
         apply_review_reasons(doc)
         proc = db.get(Proceeding, proceeding_id)
         if proc and proc.is_draft:

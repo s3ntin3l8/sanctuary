@@ -81,14 +81,43 @@ def _move_action_items(db: Session, doc: Document) -> None:
     db.flush()
 
 
-def set_proceeding(db: Session, doc: Document, new_id: int | None) -> None:
+def proceeding_user_set(doc: Document) -> bool:
+    """True when a person filed this document under its proceeding by hand."""
+    return (doc.extraction_confidence or {}).get("proceeding_id") == "user_set"
+
+
+def mark_proceeding(doc: Document, user_set: bool) -> None:
+    """Record (or forget) that a person chose ``doc.proceeding_id``.
+
+    Rebinds a fresh dict so SQLAlchemy sees the JSON column change.
+    """
+    conf = dict(doc.extraction_confidence or {})
+    if user_set:
+        conf["proceeding_id"] = "user_set"
+    else:
+        conf.pop("proceeding_id", None)
+    doc.extraction_confidence = conf
+
+
+def set_proceeding(
+    db: Session, doc: Document, new_id: int | None, *, by_user: bool = False
+) -> None:
     """Set ``doc.proceeding_id`` and move the rows derived from the document.
+
+    A document a person filed by hand (``extraction_confidence["proceeding_id"]
+    == "user_set"``) keeps its proceeding against every automatic writer; only
+    a caller acting for the user passes ``by_user=True``, which also forgets the
+    mark (a caller that wants the choice kept sets it again afterwards).
 
     A row follows only when its proceeding is empty or the document's previous
     one; a proceeding somebody chose by hand stays. Costs follow only when
     ``auto_created`` (a manually booked cost is never touched). Does not commit.
     """
     old_id = doc.proceeding_id
+    if by_user:
+        mark_proceeding(doc, False)
+    elif proceeding_user_set(doc):
+        return
     sync_derived_case(db, doc)
     if old_id == new_id:
         return
