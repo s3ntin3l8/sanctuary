@@ -377,6 +377,9 @@ class DocumentPipelineStage(Base):
     model: Mapped[str | None] = mapped_column(String, nullable=True)
     provider: Mapped[str | None] = mapped_column(String, nullable=True)
     prompt_version: Mapped[str | None] = mapped_column(String, nullable=True)
+    # `<version>+<short git sha>` of the build that completed the stage (also for
+    # stages without an AI call). Null = before this was recorded, or unknown.
+    app_version: Mapped[str | None] = mapped_column(String, nullable=True)
 
     document: Mapped[Document] = relationship("Document", back_populates="stage_rows")
 

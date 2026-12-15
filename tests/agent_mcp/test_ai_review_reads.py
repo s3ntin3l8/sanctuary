@@ -75,8 +75,10 @@ def world(db_session, alice, make_case):
     db_session.execute(
         _sa_text(
             "INSERT INTO document_pipeline_stages "
-            "(document_id, stage, status, model, provider, prompt_version) VALUES "
-            "(:d, 'enrich', 'completed', 'qwen3.5-9b', 'lmstudio', '2026-10-16.1')"
+            "(document_id, stage, status, started_at, completed_at, model, provider, "
+            "prompt_version, app_version) VALUES "
+            "(:d, 'enrich', 'completed', '2026-12-01 10:00:00', '2026-12-01 10:00:05', "
+            "'qwen3.5-9b', 'lmstudio', '2026-10-16.1', '0.7.0+gitsha1')"
         ),
         {"d": relay.id},
     )
@@ -169,6 +171,11 @@ def test_get_document_exposes_how_each_ai_output_was_decided(
         "lmstudio",
         "2026-10-16.1",
     )
+    assert enrich["app_version"] == "0.7.0+gitsha1"
+    assert enrich["started_at"].startswith("2026-12-01T10:00:00")
+    assert enrich["completed_at"].startswith("2026-12-01T10:00:05")
+    other = next(s for s in out["processing"]["stages"] if s["stage"] != "enrich")
+    assert (other["app_version"], other["started_at"]) == (None, None)
 
     [proposal] = out["evidence_proposals"]
     assert proposal["claim_id"] == world["own"].id
@@ -305,6 +312,9 @@ def test_get_case_reports_a_stale_brief(
     _, fresh = session.call("get_case", case_id="A-1")
     assert fresh["brief"]["stale"] is False
     assert fresh["brief"]["model"] == "qwen3.5-9b"
+    from app.version import app_version_label
+
+    assert fresh["app_version"] == app_version_label()
 
     world["relay"].significance_tier = SignificanceTier.INFORMATIONAL
     db_session.commit()

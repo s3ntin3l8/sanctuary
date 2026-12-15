@@ -218,6 +218,7 @@ def _stage_provenance(row) -> dict[str, str | None]:
         "model": row.model if row is not None else None,
         "provider": row.provider if row is not None else None,
         "prompt_version": row.prompt_version if row is not None else None,
+        "app_version": row.app_version if row is not None else None,
     }
 
 
@@ -401,12 +402,23 @@ def get_document(db: Session, p: McpPrincipal, document_id: int) -> dict[str, An
         ],
         "processing": {
             "state": pipeline.state.value,
-            # model/provider/prompt_version: what produced the stage's output.
+            # started_at/completed_at/app_version: when and by which build; model/provider/
+            # prompt_version: what produced the stage's output.
             "stages": [
                 {
                     "stage": st.key.value,
                     "status": st.status.value if st.status else None,
                     "error": st.error,
+                    "started_at": iso_datetime(
+                        stage_rows[st.key.value].started_at
+                        if st.key.value in stage_rows
+                        else None
+                    ),
+                    "completed_at": iso_datetime(
+                        stage_rows[st.key.value].completed_at
+                        if st.key.value in stage_rows
+                        else None
+                    ),
                     **_stage_provenance(stage_rows.get(st.key.value)),
                 }
                 for st in pipeline.stages
