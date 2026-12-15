@@ -1815,6 +1815,10 @@ class LegalCost(Base):
     # True once a user paid, reimbursed or edited the row: automatic dedup never
     # removes it (``auto_created`` stays, so it still counts as the invoice's row)
     user_edited: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Set when the user removed an automatic row: it stays as a tombstone so the
+    # next enrichment of its document does not book the invoice again, and every
+    # total, list and reminder leaves it out.
+    dismissed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     ingest_date: Mapped[datetime] = mapped_column(
         DateTime, default=_utcnow, nullable=False

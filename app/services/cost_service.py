@@ -202,6 +202,9 @@ def _ensure_ledger_row(
     existing = (
         db.query(LegalCost).filter(LegalCost.source_document_id == doc.id).first()
     )
+    if existing and existing.dismissed_at is not None:
+        # The user removed this row: it stays removed, and no second one is booked.
+        return existing
     if existing:
         was_untouched = _is_untouched_auto_row(existing)
         existing.amount_net = amount_net
@@ -312,6 +315,7 @@ def _family_rows(doc: Document, db: Session, *, cover: bool) -> list[LegalCost]:
         .filter(
             LegalCost.source_document_id.in_(ids),
             LegalCost.auto_created.is_(True),
+            LegalCost.dismissed_at.is_(None),
         )
         .order_by(LegalCost.id)
         .all()
@@ -460,6 +464,29 @@ def _ensure_cost_signal(
     db.add(row)
     db.flush()
     return row
+
+
+def remove_cost(db: Session, cost: LegalCost) -> None:
+    """Take a row out of the ledger; the caller commits.
+
+    An automatic row is kept with ``dismissed_at`` so re-enrichment of its
+    document does not book it again; a manual row is deleted. Offset links that
+    point at the row are cleared either way."""
+    db.query(LegalCost).filter(LegalCost.offsets_cost_id == cost.id).update(
+        {LegalCost.offsets_cost_id: None}, synchronize_session="fetch"
+    )
+    if cost.auto_created:
+        cost.dismissed_at = now_utc()
+        db.flush()
+    else:
+        db.delete(cost)
+        db.flush()
+
+
+def restore_cost(db: Session, cost: LegalCost) -> None:
+    """Bring a removed automatic row back; the caller commits."""
+    cost.dismissed_at = None
+    db.flush()
 
 
 SETTLED_STATUSES = (CostStatus.BEZAHLT, CostStatus.ERSTATTET)

@@ -10,11 +10,14 @@ import {
   useCreateCost,
   useEditCost,
   useLedgerAction,
+  useRemoveCost,
+  useRestoreCost,
 } from '../../api/costs'
 import { formatEur } from '../../format'
 import { civilDay, dayToApi, formatShortDate } from '../../time'
 import { Badge } from '../../ui/Badge'
 import { Button } from '../../ui/Button'
+import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { Field, inputClass } from '../../ui/Field'
 import { Icon } from '../../ui/Icon'
 import { Modal } from '../../ui/Modal'
@@ -162,7 +165,10 @@ function Row({ cost, canEdit }: { cost: CostRow; canEdit: boolean }) {
   const toast = useToast()
   const ledger = useLedgerAction()
   const edit = useEditCost()
+  const remove = useRemoveCost()
+  const restore = useRestoreCost()
   const [editing, setEditing] = useState(false)
+  const [removing, setRemoving] = useState(false)
   const onError = (e: Error) => toast(e.message, 'error')
   const run = (action: CostAction) => ledger.mutate({ costId: cost.id, action }, { onError })
   const paid = cost.amount_paid ?? 0
@@ -243,7 +249,50 @@ function Row({ cost, canEdit }: { cost: CostRow; canEdit: boolean }) {
             <Icon name="edit" size={14} />
           </button>
         )}
+        {canEdit && (
+          <button
+            type="button"
+            aria-label={`Remove ${cost.title}`}
+            onClick={() => setRemoving(true)}
+            className="text-muted hover:text-danger"
+          >
+            <Icon name="delete" size={14} />
+          </button>
+        )}
       </span>
+      <ConfirmDialog
+        open={removing}
+        onClose={() => setRemoving(false)}
+        title="Remove cost"
+        body={`Remove "${cost.title}" from the ledger? It no longer counts toward any total.`}
+        label="Remove"
+        danger
+        pending={remove.isPending}
+        onConfirm={() =>
+          remove.mutate(
+            { costId: cost.id },
+            {
+              onSuccess: () => {
+                setRemoving(false)
+                // Only an automatic row can come back; a manual one is deleted.
+                if (cost.auto_created) {
+                  toast('Cost removed', 'success', {
+                    label: 'Undo',
+                    onClick: () =>
+                      restore.mutate(
+                        { costId: cost.id },
+                        { onError: (e) => toast(e.message, 'error') },
+                      ),
+                  })
+                } else {
+                  toast('Cost removed')
+                }
+              },
+              onError,
+            },
+          )
+        }
+      />
       {editing && (
         <EditCostModal
           cost={cost}

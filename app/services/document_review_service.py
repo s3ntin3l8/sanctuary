@@ -74,7 +74,9 @@ METADATA_FIELDS = (
 
 def booked_costs(doc: Document) -> list[LegalCost]:
     """Ledger rows booked from this document (invoice, advance), oldest first."""
-    return sorted(doc.legal_costs, key=lambda c: c.id)
+    return sorted(
+        (c for c in doc.legal_costs if c.dismissed_at is None), key=lambda c: c.id
+    )
 
 
 def booked_cost_view(c: LegalCost) -> BookedCostView:

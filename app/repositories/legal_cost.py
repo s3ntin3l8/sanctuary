@@ -20,18 +20,28 @@ class LegalCostRepository(BaseRepository[LegalCost]):
         self, case_id: str, proceeding_id: int | None = None
     ) -> Sequence[LegalCost]:
         """Get all costs for a case, optionally filtered by proceeding."""
-        query = self.db.query(LegalCost).filter(LegalCost.case_id == case_id)
+        query = self.db.query(LegalCost).filter(
+            LegalCost.case_id == case_id, LegalCost.dismissed_at.is_(None)
+        )
         if proceeding_id:
             query = query.filter(LegalCost.proceeding_id == proceeding_id)
         return query.order_by(LegalCost.issued_at.asc()).all()
 
     def get_by_category(self, category: CostCategory) -> Sequence[LegalCost]:
         """Get costs by category."""
-        return self.db.query(LegalCost).filter(LegalCost.category == category).all()
+        return (
+            self.db.query(LegalCost)
+            .filter(LegalCost.category == category, LegalCost.dismissed_at.is_(None))
+            .all()
+        )
 
     def get_by_status(self, status: CostStatus) -> Sequence[LegalCost]:
         """Get costs by status."""
-        return self.db.query(LegalCost).filter(LegalCost.status == status).all()
+        return (
+            self.db.query(LegalCost)
+            .filter(LegalCost.status == status, LegalCost.dismissed_at.is_(None))
+            .all()
+        )
 
     def get_by_case_and_status(
         self, case_id: str, status: CostStatus
@@ -40,6 +50,7 @@ class LegalCostRepository(BaseRepository[LegalCost]):
         return (
             self.db.query(LegalCost)
             .filter(LegalCost.case_id == case_id)
+            .filter(LegalCost.dismissed_at.is_(None))
             .filter(LegalCost.status == status)
             .all()
         )
@@ -51,6 +62,7 @@ class LegalCostRepository(BaseRepository[LegalCost]):
         return (
             self.db.query(LegalCost)
             .filter(LegalCost.case_id == case_id)
+            .filter(LegalCost.dismissed_at.is_(None))
             .filter(LegalCost.category == category)
             .all()
         )
@@ -65,6 +77,7 @@ class LegalCostRepository(BaseRepository[LegalCost]):
                 func.sum(LegalCost.amount_reimbursed).label("reimbursed"),
             )
             .filter(LegalCost.case_id == case_id)
+            .filter(LegalCost.dismissed_at.is_(None))
             .first()
         )
         if result is None:
@@ -87,6 +100,7 @@ class LegalCostRepository(BaseRepository[LegalCost]):
                 func.sum(LegalCost.amount_reimbursed).label("reimbursed"),
             )
             .filter(LegalCost.case_id.in_(case_ids))
+            .filter(LegalCost.dismissed_at.is_(None))
             .group_by(LegalCost.case_id)
             .all()
         )
@@ -102,7 +116,11 @@ class LegalCostRepository(BaseRepository[LegalCost]):
 
     def count_by_case(self, case_id: str) -> int:
         """Count costs for a case."""
-        return self.db.query(LegalCost).filter(LegalCost.case_id == case_id).count()
+        return (
+            self.db.query(LegalCost)
+            .filter(LegalCost.case_id == case_id, LegalCost.dismissed_at.is_(None))
+            .count()
+        )
 
     def create_cost(
         self,
@@ -161,7 +179,7 @@ class LegalCostRepository(BaseRepository[LegalCost]):
         status: CostStatus | None = None,
     ) -> tuple[Sequence[LegalCost], int]:
         """Get paginated costs with total count."""
-        query = self.db.query(LegalCost)
+        query = self.db.query(LegalCost).filter(LegalCost.dismissed_at.is_(None))
 
         if case_id:
             query = query.filter(LegalCost.case_id == case_id)
