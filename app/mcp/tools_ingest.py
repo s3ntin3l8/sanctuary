@@ -276,7 +276,7 @@ def retry_processing(
             # One document out of reach refuses the whole bundle, with no hint
             # of what else is in it.
             raise ToolError(NOT_FOUND) from None
-    held = [d.id for d in docs if d.held_for_split_at is not None]
+    held = [d.id for d in scope if d.held_for_split_at is not None]
     if held:
         raise _held_refusal(held)
 
@@ -309,7 +309,8 @@ def retry_processing(
     return RetryResult(
         document_ids=queued,
         stages=stages,
-        hint="Queued. Processing runs in the background; poll get_document "
+        hint="Queued (stages that were skipped, e.g. for a manual upload, stay "
+        "skipped). Processing runs in the background; poll get_document "
         "(processing) for each document's status.",
     )
 

@@ -222,6 +222,7 @@ def test_held_document_stays_held_in_every_mode(
     for args in (
         {"document_id": held.id},
         {"document_id": held.id, "stage": "enrich"},
+        {"document_id": other.id, "stage": "batch_analysis"},
         {"batch_id": batch.id},
     ):
         error, msg = s.call("retry_processing", **args)
