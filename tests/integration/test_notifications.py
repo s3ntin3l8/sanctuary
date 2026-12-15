@@ -243,3 +243,74 @@ def test_admin_sees_every_case(db_session, two_users):
         "B's Frist",
     ]
     assert _groups(build_notifications(db_session, a))["overdue_deadline"].count == 1
+
+
+def _due_cost(db, case_id, doc_id, due):
+    db.add(
+        LegalCost(
+            case_id=case_id,
+            category=CostCategory.GERICHTSKOSTEN,
+            status=CostStatus.OFFEN,
+            title="Kostenrechnung",
+            amount_net=80.0,
+            amount_gross=80.0,
+            source_document_id=doc_id,
+            due_at=due,
+        )
+    )
+    db.commit()
+
+
+def test_overdue_cost_with_payment_item_of_same_date_appears_once(
+    db_session, two_users
+):
+    a, _ = two_users
+    _case(db_session, "N-5", a.id)
+    doc = Document(title="Rechnung", content="x", case_id="N-5")
+    db_session.add(doc)
+    db_session.commit()
+    due = now_utc() - timedelta(days=2)
+    _due_cost(db_session, "N-5", doc.id, due)
+    _item(
+        db_session,
+        "N-5",
+        "Zahlung",
+        days=-2,
+        action_type=ActionItemType.PAYMENT_DUE,
+        source_document_id=doc.id,
+    )
+
+    g = _groups(build_notifications(db_session, a))
+    assert g["overdue_cost"].count == 0
+    assert [i.title for i in g["overdue_deadline"].items] == ["Zahlung"]
+
+
+def test_overdue_cost_stays_when_payment_item_differs(db_session, two_users):
+    a, _ = two_users
+    _case(db_session, "N-6", a.id)
+    doc = Document(title="Rechnung", content="x", case_id="N-6")
+    db_session.add(doc)
+    db_session.commit()
+    due = now_utc() - timedelta(days=2)
+    _due_cost(db_session, "N-6", doc.id, due)
+    # same date but dismissed, and an open one on another date
+    _item(
+        db_session,
+        "N-6",
+        "Erledigt",
+        days=-2,
+        action_type=ActionItemType.PAYMENT_DUE,
+        source_document_id=doc.id,
+        status=ActionItemStatus.DISMISSED,
+    )
+    _item(
+        db_session,
+        "N-6",
+        "Andere",
+        days=-5,
+        action_type=ActionItemType.PAYMENT_DUE,
+        source_document_id=doc.id,
+    )
+
+    g = _groups(build_notifications(db_session, a))
+    assert g["overdue_cost"].count == 1

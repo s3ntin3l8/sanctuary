@@ -61,6 +61,9 @@ class CostDeltaSchema(BaseModel):
     vat_included: bool | None = None
     # invoice points to a prior vorschuss doc.id when the AI detects the link
     offsets_signal_id: int | None = None
+    # invoice_* / vorschuss_*: payment due date, YYYY-MM-DD; None when not stated.
+    # Kept a string so an unreadable date never rejects the whole signal.
+    due_date: str | None = None
 
 
 class KeyPassageSchema(BaseModel):

@@ -174,6 +174,7 @@ class _CostDelta(BaseModel):
     allocation: dict | None = None
     vat_included: bool | None = None
     offsets_signal_id: int | None = None
+    due_date: str | None = None
 
 
 class _ManagementSummary(BaseModel):

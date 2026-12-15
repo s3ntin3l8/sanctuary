@@ -598,3 +598,75 @@ def test_call_enricher_sync_renders_dates_in_the_configured_timezone(
 
     assert "Received date: 2026-06-02" in captured["user_prompt"]
     assert "Issued date: 2026-06-02" in captured["user_prompt"]
+
+
+def _invoice_result(**delta):
+    return {
+        "significance_tier": "significant",
+        "document_type": "other",
+        "cost_delta": {
+            "kind": "invoice_court",
+            "amount": 80.0,
+            "direction": "outgoing",
+            "description": "Kostenrechnung",
+            **delta,
+        },
+    }
+
+
+def _cost_of(db_session, doc):
+    from app.models.database import LegalCost
+
+    return (
+        db_session.query(LegalCost).filter(LegalCost.source_document_id == doc.id).one()
+    )
+
+
+@pytest.mark.unit
+def test_invoice_due_date_reaches_ledger_and_costs_due(db_session, doc_with_content):
+    from datetime import UTC, datetime
+
+    from app.services.cost_service import costs_due
+
+    doc_with_content.issued_date = datetime(2026, 3, 1, tzinfo=UTC)
+    _apply_enrichment(
+        doc_with_content, _invoice_result(due_date="2026-03-20"), db=db_session
+    )
+    cost = _cost_of(db_session, doc_with_content)
+    assert cost.due_at == datetime(2026, 3, 20, tzinfo=UTC)
+    assert cost.issued_at == datetime(2026, 3, 1, tzinfo=UTC)
+    due = costs_due([cost], datetime(2026, 3, 25, tzinfo=UTC))
+    assert [d.cost.id for d in due] == [cost.id]
+    assert due[0].overdue
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad", ["bald", "20.03.2026", "2026-13-40", "2026-02-28"])
+def test_invoice_unusable_due_date_is_ignored(db_session, doc_with_content, bad):
+    from datetime import UTC, datetime
+
+    doc_with_content.issued_date = datetime(2026, 3, 1, tzinfo=UTC)
+    _apply_enrichment(doc_with_content, _invoice_result(due_date=bad), db=db_session)
+    cost = _cost_of(db_session, doc_with_content)
+    assert cost.due_at is None
+    assert cost.amount_gross == pytest.approx(80.0)
+
+
+@pytest.mark.unit
+def test_reenrichment_keeps_user_set_dates(db_session, doc_with_content):
+    from datetime import UTC, datetime
+
+    doc_with_content.issued_date = datetime(2026, 3, 1, tzinfo=UTC)
+    _apply_enrichment(doc_with_content, _invoice_result(), db=db_session)
+    cost = _cost_of(db_session, doc_with_content)
+    assert cost.due_at is None
+    cost.due_at = datetime(2026, 4, 1, tzinfo=UTC)  # the user sets it
+    cost.issued_at = datetime(2026, 2, 27, tzinfo=UTC)
+    db_session.commit()
+
+    _apply_enrichment(
+        doc_with_content, _invoice_result(due_date="2026-03-20"), db=db_session
+    )
+    cost = _cost_of(db_session, doc_with_content)
+    assert cost.due_at == datetime(2026, 4, 1, tzinfo=UTC)
+    assert cost.issued_at == datetime(2026, 2, 27, tzinfo=UTC)
