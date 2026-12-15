@@ -304,12 +304,25 @@ def confirm_bundle(
         if proc and proc.is_draft:
             proc.is_draft = False
 
-        for doc in docs:
+        # A relay heading a family decides where what it forwards is filed:
+        # its members follow it whatever Aktenzeichen they print, but only
+        # when the relay itself ends up in the chosen proceeding. Relays go
+        # first so their members can read the outcome.
+        relay_roots: dict[int, Document | None] = {}
+        for d in docs:
+            head = family_context.relay_head(db, d)
+            relay_roots[d.id] = head if head is not None and head.id != d.id else None
+
+        ordered = sorted(docs, key=lambda d: relay_roots[d.id] is not None)
+        for doc in ordered:
             doc.case_id = case_id
             family_context.mark_case(doc, "user_set")
+            relay_root = relay_roots[doc.id]
             if proceeding_id is not None:
                 az = family_context.own_az(doc)
-                if az and proc is not None and proc.az_court and az != proc.az_court:
+                if relay_root is not None and relay_root.proceeding_id == proceeding_id:
+                    doc.proceeding_id = proceeding_id
+                elif az and proc is not None and proc.az_court and az != proc.az_court:
                     # A document that prints another Aktenzeichen is not in
                     # this proceeding just because the bundle was filed there.
                     own = (

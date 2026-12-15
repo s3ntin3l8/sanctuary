@@ -161,6 +161,35 @@ def _roots(members: list[Document]) -> list[Document]:
     return [m for m in members if m.parent_id is None or m.parent_id not in ids]
 
 
+def relay_head(db: Session, doc: Document) -> Document | None:
+    """The court relay heading ``doc``'s family (its sub-group, else its parent
+    tree), or None. May be ``doc`` itself."""
+    for root in _roots(family_members(db, doc)):
+        if is_relay(root):
+            return root
+    return None
+
+
+def lock_family(db: Session, doc: Document) -> list[Document]:
+    """Serialise writers of one family and refresh what they read.
+
+    Locks every member row (``FOR UPDATE``, in id order, so two writers cannot
+    deadlock) and reloads them, so a change committed while this transaction
+    waited (a confirmation, a proceeding) is seen, and one that arrives later
+    (a single-document confirmation touching only its own row) queues behind
+    this transaction instead of being overwritten. Call before the transaction
+    writes anything: a row this transaction already dirtied would be locked out
+    of order and invite a deadlock. Returns the refreshed members (``doc``
+    included).
+    """
+    members = family_members(db, doc)
+    ids = sorted({doc.id, family_root(doc).id, *(m.id for m in members)})
+    db.query(Document.id).filter(Document.id.in_(ids)).order_by(
+        Document.id
+    ).with_for_update().all()
+    return db.query(Document).filter(Document.id.in_(ids)).populate_existing().all()
+
+
 def _family_case(members: list[Document]) -> str | None:
     """The family's case: a root's own case first, else the single case the
     members' own/user filings agree on. None when there is none, or they differ."""

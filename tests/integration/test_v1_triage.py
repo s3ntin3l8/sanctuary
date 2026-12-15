@@ -731,3 +731,78 @@ def test_mutations_find_bundles_beyond_the_default_feed_window(db_session):
     grouped = client.post(f"/api/v1/triage/bundles/{old_batch.id}/groups")
     assert grouped.status_code == 200, grouped.text
     assert grouped.json()["key"] == f"batch-{old_batch.id}"
+
+
+def _relay_family(db, case, member_az, *, relay):
+    admin = _admin(db)
+    live = Proceeding(
+        case_id=case.id,
+        court_name="Gericht",
+        court_level=ProceedingCourtLevel.AG,
+        az_court="2 K 100/25",
+        status=ProceedingStatus.ACTIVE,
+        is_draft=False,
+    )
+    other = Proceeding(
+        case_id=case.id,
+        court_name="Gericht",
+        court_level=ProceedingCourtLevel.AG,
+        az_court="3 F 1221/26",
+        status=ProceedingStatus.ACTIVE,
+        is_draft=False,
+    )
+    db.add_all([live, other])
+    batch, (cover, member, plain) = _batch(db, admin.id, docs=3)
+    cover.role = DocumentRole.COVER_LETTER
+    cover.court_relay = relay
+    cover.az_court = "2 K 100/25"
+    for d in (member, plain):
+        d.parent_id = cover.id
+        d.role = DocumentRole.ENCLOSURE
+    member.az_court = member_az
+    db.commit()
+    return batch, live, other, (cover, member, plain)
+
+
+@pytest.mark.parametrize("member_az", ["15 C 200/25", "3 F 1221/26"])
+def test_confirm_files_a_relays_members_under_the_relays_proceeding(
+    db_session, sample_case, member_az
+):
+    batch, live, _other, docs = _relay_family(
+        db_session, sample_case, member_az, relay=True
+    )
+    with patch("app.services.triage_routing_service.reset_and_reenrich"):
+        resp = client.post(
+            "/api/v1/triage/confirm",
+            json={
+                "batch_id": batch.id,
+                "action": "confirm_bundle",
+                "case_id": sample_case.id,
+                "proceeding_id": live.id,
+            },
+        )
+    assert resp.status_code == 200, resp.text
+    db_session.expire_all()
+    assert {db_session.get(Document, d.id).proceeding_id for d in docs} == {live.id}
+
+
+def test_confirm_keeps_a_non_relay_covers_exhibit_under_its_own_az(
+    db_session, sample_case
+):
+    batch, live, other, (cover, member, plain) = _relay_family(
+        db_session, sample_case, "3 F 1221/26", relay=False
+    )
+    with patch("app.services.triage_routing_service.reset_and_reenrich"):
+        resp = client.post(
+            "/api/v1/triage/confirm",
+            json={
+                "batch_id": batch.id,
+                "action": "confirm_bundle",
+                "case_id": sample_case.id,
+                "proceeding_id": live.id,
+            },
+        )
+    assert resp.status_code == 200, resp.text
+    db_session.expire_all()
+    assert db_session.get(Document, member.id).proceeding_id == other.id
+    assert db_session.get(Document, plain.id).proceeding_id == live.id
