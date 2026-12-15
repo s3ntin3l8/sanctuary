@@ -28,6 +28,7 @@ from app.repositories.document_relationship import insert_edge_if_absent
 from app.services import family_context
 from app.services.ai_config import get_chat_config
 from app.services.ai_summary import get_content_preview
+from app.services.ingestion.extractors import EMAIL_HEADER_CONFIDENCE
 from app.services.intelligence._ai_call import call_json_ai
 from app.services.intelligence._court_identity import is_confirmed_court_document
 from app.services.intelligence._party_context import format_party_context
@@ -38,6 +39,7 @@ from app.services.intelligence.prompts import (
     sanitize_oneline,
 )
 from app.services.intelligence.schemas import BatchAnalysis
+from app.services.normalization import party_name_keys
 from app.services.timezone_service import local_date_str, to_local
 
 logger = logging.getLogger(__name__)
@@ -332,6 +334,75 @@ def _add_encloses_edge(
     existing.add(key)
 
 
+def _party_side(
+    name: str | None, own: list[str], opposing: list[str]
+) -> OriginatorType | None:
+    """OWN or OPPOSING when `name` matches exactly one side's configured parties."""
+    keys = party_name_keys(name or "")
+    if not keys:
+        return None
+    on_own = any(keys & party_name_keys(p) for p in own)
+    on_opposing = any(keys & party_name_keys(p) for p in opposing)
+    if on_own == on_opposing:
+        return None
+    return OriginatorType.OWN if on_own else OriginatorType.OPPOSING
+
+
+def _reconcile_originator_side(
+    child: Document,
+    db: Session,
+    batch_id: int,
+    cache: dict | None = None,
+) -> None:
+    """Make `originator_type` agree with a clearly named `attributed_originator`.
+
+    METADATA reads one document and can take the forwarding law firm for the
+    sender; the batch pass sees the whole mail and names the true originator,
+    but only replaces unknown/court types. When the attributed originator
+    matches the configured own side or the case's opposing side (and not both),
+    a contradicting OWN/OPPOSING is corrected. Nothing changes without a match,
+    for user_set / email_header values or for a confirmed court document.
+    """
+    current = child.originator_type
+    if current not in (OriginatorType.OWN, OriginatorType.OPPOSING):
+        return
+    if not child.attributed_originator or not child.case_id:
+        return
+    if (child.extraction_confidence or {}).get("originator_type") in (
+        "user_set",
+        EMAIL_HEADER_CONFIDENCE,
+    ):
+        return
+    if is_confirmed_court_document(child):
+        return
+
+    from app.services.case_service import get_case_opposing_parties
+    from app.services.user_settings_service import get_party_identity
+
+    cache = cache if cache is not None else {}
+    if "own" not in cache:
+        identity = get_party_identity(db)
+        own = [identity.get("own_self") or "", *(identity.get("own_parties") or [])]
+        cache["own"] = [n for n in own if n and n.strip()]
+    opposing = cache.setdefault("opposing", {})
+    if child.case_id not in opposing:
+        opposing[child.case_id] = get_case_opposing_parties(child.case_id, db)
+    side = _party_side(
+        child.attributed_originator, cache["own"], opposing[child.case_id]
+    )
+    if side is None or side == current:
+        return
+    logger.info(
+        "Batch #%d: originator_type of doc #%d corrected %s→%s "
+        "(attributed originator names the other side)",
+        batch_id,
+        child.id,
+        current.value,
+        side.value,
+    )
+    child.originator_type = side
+
+
 def _apply_batch_results(
     batch_id: int,
     docs: list[Document],
@@ -346,6 +417,7 @@ def _apply_batch_results(
     New format: bundles = [{"cover_letter_doc_id": int|null, "enclosed": [...]}]
     Legacy format: cover_letter_doc_id, is_cover_letter, enclosed_descriptions
     """
+    reconcile: list[Document] = []
     if skip_role_assignment:
         # Roles and parent links were set by hand (or by slicing); the family
         # still shares its case and proceeding.
@@ -523,6 +595,7 @@ def _apply_batch_results(
                             child.originator_type = batch_orig
                     if not child.attributed_originator:
                         child.attributed_originator = encl.get("attributed_originator")
+                    reconcile.append(child)
     else:
         # Legacy format: single cover letter
         cover_letter_doc_id = result.get("cover_letter_doc_id")
@@ -606,6 +679,7 @@ def _apply_batch_results(
                         child.originator_type = batch_orig
                 if not child.attributed_originator:
                     child.attributed_originator = encl.get("attributed_originator")
+                reconcile.append(child)
 
     # Single-relay fallback: when the AI didn't produce a bundle but exactly
     # one doc in the batch is flagged as a court relay (set by ENRICH from
@@ -776,6 +850,11 @@ def _apply_batch_results(
     # Every wiring decision is final: the families now share their case and
     # proceeding, and the bundle follows its documents.
     family_context.propagate_batch(db, batch_id)
+    # Only now do enclosures that inherited their case from the family have
+    # one, so the opposing side can be looked up.
+    cache: dict = {}
+    for child in reconcile:
+        _reconcile_originator_side(child, db, batch_id, cache)
     db.commit()
 
 

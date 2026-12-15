@@ -42,7 +42,7 @@ A **case intelligence engine**, not a document archive. Documents are evidence. 
 * `UserReaction` — triage reactions (🚩/✅/🔍/⚖️) stored and recalled by AI during case brief and document enrichment
 * `ActionItem` — deadlines and court dates extracted from documents, first-class records
 * `Document.significance_tier` — AI-assigned; drives graph visibility
-* `Document.court_relay` + `Document.attributed_originator` — true sender behind court routing
+* `Document.court_relay` + `Document.attributed_originator` — true sender behind court routing. After BATCH_ANALYSIS names an enclosure's originator, `batch_analyzer._reconcile_originator_side` corrects a contradicting `originator_type` (own/opposing) when that name matches exactly one side's configured parties (`party_name_keys`, reversed names included); `user_set`/`email_header` values and confirmed court documents stay
 * `DocumentPin` — passage-anchored margin annotations (distinct from `UserReaction`; stores span offsets)
 * `LegalCost` — German RVG/GKG/JVEG cost tracking per proceeding; `CostCategory` + `CostStatus` enums
 * `Entity` — extracted named entities (`EntityType`: person, org, court, law_firm, …); `email` is the From address of a mail whose display name names the entity (`entity_email.attach_sender_email` after ENTITIES: fills an empty address, never creates an entity, skips mail from the owner's own addresses; reuses the extractor's name keying; only entities extracted after the change get one, there is no backfill; the contact page lists the addresses of entities whose normalised name equals the contact's, plus the From addresses of the contact's documents)
