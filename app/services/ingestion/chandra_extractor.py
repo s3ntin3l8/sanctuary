@@ -415,6 +415,7 @@ def extract_with_chandra(
                 TimeoutError("document deadline exceeded"),
             )
         attempts = 1 + max(0, CHANDRA_PAGE_RETRIES)
+        logged = False
         try:
             attempt = 0
             while True:
@@ -456,6 +457,7 @@ def extract_with_chandra(
                         if isinstance(exc, httpx.HTTPStatusError)
                         else None
                     )
+                    logged = True
                     logger.warning(
                         "chandra OCR failed on page %d of %s "
                         "(attempt %d/%d, HTTP status %s, %s): %s",
@@ -483,6 +485,15 @@ def extract_with_chandra(
                 second_readings[idx] = second
             return idx, html, md, time.perf_counter() - page_started, None
         except Exception as exc:  # noqa: BLE001 — per-page resilience
+            if not logged:
+                # Failed after the HTTP call (markdown, cross-check): the
+                # retry loop never logged it.
+                logger.warning(
+                    "chandra OCR failed on page %d of %s: %s",
+                    idx,
+                    file_path,
+                    describe_exception(exc),
+                )
             return (
                 idx,
                 "",

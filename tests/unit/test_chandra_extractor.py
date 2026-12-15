@@ -614,3 +614,22 @@ def test_the_status_code_is_logged(caplog):
     with caplog.at_level("WARNING"), pytest.raises(Exception, match="failed OCR"):
         _run_with_transport(handler)
     assert any("HTTP status 400" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.unit
+def test_a_failure_after_the_http_call_is_logged(caplog):
+    import httpx
+
+    def handler(request):
+        return httpx.Response(200, json=_OK_BODY)
+
+    with (
+        caplog.at_level("WARNING"),
+        patch(
+            "app.services.ingestion.chandra_extractor._html_to_markdown",
+            side_effect=RecursionError("deep"),
+        ),
+        pytest.raises(Exception, match="failed OCR"),
+    ):
+        _run_with_transport(handler)
+    assert any("chandra OCR failed on page 1" in r.getMessage() for r in caplog.records)
