@@ -8,7 +8,7 @@ from typing import cast
 from sqlalchemy.orm import Session
 
 from app.core.safe_error import describe_exception
-from app.models.database import Document
+from app.models.database import Document, IngestBatch
 from app.models.enums import (
     DocumentRole,
     DocumentType,
@@ -484,6 +484,29 @@ def _apply_enrichment(doc: Document, result: dict, db=None) -> None:
     # Streitwert and action-item gates see the AI's current value.)
 
 
+def _apply_relay_filing(db: Session, doc: Document) -> None:
+    """File a relay's family under the relay's proceeding, now that ENRICH knows
+    the cover letter is one.
+
+    METADATA and BATCH_ANALYSIS propagate before ``document_type``/``court_relay``
+    exist, so the ordinary "own Aktenzeichen wins" rule ran. Runs for the relay
+    and for each enclosure enriched after it, so either order gives the same
+    result. The family root row is locked first: enclosures enriched
+    concurrently serialise here and each sees the others' writes. Documents a
+    person confirmed are never moved (``propagate`` skips them). Does not commit.
+    """
+    from app.services.proceeding_rematch import sync_batch_proceeding
+
+    root = family_context.family_root(doc)
+    if not family_context.is_relay(root):
+        return
+    db.flush()
+    db.query(Document.id).filter(Document.id == root.id).with_for_update().one()
+    family_context.propagate(db, doc)
+    if doc.ingest_batch_id:
+        sync_batch_proceeding(db, db.get(IngestBatch, doc.ingest_batch_id))
+
+
 def enrich(doc_id: int) -> None:
     """Run AI enrichment for a single document.
 
@@ -557,6 +580,7 @@ def enrich(doc_id: int) -> None:
             logger.warning(f"Doc {doc_id} disappeared before write phase")
             return
         _apply_enrichment(doc, result, db=db)
+        _apply_relay_filing(db, doc)
 
         from app.services.intelligence.action_items import (
             create_from_payload,
