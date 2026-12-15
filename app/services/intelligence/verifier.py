@@ -171,6 +171,7 @@ class VerifyResult:
     called: bool
     recorded: int = 0
     dropped: int = 0
+    failed: bool = False  # a request was made but gave no usable answer
 
 
 # --- Collecting the local model's output --------------------------------------
@@ -695,7 +696,7 @@ def verify_document(db: Session, doc_id: int) -> VerifyResult:
         case_id=case_id,
     )
     if answer is None:
-        return VerifyResult(called=True)
+        return VerifyResult(called=True, failed=True)
     recorded, dropped = _record_all(
         db, offer, answer, document_id=doc.id, case_id=case_id
     )

@@ -219,3 +219,27 @@ def test_copy_linked_by_enrich_queues_once(db_session, sample_case):
         enrich_document_task.run(doc.id)
     delay.assert_called_once_with(doc.id)
     assert all(c.args[1] != PipelineStage.CLAIMS for c in dispatch.call_args_list)
+
+
+def test_failed_verification_allows_requeue(db_session, sample_case, enriched):
+    """A verifier call that gave no answer clears the once-per-summary marker,
+    so the next CLAIMS run queues the document again."""
+    from app.services.intelligence.verifier import VerifyResult
+    from app.tasks.verify import verify_document_task
+
+    _verifier_on(db_session, [sample_case.id])
+    with patch("app.tasks.verify.verify_document_task.delay") as delay:
+        _run_real_gate(enriched.id)
+        delay.assert_called_once_with(enriched.id)
+        with patch(
+            "app.services.intelligence.verifier.verify_document",
+            return_value=VerifyResult(called=True, failed=True),
+        ):
+            out = verify_document_task.run(enriched.id)
+        assert out["status"] == "failed"
+        db_session.expire_all()
+        assert "verification_queued_for" not in (
+            db_session.get(Document, enriched.id).meta or {}
+        )
+        _run_real_gate(enriched.id)
+        assert delay.call_count == 2

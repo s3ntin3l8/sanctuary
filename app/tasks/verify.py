@@ -28,9 +28,13 @@ def verify_document_task(doc_id: int) -> dict:
         logger.error(
             "Doc #%d: verification failed: %s", doc_id, describe_exception(exc)
         )
+        _clear_queued_marker(doc_id)
         return {"status": "failed", "doc_id": doc_id}
     finally:
         db.close()
+    if result.failed:
+        _clear_queued_marker(doc_id)
+        return {"status": "failed", "doc_id": doc_id}
     return {
         "status": "done" if result.called else "skipped",
         "doc_id": doc_id,
@@ -166,6 +170,34 @@ def maybe_verify_document(doc_id: int) -> bool:
             describe_exception(exc),
         )
         return False
+
+
+def _clear_queued_marker(doc_id: int) -> None:
+    """A verification that got no answer must not block the next CLAIMS run from
+    queuing it again for the same summary. Never raises."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.dependencies import get_db_session
+    from app.models.database import Document
+
+    try:
+        db = get_db_session()
+        try:
+            doc = db.get(Document, doc_id)
+            meta = (doc.meta or {}) if doc is not None else {}
+            if doc is None or "verification_queued_for" not in meta:
+                return
+            doc.meta = {k: v for k, v in meta.items() if k != "verification_queued_for"}
+            flag_modified(doc, "meta")
+            db.commit()
+        finally:
+            db.close()
+    except Exception as exc:
+        logger.error(
+            "Doc #%d: could not clear the verification marker: %s",
+            doc_id,
+            describe_exception(exc),
+        )
 
 
 def maybe_verify_skipped_document(doc_id: int) -> None:
