@@ -1,11 +1,15 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
+import { expect, test } from 'vitest'
 
-import * as navigation from '../../navigation'
 import { renderAt, stubApi } from '../../test/render'
 import { SlicingPage } from './SlicingPage'
-import { Route, Routes } from 'react-router'
+import { Route, Routes, useLocation } from 'react-router'
+
+function Where() {
+  const { pathname, search, state } = useLocation()
+  return <div data-testid="where">{pathname + search + ' ' + JSON.stringify(state)}</div>
+}
 
 const view = {
   batch_id: 77,
@@ -29,7 +33,6 @@ function nth(name: string, index: number) {
 }
 
 test('starts from the AI proposal, lets the user toggle cuts, and confirms', async () => {
-  vi.spyOn(navigation, 'leaveTo').mockImplementation(() => {})
   const fetch = stubApi({
     'GET /api/v1/slicing/77': { body: view },
     'POST /api/v1/slicing/77/confirm': { body: { document_ids: [1, 2, 3] } },
@@ -38,6 +41,7 @@ test('starts from the AI proposal, lets the user toggle cuts, and confirms', asy
     '/ingest/slice/77',
     <Routes>
       <Route path="/ingest/slice/:batchId" element={<SlicingPage />} />
+      <Route path="/triage" element={<Where />} />
     </Routes>,
   )
   const user = userEvent.setup()
@@ -65,7 +69,7 @@ test('starts from the AI proposal, lets the user toggle cuts, and confirms', asy
       discard: [],
     })
   })
-  expect(navigation.leaveTo).toHaveBeenCalledWith('/triage')
+  expect(await screen.findByTestId('where')).toHaveTextContent(/^\/triage /)
 })
 
 test('a low-confidence proposal is shown but starts uncut', async () => {
@@ -117,7 +121,6 @@ test('Clear all cuts is disabled when there is nothing to clear', async () => {
 })
 
 test('the page viewer flips with arrow keys, sets cuts, and Esc only closes it', async () => {
-  vi.spyOn(navigation, 'leaveTo').mockImplementation(() => {})
   renderPage()
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: 'Open page 1' }))
@@ -131,7 +134,6 @@ test('the page viewer flips with arrow keys, sets cuts, and Esc only closes it',
   expect(screen.queryByText(/queued/)).not.toBeInTheDocument()
   await user.keyboard('{Escape}')
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(navigation.leaveTo).not.toHaveBeenCalled()
   expect(screen.getByText(/3 pages · 3 documents/)).toBeVisible()
 })
 
@@ -156,7 +158,6 @@ async function confirmedBody(fetch: ReturnType<typeof stubApi>) {
 }
 
 function renderConfirmable(pages: Record<string, unknown>[]) {
-  vi.spyOn(navigation, 'leaveTo').mockImplementation(() => {})
   const fetch = stubApi({
     'GET /api/v1/slicing/77': { body: { ...view, pages, proposed_cuts: [] } },
     'POST /api/v1/slicing/77/confirm': { body: { document_ids: [1] } },
@@ -203,34 +204,168 @@ test('blank pages start discarded and Reset to proposal restores that', async ()
   expect(await confirmedBody(fetch)).toEqual({ cuts: [], discard: [2] })
 })
 
-test('splits an existing document and returns to its first part', async () => {
-  vi.spyOn(navigation, 'leaveTo').mockImplementation(() => {})
+function renderSplit(
+  entry: { pathname: string; state?: unknown } = { pathname: '/document/113/slice' },
+  extra: Parameters<typeof stubApi>[0] = {},
+  held = false,
+) {
   const fetch = stubApi({
     'GET /api/v1/slicing/documents/113': {
-      body: { ...view, batch_id: null, document_id: 113 },
+      body: { ...view, batch_id: null, document_id: 113, held_for_split: held },
     },
     'POST /api/v1/slicing/documents/113/confirm': { body: { document_ids: [200, 201] } },
+    'POST /api/v1/slicing/documents/113/keep': { body: { document_id: 113 } },
+    ...extra,
   })
   renderAt(
-    '/document/113/slice',
+    entry,
     <Routes>
       <Route path="/document/:docId/slice" element={<SlicingPage />} />
+      <Route path="/document/:docId" element={<Where />} />
+      <Route path="/cases/:caseId" element={<Where />} />
+      <Route path="/triage" element={<Where />} />
     </Routes>,
   )
+  return fetch
+}
+
+const FROM_TRIAGE = {
+  pathname: '/document/113/slice',
+  state: { from: '/triage?bundle=batch-42&doc=113' },
+}
+
+async function confirmSplit() {
   const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: /^Confirm/ }))
+}
+
+test('splits an existing document and posts to its confirm route', async () => {
+  const fetch = renderSplit()
   expect(await screen.findByText('Split d-113')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: /^Confirm/ }))
-  await waitFor(() => expect(navigation.leaveTo).toHaveBeenCalledWith('/document/200'))
+  await confirmSplit()
+  await waitFor(() => expect(screen.getByTestId('where')).toBeVisible())
   const post = fetch.mock.calls.map(([x]) => x).find((x) => x.method === 'POST')
   expect(new URL(post?.url ?? '').pathname).toBe('/api/v1/slicing/documents/113/confirm')
 })
 
-test('a document that carries your own work is not replaced, and says why', async () => {
-  vi.spyOn(navigation, 'leaveTo').mockImplementation(() => {})
-  stubApi({
-    'GET /api/v1/slicing/documents/113': {
-      body: { ...view, batch_id: null, document_id: 113 },
+test('a split started in triage returns to the same expanded bundle, without the deleted doc', async () => {
+  renderSplit(FROM_TRIAGE)
+  await confirmSplit()
+  expect(await screen.findByTestId('where')).toHaveTextContent(/^\/triage\?bundle=batch-42 /)
+})
+
+test('a triage origin keeps its other parameters and a doc= of another document', async () => {
+  renderSplit({
+    pathname: '/document/113/slice',
+    state: { from: '/triage?bundle=batch-42&doc=900&case=ADV-1' },
+  })
+  await confirmSplit()
+  expect(await screen.findByTestId('where')).toHaveTextContent(
+    /^\/triage\?bundle=batch-42&doc=900&case=ADV-1 /,
+  )
+})
+
+test('a split started in the HUD does not land on the deleted document', async () => {
+  renderSplit({ pathname: '/document/113/slice', state: { from: '/document/113' } })
+  await confirmSplit()
+  expect(await screen.findByTestId('where')).toHaveTextContent(/^\/triage /)
+})
+
+test("a split started in the HUD goes to the HUD's own origin when it was passed along", async () => {
+  renderSplit({
+    pathname: '/document/113/slice',
+    state: { from: '/document/113', hudFrom: '/triage?bundle=batch-42&doc=113' },
+  })
+  await confirmSplit()
+  expect(await screen.findByTestId('where')).toHaveTextContent(/^\/triage\?bundle=batch-42 /)
+})
+
+test('without an origin a confirmed split returns to triage', async () => {
+  renderSplit()
+  await confirmSplit()
+  expect(await screen.findByTestId('where')).toHaveTextContent(/^\/triage /)
+})
+
+test('an origin that is not an in-app path is ignored', async () => {
+  for (const from of ['https://evil.example/x', '//evil.example/x', '/\\evil.example']) {
+    renderSplit({ pathname: '/document/113/slice', state: { from } })
+    await confirmSplit()
+    expect(await screen.findByTestId('where')).toHaveTextContent(/^\/triage /)
+    cleanup()
+  }
+})
+
+test('Keep as one returns to the origin', async () => {
+  const fetch = renderSplit(FROM_TRIAGE, {}, true)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: /Keep as one/ }))
+  expect(await screen.findByTestId('where')).toHaveTextContent(
+    /^\/triage\?bundle=batch-42&doc=113 /,
+  )
+  const post = fetch.mock.calls.map(([x]) => x).find((x) => x.method === 'POST')
+  expect(new URL(post?.url ?? '').pathname).toBe('/api/v1/slicing/documents/113/keep')
+})
+
+test('Keep as one without an origin returns to the document', async () => {
+  renderSplit(undefined, {}, true)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: /Keep as one/ }))
+  expect(await screen.findByTestId('where')).toHaveTextContent(/^\/document\/113 /)
+})
+
+test('Keep as one from the HUD hands the HUD its own origin back', async () => {
+  renderSplit(
+    {
+      pathname: '/document/113/slice',
+      state: { from: '/document/113', hudFrom: '/triage?bundle=batch-42&doc=113' },
     },
+    {},
+    true,
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: /Keep as one/ }))
+  expect(await screen.findByTestId('where')).toHaveTextContent(
+    '/document/113 {"from":"/triage?bundle=batch-42&doc=113"}',
+  )
+})
+
+test('Escape returns to the origin', async () => {
+  renderSplit(FROM_TRIAGE)
+  await screen.findByText('Split d-113')
+  const user = userEvent.setup()
+  await user.keyboard('{Escape}')
+  expect(await screen.findByTestId('where')).toHaveTextContent(
+    /^\/triage\?bundle=batch-42&doc=113 /,
+  )
+})
+
+test('the breadcrumb names where it leads and goes there', async () => {
+  renderSplit(FROM_TRIAGE)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('link', { name: 'Triage ›' }))
+  expect(await screen.findByTestId('where')).toHaveTextContent(
+    /^\/triage\?bundle=batch-42&doc=113 /,
+  )
+})
+
+test('the breadcrumb of a split started in a case names the case', async () => {
+  renderSplit({ pathname: '/document/113/slice', state: { from: '/cases/ADV-024-A' } })
+  expect(await screen.findByRole('link', { name: 'ADV-024-A ›' })).toHaveAttribute(
+    'href',
+    '/cases/ADV-024-A',
+  )
+})
+
+test('the breadcrumb without an origin leads to the document', async () => {
+  renderSplit()
+  expect(await screen.findByRole('link', { name: 'd-113 ›' })).toHaveAttribute(
+    'href',
+    '/document/113',
+  )
+})
+
+test('a document that carries your own work is not replaced, and says why', async () => {
+  renderSplit(FROM_TRIAGE, {
     'POST /api/v1/slicing/documents/113/confirm': {
       status: 409,
       body: {
@@ -239,51 +374,13 @@ test('a document that carries your own work is not replaced, and says why', asyn
       },
     },
   })
-  renderAt(
-    '/document/113/slice',
-    <Routes>
-      <Route path="/document/:docId/slice" element={<SlicingPage />} />
-    </Routes>,
-  )
-  const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: /^Confirm/ }))
+  await confirmSplit()
   expect(await screen.findByText(/your own work attached: pins/)).toBeVisible()
-  expect(navigation.leaveTo).not.toHaveBeenCalled()
-})
-
-test('a held packet can be kept as one document from its split review', async () => {
-  vi.spyOn(navigation, 'leaveTo').mockImplementation(() => {})
-  const fetch = stubApi({
-    'GET /api/v1/slicing/documents/113': {
-      body: { ...view, batch_id: null, document_id: 113, held_for_split: true },
-    },
-    'POST /api/v1/slicing/documents/113/keep': { body: { document_id: 113 } },
-  })
-  renderAt(
-    '/document/113/slice',
-    <Routes>
-      <Route path="/document/:docId/slice" element={<SlicingPage />} />
-    </Routes>,
-  )
-  const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: /Keep as one/ }))
-  await waitFor(() => expect(navigation.leaveTo).toHaveBeenCalledWith('/document/113'))
-  const post = fetch.mock.calls.map(([x]) => x).find((x) => x.method === 'POST')
-  expect(new URL(post?.url ?? '').pathname).toBe('/api/v1/slicing/documents/113/keep')
+  expect(screen.queryByTestId('where')).toBeNull()
 })
 
 test('a document that is not held offers no keep button', async () => {
-  stubApi({
-    'GET /api/v1/slicing/documents/113': {
-      body: { ...view, batch_id: null, document_id: 113, held_for_split: false },
-    },
-  })
-  renderAt(
-    '/document/113/slice',
-    <Routes>
-      <Route path="/document/:docId/slice" element={<SlicingPage />} />
-    </Routes>,
-  )
+  renderSplit()
   await screen.findByText('Split d-113')
   expect(screen.queryByRole('button', { name: /Keep as one/ })).toBeNull()
 })

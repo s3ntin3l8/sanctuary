@@ -4,10 +4,9 @@ import { expect, test, vi } from 'vitest'
 
 import { documentReview, triageBundle, triageView } from '../../test/fixtures'
 import { renderAt, stubApi } from '../../test/render'
-import { useLocation } from 'react-router'
+import { Route, Routes, useLocation } from 'react-router'
 
-import * as navigation from '../../navigation'
-
+import { SlicingPage } from '../slicing/SlicingPage'
 import { TriagePage } from './TriagePage'
 
 function Search() {
@@ -239,23 +238,78 @@ test('expanding a row shows the bundle tree and the review panel', async () => {
   expect(screen.getByRole('button', { name: '🚩 Lies' })).toHaveAttribute('aria-pressed', 'true')
 })
 
+const sliceView = {
+  batch_id: null,
+  document_id: 2211,
+  subject: 'ib-0042',
+  status: 'ready',
+  page_count: 2,
+  pages: [1, 2].map((p) => ({
+    page: p,
+    text_head: `head ${p}`,
+    text_tail: `tail ${p}`,
+    has_thumbnail: false,
+  })),
+  proposed_cuts: [],
+  error: null,
+}
+
+function renderTriageWithSplit(path: string) {
+  renderAt(
+    path,
+    <Routes>
+      <Route
+        path="/triage"
+        element={
+          <>
+            <TriagePage />
+            <Search />
+          </>
+        }
+      />
+      <Route path="/document/:docId/slice" element={<SlicingPage />} />
+    </Routes>,
+  )
+}
+
 test('a multi-page PDF can be split into documents from its review header', async () => {
-  vi.spyOn(navigation, 'leaveTo').mockImplementation(() => {})
   const fetch = stub({
     'POST /api/v1/slicing/documents/2211': {
-      body: { document_id: 2211, status: 'preparing', page_count: 12, pages: [] },
+      body: { ...sliceView, status: 'preparing', pages: [] },
     },
+    'GET /api/v1/slicing/documents/2211': { body: sliceView },
   })
-  renderAt('/triage', <TriagePage />)
+  renderTriageWithSplit('/triage')
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: /ib-0042/ }))
   await user.click(await screen.findByRole('button', { name: /Split/ }))
-  await waitFor(() => expect(navigation.leaveTo).toHaveBeenCalledWith('/document/2211/slice'))
+  expect(await screen.findByText('Split d-2211')).toBeVisible()
   expect(
     fetch.mock.calls.some(
       ([r]) => r.method === 'POST' && r.url.endsWith('/slicing/documents/2211'),
     ),
   ).toBe(true)
+})
+
+test('splitting from triage returns to the same expanded bundle, without the deleted document', async () => {
+  const fetch = stub({
+    'POST /api/v1/slicing/documents/2211': { body: sliceView },
+    'GET /api/v1/slicing/documents/2211': { body: sliceView },
+    'POST /api/v1/slicing/documents/2211/confirm': { body: { document_ids: [3001, 3002] } },
+  })
+  renderTriageWithSplit('/triage?bundle=batch-42&doc=2211')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: /Split/ }))
+  await user.click(await screen.findByRole('button', { name: /^Confirm/ }))
+  // back in triage, the bundle is still open and nothing points at document 2211
+  await waitFor(() => expect(screen.queryByText('Split d-2211')).toBeNull())
+  expect(await screen.findByTestId('search')).toHaveTextContent('bundle=batch-42')
+  expect(screen.getByTestId('search')).not.toHaveTextContent('doc=2211')
+  expect(screen.getByRole('button', { name: /ib-0042/ })).toBeVisible()
+  const triageCalls = () =>
+    fetch.mock.calls.filter(([r]) => r.method === 'GET' && r.url.includes('/api/v1/triage')).length
+  // the bundle list was fetched again (no full page load any more)
+  await waitFor(() => expect(triageCalls()).toBeGreaterThan(1))
 })
 
 test('a PDF that looks like several letters says where they start and offers the split', async () => {
@@ -830,13 +884,13 @@ function heldView(heldIds: number[]) {
 }
 
 test('a bundle with a held packet offers Split and Keep as one as icon actions', async () => {
-  vi.spyOn(navigation, 'leaveTo').mockImplementation(() => {})
   const fetch = stub({
     'GET /api/v1/triage': { body: heldView([2211]) },
     'POST /api/v1/slicing/documents/2211/keep': { body: { document_id: 2211 } },
-    'POST /api/v1/slicing/documents/2211': { body: {} },
+    'POST /api/v1/slicing/documents/2211': { body: sliceView },
+    'GET /api/v1/slicing/documents/2211': { body: sliceView },
   })
-  renderAt('/triage', <TriagePage />)
+  renderTriageWithSplit('/triage')
   const user = userEvent.setup()
   const row = (await screen.findByText('Klageerwiderung')).closest('li')
   if (!row) throw new Error('row')
@@ -857,7 +911,7 @@ test('a bundle with a held packet offers Split and Keep as one as icon actions',
     ).toBe(true),
   )
   await user.click(within(row).getByRole('button', { name: 'Split' }))
-  await waitFor(() => expect(navigation.leaveTo).toHaveBeenCalledWith('/document/2211/slice'))
+  expect(await screen.findByText('Split d-2211')).toBeVisible()
 })
 
 test('with two held packets the row asks for no decision itself', async () => {
