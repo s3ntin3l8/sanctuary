@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import {
   slicingBase,
@@ -10,13 +10,13 @@ import {
   type SliceScope,
 } from '../../api/triage'
 import type { Schemas } from '../../api/client'
-import { leaveTo } from '../../navigation'
 import { Badge } from '../../ui/Badge'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { QueryState } from '../../ui/QueryState'
 import { useToast } from '../../ui/toast'
 import { PageViewer } from './PageViewer'
+import { appPath, crumbLabel, isHudPath, type SplitOrigin, withoutDoc } from './origin'
 
 type Kind = Schemas['SliceCut']['kind']
 
@@ -40,7 +40,24 @@ export function SlicingPage() {
   const [cursor, setCursor] = useState(1)
   const [viewing, setViewing] = useState<number | null>(null)
   const view = query.data
-  const backTo = scope.kind === 'document' ? `/document/${scope.id}` : '/triage'
+  // A split of a document goes back to the view that started it (router state, set by the Split
+  // button); without one the HUD is the way back and a finished split ends in triage.
+  const navigate = useNavigate()
+  const state = useLocation().state as SplitOrigin | null
+  const origin = scope.kind === 'document' ? appPath(state?.from) : null
+  const hudFrom = appPath(state?.hudFrom)
+  const backTo = scope.kind === 'document' ? (origin ?? `/document/${scope.id}`) : '/triage'
+  // A HUD the user came from keeps its own way back.
+  const backState = isHudPath(backTo) && hudFrom ? ({ from: hudFrom } satisfies SplitOrigin) : null
+  // The split deletes the document: never return to its HUD or to a `doc=` pointing at it.
+  const afterSplit =
+    scope.kind === 'document'
+      ? withoutDoc(
+          origin !== null && !isHudPath(origin, scope.id) ? origin : (hudFrom ?? '/triage'),
+          scope.id,
+        )
+      : '/triage'
+  const leaveBack = () => navigate(backTo, { state: backState })
 
   useEffect(() => {
     document.title = 'Slicing review | The Sanctuary'
@@ -84,7 +101,7 @@ export function SlicingPage() {
       else if (e.key.toLowerCase() === 'a') setKind(cursor, 'attachment')
       else if (e.key.toLowerCase() === 'd') toggleDiscard(cursor + 1)
       else if (e.key === 'Enter' && !confirm.isPending) submit()
-      else if (e.key === 'Escape') leaveTo(backTo)
+      else if (e.key === 'Escape') leaveBack()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -99,11 +116,7 @@ export function SlicingPage() {
       {
         onSuccess: (r) => {
           toast(`${r.document_ids.length} document(s) queued`)
-          leaveTo(
-            scope.kind === 'document' && r.document_ids[0] !== undefined
-              ? `/document/${r.document_ids[0]}`
-              : '/triage',
-          )
+          navigate(afterSplit)
         },
         onError: (e) => toast(e.message, 'error'),
       },
@@ -168,9 +181,13 @@ export function SlicingPage() {
     <div className="flex min-h-full flex-col">
       <header className="flex items-center gap-4 border-b border-line bg-panel px-6 py-4">
         <div>
-          <a href={backTo} className="font-mono text-[11px] text-muted hover:underline">
-            {scope.kind === 'document' ? `d-${scope.id} ›` : 'Triage ›'}
-          </a>
+          <Link
+            to={backTo}
+            state={backState}
+            className="font-mono text-[11px] text-muted hover:underline"
+          >
+            {crumbLabel(backTo)}
+          </Link>
           <h1 className="font-display text-[22px] font-extrabold tracking-tight">
             {scope.kind === 'document' ? `Split d-${scope.id}` : `Slice scan #${scope.id}`}
           </h1>
@@ -188,7 +205,7 @@ export function SlicingPage() {
               title="Keep this PDF as one document; the email's processing continues"
               onClick={() =>
                 keep.mutate(scope.id, {
-                  onSuccess: () => leaveTo(backTo),
+                  onSuccess: leaveBack,
                   onError: (e) => toast(e.message, 'error'),
                 })
               }
@@ -289,9 +306,9 @@ export function SlicingPage() {
         {view.status === 'done' && (
           <p className="text-[12px] text-muted">
             This scan has already been sliced.{' '}
-            <a href="/triage" className="text-tealink hover:underline">
+            <Link to="/triage" className="text-tealink hover:underline">
               Back to triage
-            </a>
+            </Link>
             .
           </p>
         )}

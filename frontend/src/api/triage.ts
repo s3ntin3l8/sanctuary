@@ -567,6 +567,7 @@ export function useSlicing(scope: SliceScope) {
 }
 
 export function useSlicingConfirm(scope: SliceScope) {
+  const queryClient = useQueryClient()
   return useMutation<S['SlicingConfirmed'], ApiError, S['SlicingConfirm']>({
     mutationFn: (body) =>
       unwrap(
@@ -574,6 +575,14 @@ export function useSlicingConfirm(scope: SliceScope) {
           ? api.POST('/api/v1/slicing/{batch_id}/confirm', { ...batchPath(scope.id), body })
           : api.POST('/api/v1/slicing/documents/{doc_id}/confirm', { ...docPath(scope.id), body }),
       ),
+    // The source is gone and its parts are new: the page navigates by router, so refresh what
+    // a full page load used to.
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ['slicing', scope.kind, scope.id] })
+      for (const key of ['triage', 'case', 'document', 'shell', 'worker-queue']) {
+        queryClient.invalidateQueries({ queryKey: [key] })
+      }
+    },
   })
 }
 

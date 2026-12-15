@@ -1,5 +1,5 @@
 import { type FormEvent, Fragment, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 
 import type { Schemas } from '../../api/client'
 import {
@@ -18,7 +18,6 @@ import {
 } from '../../api/triage'
 import { formatEur } from '../../format'
 import { formatIsoDate, formatShortDate } from '../../time'
-import { leaveTo } from '../../navigation'
 import { AgentBadge } from '../../ui/AgentBadge'
 import { Badge, type Tone } from '../../ui/Badge'
 import { Button } from '../../ui/Button'
@@ -28,6 +27,8 @@ import { Modal } from '../../ui/Modal'
 import { QueryState } from '../../ui/QueryState'
 import { TextField } from '../../ui/TextField'
 import { useToast } from '../../ui/toast'
+import type { SplitOrigin } from '../slicing/origin'
+import type { HudOrigin } from './useOpenDocument'
 import { useDocumentFindings } from '../../api/reviewFindings'
 import { CATEGORIES, STATUS_TONE } from '../costs/labels'
 import { FindingList, useVerifierModel, VerifyButton } from './SecondOpinion'
@@ -230,6 +231,8 @@ function PacketHint({ review }: { review: Review }) {
 export function SplitButton({ docId, compact = false }: { docId: number; compact?: boolean }) {
   const start = useStartDocumentSlicing()
   const toast = useToast()
+  const navigate = useNavigate()
+  const { pathname, search, state } = useLocation()
   return (
     <Button
       variant="secondary"
@@ -239,7 +242,14 @@ export function SplitButton({ docId, compact = false }: { docId: number; compact
       title="Cut this PDF into separate documents"
       onClick={() =>
         start.mutate(docId, {
-          onSuccess: () => leaveTo(`/document/${docId}/slice`),
+          // The review returns to where the split was started (a HUD also hands over its own origin).
+          onSuccess: () =>
+            navigate(`/document/${docId}/slice`, {
+              state: {
+                from: pathname + search,
+                hudFrom: (state as HudOrigin | null)?.from,
+              } satisfies SplitOrigin,
+            }),
           onError: (e) => toast(e.message, 'error'),
         })
       }

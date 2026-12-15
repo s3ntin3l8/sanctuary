@@ -11,7 +11,11 @@ import { ToastProvider } from '../ui/toast'
  * Render a page inside the providers the app gives it, at `path`.
  * Pass `layout` to render `ui` as that layout's outlet child.
  */
-export function renderAt(path: string, ui: ReactElement, layout?: ReactElement) {
+export function renderAt(
+  path: string | { pathname: string; search?: string; state?: unknown },
+  ui: ReactElement,
+  layout?: ReactElement,
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
