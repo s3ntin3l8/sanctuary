@@ -2,7 +2,7 @@
 ask the opt-in verifier for them.
 
 Findings are written by agents over MCP (``review_output``) and by the verifier
-model (``POST .../verify``, and after CLAIMS when it is on); only the user
+model (``POST .../verify``, and after CLAIMS ends when it is on); only the user
 resolves them, here.
 """
 
