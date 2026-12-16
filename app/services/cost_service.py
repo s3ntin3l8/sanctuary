@@ -366,22 +366,11 @@ def _family_tombstone(
 ) -> LegalCost | None:
     """A removed automatic row of the family booking what ``row`` would: the
     user took this invoice out of the ledger, so no sibling books it again."""
-    from app.services.family_context import family_members
-
-    removed = _family_rows(doc, db, cover=None, dismissed=True)
-    for other in removed:
+    for other in _family_rows(doc, db, cover=None, dismissed=True):
         if other.category == row.category and _same_amount(
             other.amount_gross, row.amount_gross
         ):
             return other
-    if doc.role == DocumentRole.COVER_LETTER:
-        # Nor does a cover letter ask again for part of a removed enclosed bill.
-        enclosed = {
-            m.id for m in family_members(db, doc) if m.role != DocumentRole.COVER_LETTER
-        }
-        for other in removed:
-            if other.source_document_id in enclosed and _repeats_bill(doc, row, other):
-                return other
     return None
 
 

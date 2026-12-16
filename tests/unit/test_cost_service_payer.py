@@ -89,13 +89,35 @@ def test_rerun_keeps_touched_row_unchanged(db_session, sample_case, touch):
 
 
 @pytest.mark.unit
-def test_enricher_passes_payer_on(db_session, sample_case):
+@pytest.mark.parametrize("payer,booked", [("Opposing", 0), ("user", 1)])
+def test_enricher_passes_payer_on(db_session, sample_case, payer, booked):
     doc = _doc(db_session, sample_case)
     result = DocumentEnrichment.model_validate(
-        {"cost_delta": {**SIGNAL, "direction": "outgoing", "payer": "Opposing"}}
+        {"cost_delta": {**SIGNAL, "direction": "outgoing", "payer": payer}}
     ).model_dump()
     _apply_enrichment(doc, result, db=db_session)
-    assert _rows(db_session) == []
+    assert len(_rows(db_session)) == booked
+
+
+@pytest.mark.unit
+def test_removing_a_row_clears_offset_links(db_session, sample_case):
+    doc = _doc(db_session, sample_case)
+    row = materialize_cost_signal(doc, SIGNAL, db_session)
+    advance = LegalCost(
+        case_id=sample_case.id,
+        category=row.category,
+        title="Vorschuss",
+        amount_net=50.0,
+        amount_gross=50.0,
+        offsets_cost_id=row.id,
+    )
+    db_session.add(advance)
+    db_session.commit()
+    materialize_cost_signal(doc, {**SIGNAL, "payer": "opposing"}, db_session)
+    db_session.commit()
+    db_session.refresh(advance)
+    assert _rows(db_session) == [advance]
+    assert advance.offsets_cost_id is None
 
 
 @pytest.mark.unit
@@ -144,16 +166,6 @@ def test_unrelated_cover_bill_still_books(db_session, sample_case, bill_first):
         materialize_cost_signal(doc, signal, db_session)
     db_session.commit()
     assert sorted(r.amount_gross for r in _rows(db_session)) == [300.0, 900.0]
-
-
-@pytest.mark.unit
-def test_removed_bill_is_not_rebooked_in_part(db_session, sample_case):
-    cover, encl = _family(db_session, sample_case)
-    bill = materialize_cost_signal(encl, BILL, db_session)
-    remove_cost(db_session, bill)
-    db_session.commit()
-    assert materialize_cost_signal(cover, PART, db_session) is bill
-    assert _rows(db_session) == [bill]
 
 
 @pytest.mark.unit
