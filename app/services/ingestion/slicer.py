@@ -99,8 +99,11 @@ def _ocr_page_text(image: Image.Image) -> str:
 
 _RE_PAGE_NUM = re.compile(r"\b(?:Seite\s+)?(\d+)\s*(?:/|von)\s*(\d+)\b", re.IGNORECASE)
 # Number, register letters, running number, year. No boundary after the year: a
-# suffix may be glued to it ("26 UF 288/26e").
-_RE_AZ = re.compile(r"\b(\d+)\s*([A-Za-z]+)\s*(\d+)/(\d{4}|\d{2})(?!\d)")
+# suffix may be glued to it ("26 UF 288/26e"). Dashes beside the register and
+# spaces around the slash are spellings normalize_az_court accepts too.
+_RE_AZ = re.compile(
+    r"\b(\d+)(?:\s*-)?\s*([A-Za-z]+)(?:\s*-)?\s*(\d+)\s*/\s*(\d{4}|\d{2})(?!\d)"
+)
 # OCR often glues a date to the file number behind it ("26.07.2024002 F 123/24").
 _RE_FULL_DATE = re.compile(r"(?<!\d)\d{1,2}\.\d{1,2}\.\d{4}")
 _RE_ENCLOSURE = re.compile(r"\b(?:Anlage|Annex|Anhang)\s*[A-Z0-9]*\b", re.IGNORECASE)

@@ -140,6 +140,9 @@ def _order(page_2_az):
         "002 F 123/2024",
         "002 F 123/24 E",
         "002 F 123/24e",
+        "002 F 123/ 24",
+        "002 F 123 /24",
+        "002-F-123/24",
     ],
 )
 def test_the_same_file_number_written_differently_is_not_another_letter(page_2_az):
@@ -155,6 +158,8 @@ def test_the_same_file_number_written_differently_is_not_another_letter(page_2_a
         "002 F 123/25",
         "3 XVII 123/24",
         "002 F 124/24e",
+        "002 F 124/ 24",
+        "002-F-124/24",
     ],
 )
 def test_another_file_number_is_still_another_letter(page_2_az):
