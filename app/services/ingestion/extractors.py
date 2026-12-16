@@ -1,6 +1,6 @@
 import re
 from datetime import UTC, datetime
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 from app.models.enums import CaseType, ProceedingCourtLevel
 from app.services.content_text import strip_image_lines
@@ -42,6 +42,9 @@ FILENAME_CASE_ID_PATTERNS = [
     re.compile(r"\b(REF-\d{3,4}-\d{1,3})\b", re.IGNORECASE),
     re.compile(r"\b(\d{4}-CV-\d{4,6})\b", re.IGNORECASE),
 ]
+
+
+DatePresence = Literal["text", "birthdate", "absent"]
 
 
 class ExtractionResult(TypedDict):
@@ -181,11 +184,23 @@ def _blank_labelled_birthdate(match: re.Match[str]) -> str:
     before, after = match.group("before"), match.group("after")
     if before is None and after is None:
         return match.group(0)
+    if before:
+        text, start = match.string, match.start()
+        label_end = len(text[:start].rstrip(_LABEL_SEPARATORS))
+        # "Datum: 03.02.2026 Geburtsdatum ..." says whose the date in front is.
+        # With no value after the birth label the date may as well be its own
+        # ("Datum:\n06.09.1981 Geburtsdatum"), so then only on the same line.
+        label = _field_label(text, start)
+        if (
+            label is not None
+            and _DOCUMENT_DATE_LABEL_RE.search(label)
+            and (after or "\n" not in text[label_end:start])
+        ):
+            return before + " "
     # "Label: <date>" says which date is meant; a date in front of it is another
-    # one ("Datum: 03.02.2026\nGeburtsdatum: ..."). Without a colon either side
-    # could be the birth date: blank both, no date is better than a wrong one.
-    # So does a line break between the date in front and a label on whose line the
-    # date follows ("| Datum | 03.02.2026 |\n| Geburtsdatum | 12.09.1980 |").
+    # one. Without a colon either side could be the birth date: blank both, no
+    # date is better than a wrong one. So does a line break between the date in
+    # front and a label on whose line the date follows.
     if before and after and (":" in after or ("\n" in before and "\n" not in after)):
         return before + " "
     return " "
@@ -236,9 +251,12 @@ def date_in_text(day: datetime, content: str) -> bool:
     return _date_written(day, _strip_birthdates(content))
 
 
-def date_is_only_birthdate(day: datetime, content: str) -> bool:
-    """Whether ``content`` writes ``day``, but only as somebody's date of birth."""
-    return _date_written(day, content or "") and not date_in_text(day, content)
+def date_presence(day: datetime, content: str) -> DatePresence:
+    """How ``content`` writes ``day``: as ``date_in_text`` accepts it ("text"),
+    only as somebody's date of birth ("birthdate"), or not at all ("absent")."""
+    if _date_written(day, _strip_birthdates(content)):
+        return "text"
+    return "birthdate" if _date_written(day, content or "") else "absent"
 
 
 def _date_written(day: datetime, content: str) -> bool:
@@ -350,7 +368,8 @@ def _blank_cited_dates(line: str) -> str:
 
 
 # A date that is the value of a labelled field ("Label: <date>",
-# "| Label: | <date> |"): the label is the text of its line or cell before the colon.
+# "| Label: | <date> |", "| Label | <date> |"): the label is the text of its line or
+# cell before the colon, or the table cell before it.
 _DOCUMENT_DATE_LABEL_RE = re.compile(
     r"(?:(?<![^\W_])(?<!-)(?:datum|stand|(?:ausgestellt|erstellt|gedruckt|eingegangen"
     r"|eingereicht|erhalten|received)(?:\s+(?:am|on))?|dated)"
@@ -358,16 +377,33 @@ _DOCUMENT_DATE_LABEL_RE = re.compile(
     r"|^[\s#*_>-]*date)[\s*_]*$",
     re.IGNORECASE,
 )
+# What may stand between a label and its value.
+_LABEL_SEPARATORS = " \t\r\n\xa0:*#_|"
+
+
+def _field_label(text: str, start: int) -> str | None:
+    """The label of the field whose value begins at ``start``; ``None`` when the
+    date there is not written as a field's value."""
+    before = text[:start].rstrip(" \t\r\n\xa0*#_|")
+    if before.endswith(":"):
+        return re.split(r"[\n|:]", before[:-1])[-1]
+    # A markdown table row without colons: "| Label | <date> |", on one line.
+    cell_end = text[:start].rstrip(" \t\xa0*#_")
+    line = cell_end[cell_end.rfind("\n") + 1 :].lstrip()
+    if not (line.startswith("|") and line.endswith("|")):
+        return None
+    label = line[:-1].split("|")[-1]
+    # A cell with a number is a value of its own (a reference, "Az. 5 C 1/26").
+    if any(char.isdigit() for char in label):
+        return None
+    return label if any(char.isalpha() for char in label) else None
 
 
 def _is_other_field_value(text: str, start: int) -> bool:
     """Whether the date at ``start`` belongs to a field that does not date the
     document ("Beginn der Beschäftigung: 01.03.2015")."""
-    before = text[:start].rstrip(" \t\r\n\xa0*#_|")
-    if not before.endswith(":"):
-        return False
-    label = re.split(r"[\n|:]", before[:-1])[-1]
-    return not _DOCUMENT_DATE_LABEL_RE.search(label)
+    label = _field_label(text, start)
+    return label is not None and not _DOCUMENT_DATE_LABEL_RE.search(label)
 
 
 def _filename_date(filename: str) -> datetime | None:

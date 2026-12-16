@@ -9,6 +9,7 @@ from app.models.database import Case
 from app.services.ai_summary import enrich_document_with_ai
 from app.services.ingestion.extractors import (
     date_in_text,
+    date_presence,
     extract_issued_date,
     extract_sender,
     normalize_internal_id,
@@ -686,3 +687,55 @@ def test_qualified_birth_labels(content):
 def test_document_date_survives_a_birth_date_below(content):
     assert extract_issued_date(content, "scan.pdf")["value"] == _day(2026, 2, 3)
     assert date_in_text(_day(2026, 2, 3), content)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Datum: 03.02.2026 Geburtsdatum 12.09.1980",
+        "Rechnungsdatum: 03.02.2026 Geburtsdatum 12.09.1980",
+        "Datum: 03.02.2026\nGeburtsdatum:",
+        "Datum: 03.02.2026\nGeburtsdatum: 12/09/1980",
+        "| Datum | 03.02.2026 | Geburtsdatum |",
+        "**Datum:** 03.02.2026\nGeburtsdatum: siehe Akte",
+    ],
+)
+def test_anchored_date_in_front_of_a_birth_label_is_kept(content):
+    assert extract_issued_date(content, "x.pdf")["value"] == _day(2026, 2, 3)
+    assert date_in_text(_day(2026, 2, 3), content)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Datum:\n06.09.1981 Geburtsdatum",
+        "Name: 06.09.1981 Geburtsdatum",
+        "| Geburtsdatum | 12.09.1980 |\n| Beginn der Beschäftigung | 01.03.2015 |",
+        "| **Eintritt** | **01.03.2015** |",
+    ],
+)
+def test_unlabelled_or_table_field_dates_are_not_picked(content):
+    assert extract_issued_date(content, "scan.pdf")["value"] is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "| Stand | 03.02.2026 |",
+        "| Date | 03.02.2026 |",
+        "| 03.02.2026 | Betrag |",
+    ],
+)
+def test_table_cell_date_still_picked(content):
+    assert extract_issued_date(content, "x.pdf")["value"] == _day(2026, 2, 3)
+
+
+@pytest.mark.unit
+def test_date_presence():
+    text = "Geburtsdatum: 12.09.1980\nDatum: 03.02.2026"
+    assert date_presence(_day(2026, 2, 3), text) == "text"
+    assert date_presence(_day(1980, 9, 12), text) == "birthdate"
+    assert date_presence(_day(2001, 1, 1), text) == "absent"
