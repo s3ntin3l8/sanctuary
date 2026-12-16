@@ -116,3 +116,62 @@ def test_a_new_extraction_replaces_an_old_flag():
 def _flag(doc):
     service._flag_packet(doc)
     return doc.meta
+
+
+# A two-page order: OCR glues the date to the file number on page 1.
+ORDER_1 = (
+    "**Amtsgericht Musterstadt**\n\nMusterstadt, 26.07.2024002 F 123/24\n\n"
+    "Beschluss\n\nIn der Familiensache ergeht folgende Anordnung."
+)
+
+
+def _order(page_2_az):
+    return {1: ORDER_1, 2: f"{page_2_az}- Seite 2 -\n\nDie Kosten werden aufgehoben."}
+
+
+@pytest.mark.parametrize(
+    "page_2_az",
+    [
+        "002 F 123/24",  # date glued on page 1 only
+        "002F 123/24",
+        "002F123/24",
+        "2 F 123/24",
+        "2 f 123/24",
+        "002 F 123/2024",
+        "002 F 123/24 E",
+        "002 F 123/24e",
+        "002 F 123/ 24",
+        "002 F 123 /24",
+        "002-F-123/24",
+    ],
+)
+def test_the_same_file_number_written_differently_is_not_another_letter(page_2_az):
+    assert likely_document_starts(_order(page_2_az)) == []
+
+
+@pytest.mark.parametrize(
+    "page_2_az",
+    [
+        "002 F 124/24",
+        "003 F 123/24",
+        "002 UF 123/24",
+        "002 F 123/25",
+        "3 XVII 123/24",
+        "002 F 124/24e",
+        "002 F 124/ 24",
+        "002-F-124/24",
+    ],
+)
+def test_another_file_number_is_still_another_letter(page_2_az):
+    assert likely_document_starts(_order(page_2_az)) == [2]
+
+
+@pytest.mark.parametrize(
+    "page_2",
+    [
+        "Amtsgericht Musterstadt\n\n002 F 123/24\n\nBeschluss",
+        "002 F 123/24\n\nÜbertragungsnachweis",
+    ],
+)
+def test_other_start_cues_count_although_the_file_number_is_the_same(page_2):
+    assert likely_document_starts({1: ORDER_1, 2: page_2}) == [2]
