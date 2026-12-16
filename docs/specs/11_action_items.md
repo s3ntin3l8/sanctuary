@@ -16,7 +16,7 @@ Companion document to `docs/specs/00_vision.md` §6 and `docs/specs/02_dashboard
 | `ActionItemStatus` enum — `open`, `completed`, `dismissed` | ✅ |
 | Frist extraction at ingest (AI analysis, `batch_analyzer.py`) | ✅ |
 | Court-date extraction at enrichment (Phase 4) | ✅ |
-| Deadlines panel — `frontend/src/features/cases/dashboard/Rail.tsx` (open items from `CaseDetail.action_items`, mine/all addressee toggle, 6-item cap) | ✅ |
+| Deadlines panel — `frontend/src/features/cases/dashboard/Rail.tsx` (open items from `CaseDetail.action_items`, mine/all addressee toggle, resolution hints, 6-item cap with "show all") | ✅ |
 | Open / completed / all tabs and Next Deadline sub-section | — (not in the SPA; `Rail.tsx` lists open items only) |
 | Source-document link per item (item title opens the inline Review panel for the source document) | ✅ |
 | `PATCH /api/v1/action-items/{item_id}` — complete / reopen / dismiss (`useCaseActionStatus` in `frontend/src/api/caseDetail.ts`) | ✅ |
@@ -138,13 +138,24 @@ Returns the updated `CaseActionItem`; `useCaseActionStatus` invalidates the case
 
 **Filter:** open items only; a `mine | all` toggle (local state, no round-trip) hides items addressed to someone other than the user.
 
+**Order:** open items without a resolution hint come first, then the hinted ones; each group keeps the API's due-date order.
+
+**Resolution hint** (`action_item_service.resolution_hints`, computed on read, never stored; the status stays `open`):
+
+| `kind` | When | Row shows |
+|---|---|---|
+| `answered` | past `deadline` / `response_required` / `filing_required` for `user` or nobody; a document of the user's side `replies_to` the source document or a member of its family, dated on or after it | "Answered by <title>", linked to that document, "(after the due date)" when late |
+| `event_passed` | past `court_date` | "Hearing has passed" |
+
+Only documents the reader may see count; over MCP (`get_case`, `list_action_items`) that means the token's scope.
+
 **Item row:**
-- Relative due date (`formatDueRelative`, red when `is_overdue`) + absolute date
+- Relative due date (`formatDueRelative`, red when `is_overdue` and there is no hint; left out on a hinted item) + absolute date
 - Addressee chip when the item is not addressed to the user
 - ✓ / × buttons (`can_edit` only) → `useCaseActionStatus`
 - Title — a button that opens the inline Review panel (`?view=review`, `DocumentReview.tsx`) for the source document when `source_document_id` is set, plain text otherwise; the full-screen HUD is one step further via "Open HUD"
 
-**6-item cap:** the rail shows the six soonest open items; the type badge, completed/all tabs and the Next Deadline sub-section of the pre-migration panel are not in the SPA.
+**6-item cap:** the rail shows the first six items in that order, with "N more — show all" for the rest. The type badge, completed/all tabs and the Next Deadline sub-section of the pre-migration panel are not in the SPA.
 
 ---
 
@@ -276,7 +287,8 @@ Until the signal list is populated, no Case Clock section renders in the rail.
 **Automated:**
 - `tests/integration/test_v1_case_dashboard.py` — `PATCH /api/v1/action-items/{item}` returns 404 for a viewer share; `tests/integration/test_v1_documents.py` — the status round-trip.
 - `tests/unit/test_intelligence_action_items.py`, `tests/unit/test_action_items_gate.py` — extraction.
-- No vitest coverage of the Deadlines rail yet.
+- `tests/integration/test_resolution_hints.py`, `tests/agent_mcp/test_analysis.py` — resolution hints and their scope.
+- `frontend/src/features/cases/dashboard/Rail.test.tsx` — order, hint text and "show all".
 
 ---
 

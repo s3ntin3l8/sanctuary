@@ -88,7 +88,14 @@ _OVERVIEW_EXCLUDE = {
 def get_case(db: Session, p: McpPrincipal, case_id: str) -> dict[str, Any]:
     case = p.require_case(db, case_id)
     detail = case_overview_service.build_case_detail(
-        db, p.user, case, active_proceeding_id=None, last_visit=None
+        db,
+        p.user,
+        case,
+        active_proceeding_id=None,
+        last_visit=None,
+        can_read=lambda owner_id, case_id: p.can_read_object(
+            db, owner_id=owner_id, case_id=case_id
+        ),
     )
     out = detail.model_dump(mode="json", exclude=_OVERVIEW_EXCLUDE)
     out["case_id"] = out.pop("id")
