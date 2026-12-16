@@ -12,7 +12,10 @@ Lawyer fees (RVG):
   Plus €20 Auslagenpauschale (VV RVG Nr. 7002) and 19% VAT.
 
 Court fees (GKG/FamGKG):
-  base_fee × multiplier (no VAT on court fees).
+  base_fee from the court table × multiplier (no VAT on court fees).
+
+Both tables are the current ones; the older tables for mandates and proceedings
+from before June 2025 are not modelled.
 
 Allocation dict keys:
   own_court_share    — fraction of court fees we pay (0.0–1.0)
@@ -28,7 +31,7 @@ from __future__ import annotations
 
 from app.models.enums import CaseType, ProceedingCourtLevel
 
-from .gkg_table import gkg_multiplier
+from .gkg_table import gkg_multiplier, lookup_court_base_fee
 from .rvg_table import lookup_base_fee
 
 # (court_level) → (Verfahrensgebühr factor, Terminsgebühr factor)
@@ -82,10 +85,14 @@ def court_fees(
     streitwert: float,
     court_level: ProceedingCourtLevel,
     family_law: bool = False,
+    subject_matter: str | None = None,
 ) -> float:
-    """Compute court fees (GKG / FamGKG) for a Streitwert. Returns EUR (no VAT)."""
-    base = lookup_base_fee(streitwert)
-    multiplier = gkg_multiplier(court_level, family_law)
+    """Compute court fees (GKG / FamGKG) for a Streitwert. Returns EUR (no VAT).
+
+    ``subject_matter`` picks the FamGKG factor of a family case.
+    """
+    base = lookup_court_base_fee(streitwert)
+    multiplier = gkg_multiplier(court_level, family_law, subject_matter)
     return round(base * multiplier, 2)
 
 

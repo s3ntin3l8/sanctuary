@@ -119,8 +119,8 @@ def test_ruling_without_role_gets_winner_and_exposure_drops(
     alloc = _signal(db_session, ruling).allocation
     assert alloc["client_role"] == "winner"
     assert alloc["auto_detected"] is True
-    # own counsel only (a loser would owe 554290 cents, see the rollup tests)
-    assert _exposure(db_session, sample_case.id) == pytest.approx(185045, abs=1)
+    # own counsel only (a loser would owe 477600 cents, see the rollup tests)
+    assert _exposure(db_session, sample_case.id) == pytest.approx(196350, abs=1)
 
 
 @pytest.mark.unit

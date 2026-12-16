@@ -719,7 +719,9 @@ def _build_per_instance_exposure(
             alloc = default_allocation(case_type, proc.court_level)
 
         theo_own = lawyer_fees(streitwert, proc.court_level, is_family)
-        theo_court_raw = court_fees(streitwert, proc.court_level, is_family)
+        theo_court_raw = court_fees(
+            streitwert, proc.court_level, is_family, proc.subject_matter
+        )
 
         own_theoretical = theo_own["gross"]
         court_theoretical = theo_court_raw * alloc["own_court_share"]
@@ -889,6 +891,37 @@ def recompute_split_ruling_exposures(db: Session) -> int:
     }
     db.commit()
     logger.info("Split-ruling exposure recompute covered %d cases", len(case_ids))
+    return len(case_ids)
+
+
+# Set in the app settings by the migration that shipped the corrected fee
+# tables, for a database that already had cases.
+FEE_TOTALS_STALE_KEY = "fee_totals_stale"
+
+
+def recompute_stale_fee_totals(db: Session) -> int:
+    """Recompute the stored totals of every case that is not closed, once.
+
+    Does nothing unless an upgrade flagged the totals as stale. The totals and
+    the cleared flag are committed together, so a failed run is repeated at the
+    next start. Returns the number of cases recomputed.
+    """
+    row = db.query(AppSettings).with_for_update().first()
+    settings = dict(row.settings_json or {}) if row else {}
+    if row is None or not settings.pop(FEE_TOTALS_STALE_KEY, False):
+        db.rollback()  # release the row lock
+        return 0
+
+    case_ids = [
+        case_id
+        for (case_id,) in db.query(Case.id).filter(
+            Case.id != "_TRIAGE", Case.status != CaseStatus.CLOSED
+        )
+    ]
+    for case_id in case_ids:
+        recompute_total_cost_exposure(case_id, db, commit=False)
+    row.settings_json = settings
+    db.commit()
     return len(case_ids)
 
 
