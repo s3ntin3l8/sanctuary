@@ -574,3 +574,85 @@ def test_recent_date_in_a_party_line_is_not_blanked():
     # A date from the last 18 years is not a birth date: the party-line rule leaves it.
     text = "Antragstellerin: Lena Muster, 12.03.2023, Musterweg 1"
     assert date_in_text(_day(2023, 3, 12), text)
+
+
+_PAYSLIP = (
+    "| Geburtsdatum: | 12.09.1980 |\n| Beginn der Beschäftigung: | 01.03.2015 |\n"
+)
+
+
+@pytest.mark.unit
+def test_payslip_table_has_no_issued_date():
+    assert extract_issued_date(_PAYSLIP, "scan.pdf")["value"] is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Geburtsdatum: 12.09.1980",
+        "**Geburtsdatum:** 12.09.1980",
+        "Geburtsdatum:\n12.09.1980",
+        "| Geburtsdatum: | 12.09.1980 |",
+        "Geburtstag: 12.09.1980",
+        "geb. Datum: 12.09.1980",
+        "Geb.-Datum: 12.09.1980",
+        "Geburtstag: 12. September 1980",
+        "Er wurde am 12. September 1980 geboren.",
+        "Er wurde am 12.09.1980 geboren.",
+    ],
+)
+def test_labelled_birth_date_is_not_a_document_date(content):
+    assert extract_issued_date(content, "scan.pdf")["value"] is None
+    assert not date_in_text(_day(1980, 9, 12), content)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Datum: 03.02.2026",
+        "__Datum__ 03.02.2026",
+        "Rechnungsdatum: 03.02.2026",
+        "Bescheiddatum: 03.02.2026",
+        "Ausstellungsdatum: 03.02.2026",
+        "| Druckdatum: | 03.02.2026 |",
+        "Datum: 03.02.2026\nGeburtsdatum: 12.09.1980",
+        "Geburtsdatum: 12.09.1980\n\nDatum: 03.02.2026",
+        "| Datum: | 03.02.2026 | Geburtsdatum: | 12.09.1980 |",
+        "Eintrittsdatum: 01.03.2015\nDatum: 03.02.2026",
+        "Beginn: 01.03.2015\nDate: 03.02.2026",
+        "Beginn: 01.03.2015\nStand: 03.02.2026",
+    ],
+)
+def test_document_date_beside_other_labelled_dates(content):
+    assert extract_issued_date(content, "x.pdf")["value"] == _day(2026, 2, 3)
+    assert date_in_text(_day(2026, 2, 3), content)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Eintrittsdatum: 01.03.2015",
+        "Eintritts-Datum: 01.03.2015",
+        "Familienstand: 01.03.2015",
+        "Start date: 01.03.2015",
+    ],
+)
+def test_other_labelled_date_is_not_picked(content):
+    assert extract_issued_date(content, "scan.pdf")["value"] is None
+
+
+@pytest.mark.unit
+def test_model_birth_date_is_not_stored_without_an_extracted_date(
+    db_session, sample_document
+):
+    doc = _enrich(
+        db_session,
+        sample_document,
+        {"issued_date": "2010-09-28"},
+        content="Betreff: für Erika Muster, geb. 28.09.2010",
+        issued=None,
+    )
+    assert doc.issued_date is None
