@@ -32,7 +32,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # the GUI wheel deletes them, and a plain `pip install` of headless would then be
 # a no-op. Force the reinstall to put the files back.
 RUN pip uninstall -y opencv-python \
-    && pip install --no-cache-dir --force-reinstall --no-deps opencv-python-headless==5.0.0.93
+    && pip install --no-cache-dir --force-reinstall --no-deps opencv-python-headless==5.1.0.95
 
 # Prune dead weight HERE, before the venv is COPYed into the runtime stage
 # (deleting after the COPY would only add a layer and save nothing):
