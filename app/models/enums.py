@@ -407,6 +407,7 @@ class ReviewTargetKind(enum.StrEnum):
     ENTITY = "entity"
     OCR_TEXT = "ocr_text"
     CASE_BRIEF = "case_brief"
+    LEGAL_COST = "legal_cost"
 
 
 class ReviewVerdict(enum.StrEnum):

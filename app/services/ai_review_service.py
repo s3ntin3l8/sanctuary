@@ -42,6 +42,7 @@ from app.models.database import (
     DocumentPipelineStage,
     DocumentRelationship,
     Entity,
+    LegalCost,
     Proceeding,
     User,
 )
@@ -50,6 +51,7 @@ from app.models.enums import (
     CaseStatus,
     ClaimEvidenceRole,
     ClaimStatus,
+    CostCategory,
     DocumentType,
     OriginatorType,
     PipelineStage,
@@ -62,6 +64,7 @@ from app.models.enums import (
 )
 from app.schemas.review_findings import ReviewFindingView
 from app.services import api_token_service
+from app.services.cost_service import gross_amount, remove_cost, update_cost
 from app.services.timezone_service import local_date_str
 
 logger = logging.getLogger(__name__)
@@ -92,6 +95,8 @@ ACTION_ITEM_FIELDS = ("due_date", "title", "status")
 COST_SIGNAL_FIELDS = ("client_role",)
 CLIENT_ROLES = ("winner", "loser", "unset")
 BRIEF_FIELDS = ("posture", "next_move", "detected_status")
+LEGAL_COST_FIELDS = ("amounts", "category", "due_at", "existence")
+_MAX_AMOUNT = 1_000_000_000
 
 # The pipeline stage whose output a finding reviews (its model and prompt
 # version are copied onto the finding). Document fields split by who writes
@@ -107,6 +112,7 @@ _STAGE_BY_KIND: dict[ReviewTargetKind, PipelineStage] = {
     ReviewTargetKind.COST_SIGNAL: PipelineStage.ENRICH,
     ReviewTargetKind.ENTITY: PipelineStage.ENTITIES,
     ReviewTargetKind.OCR_TEXT: PipelineStage.EXTRACT,
+    ReviewTargetKind.LEGAL_COST: PipelineStage.ENRICH,
 }
 _ENRICH_FIELDS = ("title", "significance_tier", "document_type")
 
@@ -145,7 +151,7 @@ class Target:
     kind: ReviewTargetKind
     case_id: str
     document: Document | None
-    row: Any  # relationship, claim, proposal, action item, cost signal, entity
+    row: Any  # relationship, claim, proposal, action item, cost (signal), entity
     target_id: int | None
     field: str | None
 
@@ -297,6 +303,18 @@ def _resolve_row(
         if signal is None:
             raise _not_found()
         return signal, db.get(Document, signal.source_document_id), signal.case_id
+    if kind == ReviewTargetKind.LEGAL_COST:
+        if field not in LEGAL_COST_FIELDS:
+            raise _invalid(f"field must be one of {', '.join(LEGAL_COST_FIELDS)}.")
+        cost = db.get(LegalCost, target_id)
+        if cost is None:
+            raise _not_found()
+        src = (
+            db.get(Document, cost.source_document_id)
+            if cost.source_document_id
+            else None
+        )
+        return cost, src, cost.case_id
     if kind == ReviewTargetKind.ENTITY:
         _no_field()
         entity = db.get(Entity, target_id)
@@ -337,7 +355,7 @@ def target_of(db: Session, finding: AiReviewFinding) -> Target | None:
             return resolve_target(
                 db, finding.target_kind, case_id=finding.case_id, field=finding.field
             )
-        return resolve_target(
+        target = resolve_target(
             db,
             finding.target_kind,
             document_id=finding.document_id,
@@ -346,6 +364,10 @@ def target_of(db: Session, finding: AiReviewFinding) -> Target | None:
         )
     except ReviewFindingError:
         return None
+    # A cost the user removed is gone, though its tombstone row remains.
+    if target.kind == ReviewTargetKind.LEGAL_COST and target.row.dismissed_at:
+        return None
+    return target
 
 
 # --- Current values -------------------------------------------------------------
@@ -424,6 +446,21 @@ def current_value(db: Session, target: Target) -> Any:
         return _json(getattr(row, field))
     if kind == ReviewTargetKind.COST_SIGNAL:
         return (row.allocation or {}).get("client_role")
+    if kind == ReviewTargetKind.LEGAL_COST:
+        if field == "amounts":
+            return {
+                "amount_net": row.amount_net,
+                "vat_rate": row.vat_rate or 0.0,
+                "amount_gross": row.amount_gross,
+            }
+        if field == "existence":
+            return {
+                "title": row.title,
+                "amount_gross": row.amount_gross,
+                "source_document_id": row.source_document_id,
+            }
+        assert field is not None
+        return _json(getattr(row, field))
     if kind == ReviewTargetKind.ENTITY:
         return {"type": _json(row.type), "name": row.name}
     if kind == ReviewTargetKind.CASE_BRIEF:
@@ -454,6 +491,97 @@ def _same_output(kind: ReviewTargetKind, recorded: Any, now: Any) -> bool:
             "content_sha256"
         )
     return recorded == now
+
+
+def _still_applies(db: Session, target: Target, finding: AiReviewFinding) -> bool:
+    """Whether the output is the one reviewed and the proposal still makes sense:
+    the row a duplicate is said to copy must still be in the ledger."""
+    if not _same_output(
+        finding.target_kind, finding.ai_value, current_value(db, target)
+    ):
+        return False
+    if (
+        target.kind == ReviewTargetKind.LEGAL_COST
+        and target.field == "existence"
+        and finding.proposed_value
+    ):
+        return _twin(db, target.row, finding.proposed_value["duplicate_of"]) is not None
+    return True
+
+
+# --- Booked costs ---------------------------------------------------------------
+
+
+def _require_correctable(cost: LegalCost) -> None:
+    """Only a row the AI booked and nobody has edited can be second-guessed."""
+    if cost.dismissed_at is not None:
+        raise _invalid("This cost was removed from the ledger.")
+    if not cost.auto_created:
+        raise _invalid(
+            "This cost was entered by hand: it is the user's own data, not AI output."
+        )
+    if cost.user_edited:
+        raise _invalid(
+            "The user has edited this cost: it is their data now, not AI output."
+        )
+
+
+def _twin(db: Session, cost: LegalCost, other_id: Any) -> LegalCost | None:
+    """``other_id`` as a row ``cost`` can duplicate: another one, of the same
+    case, still in the ledger."""
+    if type(other_id) is not int or other_id == cost.id:
+        return None
+    other = db.get(LegalCost, other_id)
+    if other is None or other.case_id != cost.case_id or other.dismissed_at:
+        return None
+    return other
+
+
+def _amount(value: Any, name: str) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int | float)
+        or not 0 <= value <= _MAX_AMOUNT  # also refuses NaN and infinity
+    ):
+        raise _invalid(f"{name} must be a number from 0 to {_MAX_AMOUNT:,}.")
+    return float(value)
+
+
+def _validate_cost(db: Session, target: Target, proposed: Any) -> Any:
+    field = target.field
+    if field == "category":
+        return _enum_value(CostCategory, proposed, "category")
+    if field == "due_at":
+        return None if proposed is None else _iso_date(proposed, "due_at")
+    if field == "amounts":
+        if not isinstance(proposed, dict) or set(proposed) != {
+            "amount_net",
+            "vat_rate",
+        }:
+            raise _invalid("proposed_value must be {amount_net, vat_rate}.")
+        net = _amount(proposed["amount_net"], "amount_net")
+        vat = _amount(proposed["vat_rate"], "vat_rate")
+        if vat >= 1:
+            raise _invalid("vat_rate is a fraction below 1 (0.19 for 19 %).")
+        # The gross is stored so the user sees what confirming would book.
+        return {
+            "amount_net": net,
+            "vat_rate": vat,
+            "amount_gross": gross_amount(net, vat),
+        }
+    # existence
+    if proposed is None:  # not a cost at all
+        return None
+    if (
+        not isinstance(proposed, dict)
+        or set(proposed) != {"duplicate_of"}
+        or _twin(db, target.row, proposed["duplicate_of"]) is None
+    ):
+        raise _invalid(
+            "proposed_value must be {duplicate_of: <cost id>} naming another cost "
+            "of the same case that is still in the ledger, or null for not a cost."
+        )
+    return {"duplicate_of": proposed["duplicate_of"]}
 
 
 # --- Validation -----------------------------------------------------------------
@@ -584,6 +712,8 @@ def _validate_proposed(
         if proposed not in CLIENT_ROLES:
             raise _invalid(f"client_role must be one of {', '.join(CLIENT_ROLES)}.")
         return proposed
+    if kind == ReviewTargetKind.LEGAL_COST:
+        return _validate_cost(db, target, proposed)
     if kind == ReviewTargetKind.ENTITY:
         return proposed
     if kind == ReviewTargetKind.CASE_BRIEF:
@@ -681,6 +811,10 @@ def record_finding(
     is updated in place rather than duplicated, and so is its earlier agreement
     with the same output when it agrees again.
     """
+    if target.kind == ReviewTargetKind.LEGAL_COST:
+        # Here, not in ``resolve_target``: the caller has checked access by now,
+        # so the message tells nothing to someone who may not see the row.
+        _require_correctable(target.row)
     rationale = _text(rationale, "rationale")
     excerpt = (
         _text(cited_excerpt, "cited_excerpt")
@@ -838,9 +972,7 @@ def mark_stale(
     changed = 0
     for finding in q.all():
         target = target_of(db, finding)
-        if target is not None and _same_output(
-            finding.target_kind, finding.ai_value, current_value(db, target)
-        ):
+        if target is not None and _still_applies(db, target, finding):
             continue
         finding.status = ReviewFindingStatus.STALE
         changed += 1
@@ -908,9 +1040,7 @@ def confirm(db: Session, user: User, finding: AiReviewFinding) -> AiReviewFindin
     """
     _pending(finding)
     target = target_of(db, finding)
-    if target is None or not _same_output(
-        finding.target_kind, finding.ai_value, current_value(db, target)
-    ):
+    if target is None or not _still_applies(db, target, finding):
         finding.status = ReviewFindingStatus.STALE
         _refresh_document_reasons(
             db, db.get(Document, finding.document_id) if finding.document_id else None
@@ -1053,6 +1183,8 @@ def _apply(db: Session, user: User, target: Target, proposed: Any) -> None:
         from app.services.cost_service import set_client_role
 
         set_client_role(db, row, proposed)
+    elif kind == ReviewTargetKind.LEGAL_COST:
+        _apply_cost(db, row, field, proposed)
     elif kind == ReviewTargetKind.ENTITY:
         return  # entities have no edit path yet: confirming only records it
     elif kind == ReviewTargetKind.CASE_BRIEF:
@@ -1067,6 +1199,22 @@ def _apply(db: Session, user: User, target: Target, proposed: Any) -> None:
             request_brief_refresh(db, case)
     else:
         raise AssertionError(kind)
+
+
+def _apply_cost(db: Session, cost: LegalCost, field: str | None, proposed: Any) -> None:
+    from app.services.case_service import recompute_total_cost_exposure
+
+    if field == "existence":
+        remove_cost(db, cost)
+    elif field == "amounts":
+        update_cost(db, cost, {k: proposed[k] for k in ("amount_net", "vat_rate")})
+    elif field == "category":
+        update_cost(db, cost, {"category": CostCategory(proposed)})
+    else:
+        update_cost(db, cost, {"due_at": _date(proposed) if proposed else None})
+    case_id = cost.case_id
+    db.commit()
+    recompute_total_cost_exposure(case_id, db)
 
 
 # --- Views ----------------------------------------------------------------------
@@ -1085,6 +1233,23 @@ _FIELD_LABELS = {
     "next_move": "Brief: next move",
     "detected_status": "Brief: case status",
 }
+
+
+_COST_FIELD_LABELS = {
+    "amounts": "amounts",
+    "category": "category",
+    "due_at": "due date",
+    "existence": "entry",
+}
+
+
+def _duplicate_of(finding: AiReviewFinding) -> int | None:
+    """The cost a finding says this one duplicates."""
+    if finding.target_kind != ReviewTargetKind.LEGAL_COST:
+        return None
+    if finding.field != "existence" or not finding.proposed_value:
+        return None
+    return finding.proposed_value["duplicate_of"]
 
 
 def _shorten(text: str | None, limit: int = 90) -> str:
@@ -1124,6 +1289,10 @@ def target_label(db: Session, finding: AiReviewFinding) -> str:
         return f"Action item {field}: {_shorten(row.title, 60) if row else '(removed)'}"
     if kind == ReviewTargetKind.COST_SIGNAL:
         return "Cost ruling: client role"
+    if kind == ReviewTargetKind.LEGAL_COST:
+        row = db.get(LegalCost, tid)
+        what = _COST_FIELD_LABELS.get(field or "", field or "")
+        return f"Booked cost {what}: {_shorten(row.title, 60) if row else '(removed)'}"
     if kind == ReviewTargetKind.ENTITY:
         row = db.get(Entity, tid)
         return f"Entity: {row.name if row else '(removed)'}"
@@ -1131,12 +1300,22 @@ def target_label(db: Session, finding: AiReviewFinding) -> str:
 
 
 def views(db: Session, findings: list[AiReviewFinding]) -> list[ReviewFindingView]:
-    """``ReviewFindingView`` rows for ``findings`` (token names in one query)."""
+    """``ReviewFindingView`` rows for ``findings``; names and titles are fetched
+    in one query each. A duplicate's title is looked up, not stored in
+    ``proposed_value``: titles come from documents, and an agent reads that value
+    unfenced."""
     names = api_token_service.token_names(db, (f.agent_token_id for f in findings))
     titles = {
         d.id: d.title
         for d in db.query(Document.id, Document.title).filter(
             Document.id.in_({f.document_id for f in findings if f.document_id})
+        )
+    }
+    duplicates = {f.id: _duplicate_of(f) for f in findings}
+    cost_titles: dict[int | None, str] = {
+        c.id: c.title
+        for c in db.query(LegalCost.id, LegalCost.title).filter(
+            LegalCost.id.in_({i for i in duplicates.values() if i})
         )
     }
     return [
@@ -1154,6 +1333,7 @@ def views(db: Session, findings: list[AiReviewFinding]) -> list[ReviewFindingVie
             verdict=f.verdict,
             ai_value=f.ai_value,
             proposed_value=f.proposed_value,
+            duplicate_of_title=cost_titles.get(duplicates[f.id]),
             rationale=f.rationale,
             cited_excerpt=f.cited_excerpt,
             reviewed_model=f.reviewed_model,

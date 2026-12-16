@@ -6554,6 +6554,8 @@ export interface components {
             document_id: number | null;
             /** Document Title */
             document_title: string | null;
+            /** Duplicate Of Title */
+            duplicate_of_title: string | null;
             /** Field */
             field: string | null;
             /** Id */
@@ -6582,7 +6584,7 @@ export interface components {
          * @description Which AI output a second-opinion finding is about.
          * @enum {string}
          */
-        ReviewTargetKind: "document_field" | "summary" | "case_assignment" | "relationship" | "claim" | "claim_evidence_proposal" | "claim_merge_proposal" | "action_item" | "cost_signal" | "entity" | "ocr_text" | "case_brief";
+        ReviewTargetKind: "document_field" | "summary" | "case_assignment" | "relationship" | "claim" | "claim_evidence_proposal" | "claim_merge_proposal" | "action_item" | "cost_signal" | "entity" | "ocr_text" | "case_brief" | "legal_cost";
         /**
          * ReviewVerdict
          * @enum {string}

@@ -489,6 +489,45 @@ def _ensure_cost_signal(
     return row
 
 
+def gross_amount(amount_net: float | None, vat_rate: float | None) -> float:
+    return round((amount_net or 0) * (1 + (vat_rate or 0)), 2)
+
+
+def update_cost(db: Session, cost: LegalCost, data: dict) -> None:
+    """Apply a user's edit (``PATCH /costs/{id}``, or a confirmed second-opinion
+    finding) to a ledger row; the caller commits and recomputes the exposure.
+
+    ``None`` leaves a field alone, except on the nullable ones, where a present
+    key clears the value."""
+    # A user edit makes the row theirs: automatic dedup never removes it.
+    cost.user_edited = True
+    if (title := data.get("title")) is not None:
+        cost.title = title.strip() or cost.title
+    if (category := data.get("category")) is not None:
+        cost.category = category
+    if (amount_net := data.get("amount_net")) is not None:
+        cost.amount_net = amount_net
+    if (vat_rate := data.get("vat_rate")) is not None:
+        cost.vat_rate = vat_rate
+    if amount_net is not None or vat_rate is not None:
+        cost.amount_gross = gross_amount(cost.amount_net, cost.vat_rate)
+    if (amount_paid := data.get("amount_paid")) is not None:
+        cost.amount_paid = amount_paid
+    if (amount_reimbursed := data.get("amount_reimbursed")) is not None:
+        cost.amount_reimbursed = amount_reimbursed
+    if amount_paid is not None or amount_reimbursed is not None:
+        _derive_status(cost)
+    if (status := data.get("status")) is not None:
+        # An explicit status wins over the one derived from the amounts.
+        cost.status = status
+    if (is_reimbursable := data.get("is_reimbursable")) is not None:
+        cost.is_reimbursable = is_reimbursable
+    for field in ("streitwert", "gebuehren_faktor", "issued_at", "due_at", "notes"):
+        if field in data:
+            setattr(cost, field, data[field])
+    db.flush()
+
+
 def remove_cost(db: Session, cost: LegalCost) -> None:
     """Take a row out of the ledger; the caller commits.
 
