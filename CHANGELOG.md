@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.8.0](https://github.com/s3ntin3l8/sanctuary/compare/v0.7.0...v0.8.0) (2026-12-16)
+
+
+### Features
+
+* **costs:** remove a cost from the ledger ([c19aad6](https://github.com/s3ntin3l8/sanctuary/commit/c19aad68ea435d4ad572e707826fceaa4ae0d527))
+* **frontend:** say when an overdue deadline has been answered or the hearing has passed ([50e4a71](https://github.com/s3ntin3l8/sanctuary/commit/50e4a71a62edd45f4dd8b5c42cd5bfe10265c17c))
+* **mcp:** check a case for filing, processing and cost problems in one call ([126d7c1](https://github.com/s3ntin3l8/sanctuary/commit/126d7c1bee0ebdd0479c179466ebc68ecf425380))
+* **mcp:** let an agent propose a correction to a booked cost ([487f0b6](https://github.com/s3ntin3l8/sanctuary/commit/487f0b64a49e6bb9184ab20c1e30a591d988b510))
+* **mcp:** let an agent retry a document, a stage or a bundle ([6d13a54](https://github.com/s3ntin3l8/sanctuary/commit/6d13a5461f55fabd25c548a736218cd115d0873d))
+* **mcp:** list the filing and processing status of all documents of a case ([9438c17](https://github.com/s3ntin3l8/sanctuary/commit/9438c171b0151c9f7bf1887a3c70b9b23ac385ab))
+* **mcp:** tell an agent when and by which app version a stage ran ([6b371e9](https://github.com/s3ntin3l8/sanctuary/commit/6b371e93dc31df145d48a189547bf5ddf1624a7f))
+* **mcp:** tell an agent why a document is in its proceeding ([574bb14](https://github.com/s3ntin3l8/sanctuary/commit/574bb14502b4d9e4e6c79d3ab522b5904bdeeec0))
+
+
+### Bug Fixes
+
+* **ai:** "references" links are guessed without reading the document ([f1a495e](https://github.com/s3ntin3l8/sanctuary/commit/f1a495ea57337568a2e5662fe84c09c4b5e9cd62))
+* **ai:** a cut-off schema pass is repaired into a partial result and accepted ([abc924d](https://github.com/s3ntin3l8/sanctuary/commit/abc924d43f984681fd47dce469deb513d1e02e87))
+* **ai:** an answer without content counts as a completed ENRICH ([56a6333](https://github.com/s3ntin3l8/sanctuary/commit/56a63337ada0374c66cafdb52b3a46af9c430424))
+* **ai:** the verifier objects to output that is right by design ([3a732ad](https://github.com/s3ntin3l8/sanctuary/commit/3a732ad935439c4a99070d146edbda81fd4e02cd))
+* **claims:** what a party says in a hearing record is stored as established ([2d54567](https://github.com/s3ntin3l8/sanctuary/commit/2d5456712ae5ba6bea72e6fba5e674384d17ceb5))
+* **costs:** a shared cost ruling charges the user the opponent's share of the opponent's lawyer ([b25b820](https://github.com/s3ntin3l8/sanctuary/commit/b25b8204f83745f6be4450908a324db4ceb446b1))
+* **costs:** an advance payment is added on top of the estimated fee it is part of ([0c52e6b](https://github.com/s3ntin3l8/sanctuary/commit/0c52e6b57e32170adba8c59c99cdce1d15dcee4f))
+* **costs:** book only what the user's side is asked to pay, and only once ([d661468](https://github.com/s3ntin3l8/sanctuary/commit/d661468b5a6e24f0cffd0fb2e426f75f58ed001c))
+* **costs:** booked costs of a proceeding without a Streitwert are missing from the case exposure ([7b606e9](https://github.com/s3ntin3l8/sanctuary/commit/7b606e9f55f8afa9811db49697ebfc62d033c5ea))
+* **costs:** the fee tables behind the cost estimate are wrong ([714b387](https://github.com/s3ntin3l8/sanctuary/commit/714b387abf37beb1bb31b7f4c4062f5c2f0d50de))
+* **costs:** the Other bucket still sums advances already counted in a fee line ([01bb530](https://github.com/s3ntin3l8/sanctuary/commit/01bb53055f47778d6f2b9d2499750bc8abe41bd2))
+* **ingest:** issued_date takes the birth date after "Geburtsdatum:" ([25beaba](https://github.com/s3ntin3l8/sanctuary/commit/25beabaa592ae74c288f326cd839f717b52ced7c))
+* **mcp:** list_triage_inbox hides bundles beyond 100 and calls held ones "processing" ([7386296](https://github.com/s3ntin3l8/sanctuary/commit/7386296f07524bee890109ff8177c6e19ecac9e9))
+* **slicing:** a file number printed after the date makes page 2 look like another letter ([a98b062](https://github.com/s3ntin3l8/sanctuary/commit/a98b062a5a891b0160a5a0d93bbd23d06b553d65))
+* **triage:** file the document the user picked a proceeding for, not the rest of its bundle ([5e7c103](https://github.com/s3ntin3l8/sanctuary/commit/5e7c1036e7715414b259eec3250de36354cb3610))
+
 ## [0.7.0](https://github.com/s3ntin3l8/sanctuary/compare/v0.6.1...v0.7.0) (2026-12-15)
 
 
