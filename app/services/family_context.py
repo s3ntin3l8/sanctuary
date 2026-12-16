@@ -22,10 +22,11 @@ Nothing here commits.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.models.database import Document, IngestBatch, Proceeding
 from app.models.enums import DocumentRole, DocumentStatus, DocumentType, OriginatorType
@@ -167,13 +168,101 @@ def _roots(members: list[Document]) -> list[Document]:
     return [m for m in members if m.parent_id is None or m.parent_id not in ids]
 
 
+def families_of(db: Session, docs: list[Document]) -> dict[int, list[Document]]:
+    """:func:`family_members` for many documents at once, keyed by document id,
+    for read-only listings.
+
+    The number of queries follows the depth of the family trees, not the number
+    of documents. Ancestors are loaded too, so ``doc.parent`` and
+    :func:`family_root` of ``docs`` cost no further query.
+    """
+    # Only the columns the family rules read: not the text or the AI output.
+    light = (
+        defer(Document.content),
+        defer(Document.ai_summary),
+        defer(Document.key_passages),
+        defer(Document.cost_candidates),
+        defer(Document.meta),
+    )
+
+    def fetch(*criteria) -> list[Document]:
+        return db.query(Document).options(*light).filter(*criteria).all()
+
+    # Holding every row here keeps it in the (weak) identity map until the
+    # ``family_root`` walk below.
+    loaded = {d.id: d for d in docs}
+    missing = {d.parent_id for d in docs if d.parent_id} - loaded.keys()
+    while missing:
+        parents = fetch(Document.id.in_(missing))
+        loaded.update((d.id, d) for d in parents)
+        missing = {d.parent_id for d in parents if d.parent_id} - loaded.keys()
+
+    # This walk also sets ``parent`` along each document's chain, so the
+    # ancestors stay referenced by ``docs`` after this function returns.
+    roots = {d.id: family_root(d) for d in docs}
+    anchors = {d.id: roots[d.id].sub_group_id or d.sub_group_id for d in docs}
+
+    # Keyed like the columns they are built from, which are nullable.
+    groups: dict[int | None, list[Document]] = {}
+    if wanted := {a for a in anchors.values() if a is not None}:
+        for m in sorted(
+            fetch(
+                Document.sub_group_id.in_(wanted),
+                Document.status != DocumentStatus.DISMISSED,
+            ),
+            key=lambda m: (
+                m.sub_group_sort_order is None,
+                m.sub_group_sort_order or 0,
+                m.id,
+            ),
+        ):
+            loaded[m.id] = m
+            groups.setdefault(m.sub_group_id, []).append(m)
+
+    # The parent/child trees of the documents no sub-group answers for.
+    children: dict[int | None, list[Document]] = {}
+    frontier = {roots[d.id].id for d in docs if anchors[d.id] not in groups}
+    seen = set(frontier)
+    while frontier:
+        found = fetch(
+            Document.parent_id.in_(frontier),
+            Document.status != DocumentStatus.DISMISSED,
+        )
+        frontier = set()
+        for child in sorted(found, key=lambda c: c.id):
+            loaded[child.id] = child
+            children.setdefault(child.parent_id, []).append(child)
+            if child.id not in seen:
+                seen.add(child.id)
+                frontier.add(child.id)
+
+    def tree(root: Document) -> list[Document]:
+        members = [root]
+        ids = {root.id}
+        level = [root]
+        while level:
+            below = sorted(
+                (c for m in level for c in children.get(m.id, [])), key=lambda c: c.id
+            )
+            level = [c for c in below if c.id not in ids]
+            ids.update(c.id for c in level)
+            members.extend(level)
+        return members
+
+    return {
+        d.id: groups[anchors[d.id]] if anchors[d.id] in groups else tree(roots[d.id])
+        for d in docs
+    }
+
+
+def _relay_in(members: list[Document]) -> Document | None:
+    return next((r for r in _roots(members) if is_relay(r)), None)
+
+
 def relay_head(db: Session, doc: Document) -> Document | None:
     """The court relay heading ``doc``'s family (its sub-group, else its parent
     tree), or None. May be ``doc`` itself."""
-    for root in _roots(family_members(db, doc)):
-        if is_relay(root):
-            return root
-    return None
+    return _relay_in(family_members(db, doc))
 
 
 def lock_family(db: Session, doc: Document) -> list[Document]:
@@ -453,41 +542,50 @@ class ResolvedFamily:
 
 
 def _proceeding_source(
-    db: Session, doc: Document, proc: Proceeding, az_named: bool
+    doc: Document,
+    proc: Proceeding,
+    az_named: bool,
+    members: Callable[[], list[Document]],
 ) -> ProceedingSource:
     """Why ``doc`` is in ``proc``, strongest reason first."""
     if proceeding_user_set(doc):
         return "user"
     if az_named:
         return "own"
-    relay = relay_head(db, doc)
+    family = members()
+    relay = _relay_in(family)
     if relay is not None and relay.id != doc.id and relay.proceeding_id == proc.id:
         return "relay"
-    if any(
-        m.id != doc.id and m.proceeding_id == proc.id for m in family_members(db, doc)
-    ):
+    if any(m.id != doc.id and m.proceeding_id == proc.id for m in family):
         return "inherited"
     return "unknown"
 
 
-def resolve(db: Session, doc: Document) -> ResolvedFamily:
+def resolve(
+    db: Session, doc: Document, members: list[Document] | None = None
+) -> ResolvedFamily:
     """Read-only: the document's case and proceeding with their provenance.
 
     ``Document.internal_id`` / ``az_court`` always mean "what this page says";
     what the family supplies on top of that is reported here, never copied in.
+    ``members`` is the family when the caller already has it (:func:`families_of`).
     """
+
+    def family() -> list[Document]:
+        return family_members(db, doc) if members is None else members
+
     source = case_source(doc)
     inherited_from = None
     if source == "inherited":
-        members = family_members(db, doc)
-        root_ids = {r.id for r in _roots(members)}
+        relatives = family()
+        root_ids = {r.id for r in _roots(relatives)}
         # The head of the family is the natural source, as in ``_family_case``.
         inherited_from = next(
             iter(
                 sorted(
                     (
                         m
-                        for m in members
+                        for m in relatives
                         if m.id != doc.id
                         and m.case_id == doc.case_id
                         and case_source(m) in ("own", "user")
@@ -511,9 +609,29 @@ def resolve(db: Session, doc: Document) -> ResolvedFamily:
         inherited_from=inherited_from,
         exhibit_to=doc.parent if is_exhibit(doc) else None,
         proceeding_source=(
-            None if proc is None else _proceeding_source(db, doc, proc, az_named)
+            None if proc is None else _proceeding_source(doc, proc, az_named, family)
         ),
     )
+
+
+def readable_proceeding_source(
+    doc: Document,
+    source: ProceedingSource | None,
+    members: list[Document],
+    readable: Callable[[Document], bool],
+) -> ProceedingSource | None:
+    """``source`` as a caller who may not read every document can be told it:
+    null when the document that explains it is one they cannot read."""
+    if source == "relay":
+        relay = _relay_in(members)
+        if relay is None or not readable(relay):
+            return None
+    if source == "inherited" and not any(
+        m.id != doc.id and m.proceeding_id == doc.proceeding_id and readable(m)
+        for m in members
+    ):
+        return None
+    return source
 
 
 def _one_line(text: str, limit: int = 120) -> str:
