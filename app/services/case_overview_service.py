@@ -21,7 +21,7 @@ from app.models.database import (
     Proceeding,
     User,
 )
-from app.models.enums import BriefState, ClaimStatus, CostStatus
+from app.models.enums import AdvanceFor, BriefState, ClaimStatus, CostStatus
 from app.repositories.claim import ClaimRepository
 from app.schemas.case_detail import (
     BriefStatus,
@@ -294,8 +294,9 @@ def build_case_detail(
     return detail
 
 
-def cost_row(c: LegalCost) -> CostRow:
+def cost_row(c: LegalCost, counted_in: AdvanceFor | None = None) -> CostRow:
     return CostRow(
+        counted_in=counted_in,
         id=c.id,
         case_id=c.case_id,
         proceeding_id=c.proceeding_id,
@@ -347,7 +348,10 @@ def build_financials(db: Session, case: Case) -> FinancialsView:
                 invoices_own=[cost_row(c) for c in row["invoices_own"]],
                 invoices_court=[cost_row(c) for c in row["invoices_court"]],
                 invoices_opposing=[cost_row(c) for c in row["invoices_opposing"]],
-                invoices_other=[cost_row(c) for c in row["invoices_other"]],
+                invoices_other=[
+                    cost_row(c, row["counted_in"].get(c.id))
+                    for c in row["invoices_other"]
+                ],
                 other_gross=row["other_gross"],
             )
         )

@@ -704,7 +704,9 @@ def _build_per_instance_exposure(
                     "invoices_court": invoices_court,
                     "invoices_opposing": invoices_opposing,
                     "invoices_other": invoices_other,
-                    "other_gross": sum((c.amount_gross or 0.0) for c in invoices_other),
+                    # Nothing is in the subtotal here, "other" included.
+                    "other_gross": 0.0,
+                    "counted_in": {},
                 }
             )
             for rows in proc_costs.values():
@@ -776,17 +778,17 @@ def _build_per_instance_exposure(
         # An advance is a part payment of an estimated fee, so it is not added
         # on top: the line is the larger of the two. A final bill deducts its
         # advances, so next to an invoice they keep counting in "other".
-        folded: set[int] = set()
+        folded: dict[int, AdvanceFor] = {}
         if own_source != "invoice":
             advances = _advances(invoices_other, AdvanceFor.LAWYER)
             own_gross = max(own_gross, sum(c.amount_gross or 0.0 for c in advances))
-            folded.update(c.id for c in advances)
+            folded.update((c.id, AdvanceFor.LAWYER) for c in advances)
         if court_source != "invoice":
             advances = _advances(invoices_other, AdvanceFor.COURT)
             court_charged = max(
                 court_charged, sum(c.amount_gross or 0.0 for c in advances)
             )
-            folded.update(c.id for c in advances)
+            folded.update((c.id, AdvanceFor.COURT) for c in advances)
 
         # "Other" bucket flows into the subtotal but never into the
         # theoretical projection.
@@ -820,6 +822,7 @@ def _build_per_instance_exposure(
                 "invoices_other": invoices_other,
                 # Less the advances already counted in a fee line.
                 "other_gross": other_gross,
+                "counted_in": folded,
             }
         )
 

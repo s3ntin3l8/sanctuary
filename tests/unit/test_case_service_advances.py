@@ -16,6 +16,7 @@ from app.models.enums import (
     CostStatus,
     OriginatorType,
 )
+from app.services.case_overview_service import build_financials
 from app.services.case_service import (
     build_proceeding_exposure,
     recompute_total_cost_exposure,
@@ -95,6 +96,46 @@ def test_advances_above_estimate_replace_it(db_session, advance_for, line):
     assert row["other_gross"] == 0
     assert row["subtotal"] == pytest.approx(before["subtotal"] + 200)
     assert after == pytest.approx(headline + 200, abs=0.01)
+
+
+@pytest.mark.parametrize("advance_for,line", LINES)
+@pytest.mark.parametrize("share", [0.5, 1.5], ids=["below", "above"])
+def test_served_buckets_add_up_and_mark_the_advance(
+    db_session, advance_for, line, share
+):
+    case, proc = _setup(db_session)
+    (before,) = build_financials(db_session, case).instances
+    estimate = getattr(before, line)
+    assert estimate > 0
+    amount = round(estimate * share, 2)
+    advance = _book(db_session, case, proc, amount, advance_for=advance_for)
+    manual = _book(db_session, case, proc, 40.0)
+
+    (served,) = build_financials(db_session, case).instances
+
+    assert served.subtotal == pytest.approx(
+        served.own_lawyer_gross
+        + served.court_fee_charged
+        + served.opposing_gross
+        + served.other_gross
+    )
+    assert getattr(served, line) == pytest.approx(max(estimate, amount))
+    assert served.other_gross == 40
+    assert {r.id: r.counted_in for r in served.invoices_other} == {
+        advance.id: advance_for,
+        manual.id: None,
+    }
+
+
+def test_without_streitwert_nothing_is_in_the_subtotal(db_session):
+    case = _make_case(db_session)
+    proc = _make_proceeding(db_session, case.id)
+    _book(db_session, case, proc, 300.0, advance_for=AdvanceFor.COURT)
+
+    (served,) = build_financials(db_session, case).instances
+
+    assert served.subtotal == served.other_gross == 0
+    assert [r.counted_in for r in served.invoices_other] == [None]
 
 
 @pytest.mark.parametrize(

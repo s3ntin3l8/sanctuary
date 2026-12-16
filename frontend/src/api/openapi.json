@@ -514,6 +514,15 @@
         "title": "AdminUsersView",
         "type": "object"
       },
+      "AdvanceFor": {
+        "description": "Which fee a ``CostCategory.VORSCHUSS`` row is a part payment of.",
+        "enum": [
+          "lawyer",
+          "court"
+        ],
+        "title": "AdvanceFor",
+        "type": "string"
+      },
       "AgentAccessView": {
         "properties": {
           "mcp_enabled": {
@@ -3505,6 +3514,16 @@
           },
           "category": {
             "$ref": "#/components/schemas/CostCategory"
+          },
+          "counted_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdvanceFor"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "due_at": {
             "anyOf": [

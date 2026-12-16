@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.models.enums import (
     ActionItemStatus,
     ActionItemType,
+    AdvanceFor,
     CaseAccessLevel,
     CaseStatus,
     CaseType,
@@ -440,6 +441,8 @@ class CostRow(BaseModel):
     notes: str | None
     auto_created: bool
     source_document_id: int | None
+    # The fee line whose amount already includes this advance.
+    counted_in: AdvanceFor | None = None
 
 
 class InstanceExposure(BaseModel):
@@ -466,7 +469,8 @@ class InstanceExposure(BaseModel):
     invoices_opposing: list[CostRow]
     invoices_other: list[CostRow]
     # What "other" adds to the subtotal: advances counted in a fee line are
-    # listed in ``invoices_other`` but not summed here.
+    # listed in ``invoices_other`` (with ``counted_in``) but not summed here.
+    # 0 without a Streitwert, where nothing is in the subtotal.
     other_gross: float
 
 
