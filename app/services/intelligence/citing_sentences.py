@@ -133,9 +133,11 @@ def _blocks(text: str) -> list[str]:
     awaiting_value = False
 
     def _flush() -> None:
-        if lines:
+        # A date line or reference wrapped mid-date only shows once rejoined.
+        bare = " ".join(line.strip("#*_| ") for line in lines)
+        if lines and not (_DATE_LINE_RE.match(bare) or _LETTERHEAD_LINE_RE.match(bare)):
             blocks.append(" ".join(lines))
-            lines.clear()
+        lines.clear()
 
     for raw in text.splitlines():
         line = " ".join(raw.split())

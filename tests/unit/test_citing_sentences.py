@@ -1,5 +1,7 @@
 """The citing-sentence helper of the relationship detector, on German samples."""
 
+import signal
+
 import pytest
 
 from app.services.intelligence.citing_sentences import (
@@ -110,8 +112,21 @@ def test_quote_check_ignores_whitespace_case_and_page_markers():
     assert not quote_occurs(None, content)
 
 
+@pytest.fixture
+def time_limit():
+    """Fail after five seconds: a backtracking pattern must not hang the run."""
+
+    def _expired(signum, frame):
+        raise TimeoutError("the pattern backtracks")
+
+    previous = signal.signal(signal.SIGALRM, _expired)
+    signal.setitimer(signal.ITIMER_REAL, 5)
+    yield
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    signal.signal(signal.SIGALRM, previous)
+
+
 @pytest.mark.unit
-@pytest.mark.timeout(5)
 @pytest.mark.parametrize(
     "line",
     [
@@ -120,7 +135,7 @@ def test_quote_check_ignores_whitespace_case_and_page_markers():
         "Az.: " + "1 " * 200 + "!",
     ],
 )
-def test_long_digit_run_after_a_label_does_not_hang(line):
+def test_long_digit_run_after_a_label_does_not_hang(line, time_limit):
     result = collect_citing_sentences(f"{line}\n\nSiehe Anlage K 1.")
     assert result.endswith("Siehe Anlage K 1.")
 
@@ -135,6 +150,7 @@ def test_long_digit_run_after_a_label_does_not_hang(line):
         "Unser Zeichen:\n\n8372/25 AB",
         "Unser Zeichen:\nIhr Zeichen:\n8372/25\n99/24",
         "Az.\n12/25",
+        "Hamburg, den 12.\nMärz 2025",
     ],
 )
 def test_wrapped_date_line_and_reference_block_are_left_out(header):
