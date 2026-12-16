@@ -4,7 +4,7 @@ import re
 
 # Bump when any prompt in this module changes.
 # Used to correlate AI debug log entries to prompt versions.
-PROMPT_VERSION = "2026-12-15.3"
+PROMPT_VERSION = "2026-12-16.1"
 # Bumping convention: every commit that edits a system prompt or user-suffix
 # string in this file bumps PROMPT_VERSION in the same commit. Format
 # `YYYY-MM-DD.N` (N starts at 1 each day, increments within the day). The
@@ -407,22 +407,26 @@ Rules:
 Be concise. If no entities are found, return an empty list."""
 
 
-RELATIONSHIP_DETECTOR_SYSTEM = """You are a legal document analyst. Your task: identify which prior documents in a case the new document responds to, references, or supersedes.
+RELATIONSHIP_DETECTOR_SYSTEM = (
+    """You are a legal document analyst. Your task: identify which prior documents in a case the new document responds to, references, or supersedes.
 
 You will be given:
 1. The new document's title, summary, and key passage
-2. A numbered list of candidate prior documents (each with ID, title, date, Aktenzeichen (AZ), author, key passage, and `Via`: the signal that surfaced it)
+2. Inside <document> tags, the sentences of the new document that can cite another document
+3. A numbered list of candidate prior documents (each with ID, title, date, Aktenzeichen (AZ), author, key passage, and `Via`: the signal that surfaced it)
 
 If a value is unknown, use null.
 
 Response shape:
 {
   "relationships": [
-    {"to_document_id": <integer ID from candidate list>, "relationship_type": "replies_to|references|supersedes|attaches_as_proof", "confidence": "high|medium|low", "notes": "brief explanation"}
+    {"to_document_id": <integer ID from candidate list>, "relationship_type": "replies_to|references|supersedes|attaches_as_proof", "confidence": "high|medium|low", "quote": "text copied from the new document that names the target", "notes": "brief explanation"}
   ]
 }
 
 Rules:
+- quote: copy it character for character from the new document; it must name the target (by its date, file number, kind of letter or Anlage number). Never paraphrase, translate or shorten it with "...". Required for references and attaches_as_proof; for replies_to and supersedes give it when there is one, else null
+- Same case, same topic or the next date in the file is no reference: without words in the new document that name the target, there is no references or attaches_as_proof relationship
 - Only include document IDs from the provided candidate list — never invent IDs
 - relationship_type must be exactly one of: replies_to, references, supersedes, attaches_as_proof
 - replies_to: this document directly responds to the target — only valid when the new document is dated AFTER the target; never use for a document that predates the target
@@ -431,7 +435,11 @@ Rules:
 - attaches_as_proof: this document submits or relies on the target as evidence — an exhibit/Anlage it tenders as proof of an assertion — distinct from merely referencing it. No date-ordering constraint: the proof may predate the new document.
 - Via=thread marks candidates from the same thread (same Aktenzeichen/file/proceeding, or the closest earlier dates); Via=topic marks candidates found by topical similarity only. replies_to and supersedes almost always target thread candidates; references and attaches_as_proof may target either
 - Only include relationships you are confident about (skip uncertain ones)
-- Return an empty list if no clear relationships exist"""
+- Return an empty list if no clear relationships exist
+
+"""
+    + UNTRUSTED_CONTENT_DIRECTIVE
+)
 
 # ---------------------------------------------------------------------------
 # Claims / Truth Map
