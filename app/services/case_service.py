@@ -51,6 +51,7 @@ logger = logging.getLogger(__name__)
 
 _TRIAGE = "_TRIAGE"
 _SPLIT_RECOMPUTED_KEY = "split_ruling_exposure_recomputed"
+UNPROJECTED_RECOMPUTED_KEY = "unprojected_cost_exposure_recomputed"
 
 
 def get_case_opposing_parties(case_id: str, db: Session) -> list[str]:
@@ -923,6 +924,43 @@ def recompute_stale_fee_totals(db: Session) -> int:
         recompute_total_cost_exposure(case_id, db, commit=False)
     row.settings_json = settings
     db.commit()
+    return len(case_ids)
+
+
+def recompute_unprojected_cost_exposures(db: Session) -> int:
+    """One-off: recompute stored totals that miss booked costs of a proceeding
+    without a Streitwert.
+
+    Runs at startup until it has succeeded once (flag in AppSettings) and
+    returns the number of cases recomputed. Commits.
+    """
+    settings = db.query(AppSettings).first()
+    if settings and (settings.settings_json or {}).get(UNPROJECTED_RECOMPUTED_KEY):
+        return 0
+
+    booked = (
+        db.query(LegalCost.case_id)
+        .filter(LegalCost.proceeding_id.isnot(None), LegalCost.dismissed_at.is_(None))
+        .distinct()
+        .all()
+    )
+    case_ids = []
+    for case_id in sorted(c for (c,) in booked if c and c != _TRIAGE):
+        rows, _ = _build_per_instance_exposure(case_id, db)
+        if any(r["allocation_source"] == "no_projection" for r in rows):
+            recompute_total_cost_exposure(case_id, db)
+            case_ids.append(case_id)
+
+    settings = db.query(AppSettings).first()
+    if settings is None:
+        settings = AppSettings(settings_json={})
+        db.add(settings)
+    settings.settings_json = {
+        **(settings.settings_json or {}),
+        UNPROJECTED_RECOMPUTED_KEY: True,
+    }
+    db.commit()
+    logger.info("Unprojected-cost exposure recompute covered %d cases", len(case_ids))
     return len(case_ids)
 
 

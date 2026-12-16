@@ -27,6 +27,7 @@ from app.services.case_service import (
     build_proceeding_exposure,
     recompute_split_ruling_exposures,
     recompute_total_cost_exposure,
+    recompute_unprojected_cost_exposures,
 )
 from app.services.fees.calculator import lawyer_fees
 
@@ -617,3 +618,36 @@ def test_stale_fee_totals_are_recomputed_once(db_session):
     db_session.commit()
     assert recompute_stale_fee_totals(db_session) == 0
     assert db_session.get(Case, "OPEN-1").total_cost_exposure == 999
+
+
+@pytest.mark.unit
+def test_unprojected_cost_recompute_runs_once(db_session):
+    affected = _make_case(db_session, "C-NOSW")
+    projected = _make_case(db_session, "C-SW")
+    for case, has_streitwert in ((affected, False), (projected, True)):
+        proc = _make_proceeding(db_session, case.id)
+        if has_streitwert:
+            _add_signal(db_session, case.id, proc.id, "streitwert", amount=10_000)
+        db_session.add(
+            LegalCost(
+                case_id=case.id,
+                proceeding_id=proc.id,
+                category=CostCategory.ANWALTSKOSTEN,
+                title="Rechnung",
+                amount_net=1000.0,
+                vat_rate=0.0,
+                amount_gross=1000.0,
+                status=CostStatus.OFFEN,
+            )
+        )
+        case.total_cost_exposure = 1
+    db_session.commit()
+
+    assert recompute_unprojected_cost_exposures(db_session) == 1
+    assert affected.total_cost_exposure == 100_000
+    assert projected.total_cost_exposure == 1
+
+    affected.total_cost_exposure = 1
+    db_session.commit()
+    assert recompute_unprojected_cost_exposures(db_session) == 0
+    assert affected.total_cost_exposure == 1
