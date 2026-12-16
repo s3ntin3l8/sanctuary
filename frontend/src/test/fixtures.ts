@@ -38,9 +38,10 @@ export const shellView: Schemas['ShellView'] = {
 }
 
 export const emptyQueue: Schemas['QueueView'] = {
-  counts: { executing: 0, queued: 0, failed: 0, ai_inflight: 0 },
+  counts: { executing: 0, queued: 0, blocked: 0, failed: 0, ai_inflight: 0 },
   executing: [],
   queued: [],
+  blocked: [],
   failed: [],
   recent: [],
   ai_calls: [],

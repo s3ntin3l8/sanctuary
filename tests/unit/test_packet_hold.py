@@ -7,12 +7,10 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import text
 
-from app.api.v1.worker_queue import _queue_item
 from app.models.database import AuditLog, Document, DocumentPipelineStage, IngestBatch
 from app.models.enums import (
     AuditEventType,
     IngestBatchSourceType,
-    PipelineStage,
     PipelineState,
 )
 from app.services import pipeline_status
@@ -23,6 +21,7 @@ from app.services.intelligence.orchestrator import (
 )
 from app.services.pipeline_status import clear_extraction_stamp
 from app.services.user_settings_service import get_hold_packets, set_hold_packets
+from app.services.worker_queue import waits_for_split
 from app.tasks.document_processing import metadata_task
 
 pytestmark = pytest.mark.unit
@@ -330,21 +329,19 @@ def test_the_case_brief_does_not_wait_for_a_held_batch(db_session, sample_case):
 # --- processing queue ---------------------------------------------------------------------------
 
 
-def test_the_queue_says_who_waits_for_the_split_decision(db_session):
+def test_the_queue_knows_who_waits_for_the_split_decision(db_session):
     batch = _batch(db_session)
     held = _doc(db_session, batch, held=True)
     sibling = _doc(db_session, batch)
+    unread = _doc(db_session, batch, extract="pending")
     other = _doc(db_session, _batch(db_session))
     held_batches = packet_hold.held_batch_ids(db_session)
 
-    def note(doc):
-        return _queue_item(
-            {"type": "doc", "doc": doc, "stage": PipelineStage.METADATA}, held_batches
-        ).note
-
-    assert note(held) == "Awaiting your split decision"
-    assert note(sibling) == "Waiting for a split decision in this email"
-    assert note(other) is None
+    assert waits_for_split(held, held_batches)
+    assert waits_for_split(sibling, held_batches)
+    # Its extraction is not behind the hold.
+    assert not waits_for_split(unread, held_batches)
+    assert not waits_for_split(other, held_batches)
 
 
 # --- Docling page markers ------------------------------------------------------------------------

@@ -5,12 +5,14 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
+from app.api.access_guards import check_owned_or_case_access
 from app.core.rate_limit import limiter
 from app.core.timezone import ensure_utc
 from app.dependencies import get_current_user, get_db
 from app.models.database import Document, IngestBatch, User
 from app.models.enums import PipelineStage
 from app.schemas.worker_queue import (
+    BlockedItem,
     FailedDoc,
     FailedStage,
     QueueCounts,
@@ -24,7 +26,7 @@ from app.services.ai_inflight import count_inflight, list_inflight
 from app.services.ingestion import packet_hold
 from app.services.pipeline_status import RELATIONSHIPS_HOLD_REASON, stages_dict
 from app.services.system_status import system_snapshot
-from app.services.triage_bundles import get_slicing_queue
+from app.services.triage_bundles import get_bundle_by_batch_id, get_slicing_queue
 from app.services.worker_queue import (
     _build_queue_items,
     _get_queue_docs,
@@ -32,6 +34,8 @@ from app.services.worker_queue import (
     failed_stages,
     recent_completed_stages,
     retry_failed_docs_for,
+    split_decisions,
+    waits_for_split,
 )
 
 router = APIRouter(prefix="/worker-queue", tags=["worker-queue"])
@@ -59,7 +63,12 @@ def _stage_timing(docs: list[Document], stage: str | None) -> dict:
     return {}
 
 
-def _queue_item(item: dict, held_batches: set[int]) -> QueueItem:
+def _queue_item(item: dict) -> QueueItem:
+    docs = item["docs"] if item["type"] == "batch" else [item["doc"]]
+    timing = _stage_timing(docs, item["stage"])
+    if not item["executing"]:
+        # A retrying row keeps the start of its last attempt: it isn't running.
+        timing.pop("started_at", None)
     if item["type"] == "batch":
         batch = item["batch"]
         return QueueItem(
@@ -68,8 +77,8 @@ def _queue_item(item: dict, held_batches: set[int]) -> QueueItem:
             label=f"Batch #{batch.id} — {(batch.subject or '')[:40]}".rstrip(" —"),
             doc_id=None,
             batch_id=batch.id,
-            doc_count=len(item["docs"]),
-            **_stage_timing(item["docs"], item["stage"]),
+            doc_count=len(docs),
+            **timing,
         )
     doc = item["doc"]
     held = (
@@ -77,13 +86,6 @@ def _queue_item(item: dict, held_batches: set[int]) -> QueueItem:
         and stages_dict(doc).get(PipelineStage.RELATIONSHIPS.value, {}).get("reason")
         == RELATIONSHIPS_HOLD_REASON
     )
-    note = None
-    if doc.held_for_split_at is not None:
-        note = "Awaiting your split decision"
-    elif doc.ingest_batch_id in held_batches:
-        note = "Waiting for a split decision in this email"
-    elif held:
-        note = "Waiting for earlier documents of the case"
     return QueueItem(
         kind="doc",
         stage=item["stage"],
@@ -91,45 +93,100 @@ def _queue_item(item: dict, held_batches: set[int]) -> QueueItem:
         doc_id=doc.id,
         batch_id=doc.ingest_batch_id,
         doc_count=1,
-        note=note,
-        **_stage_timing([doc], item["stage"]),
+        note="Waiting for earlier documents of the case" if held else None,
+        **timing,
     )
 
 
-def _slicing_item(batch: IngestBatch) -> tuple[bool, QueueItem]:
-    """A scan awaiting its cuts, and whether a worker is preparing it right now."""
+def _scan_label(batch: IngestBatch) -> str:
+    return f"Scan #{batch.id}" + (f" — {batch.subject[:40]}" if batch.subject else "")
+
+
+def _slicing_item(batch: IngestBatch) -> QueueItem | BlockedItem:
+    """A scan awaiting its cuts: being prepared (a queue item), or ready or failed
+    and so waiting for the user (a blocked row)."""
     meta = (batch.meta or {}).get("slicing", {})
-    preparing = meta.get("status", "preparing") == "preparing"
-    progress = meta.get("progress") or {}
-    label = f"Scan #{batch.id}" + (f" — {batch.subject[:40]}" if batch.subject else "")
-    if preparing:
+    status = meta.get("status", "preparing")
+    if status == "preparing":
+        progress = meta.get("progress") or {}
         done, total = progress.get("done"), progress.get("total")
-        note = f"Preparing ({done}/{total})" if done and total else "Preparing"
-    elif meta.get("status") == "failed":
-        note = "Preparation failed — open to retry"
-    else:
-        note = "Ready — review cuts"
-    return preparing, QueueItem(
-        kind="slicing",
-        stage=None,
-        label=label,
-        doc_id=None,
+        return QueueItem(
+            kind="slicing",
+            stage=None,
+            label=_scan_label(batch),
+            doc_id=None,
+            batch_id=batch.id,
+            doc_count=0,
+            note=f"Preparing ({done}/{total})" if done and total else "Preparing",
+        )
+    return BlockedItem(
+        kind="scan",
         batch_id=batch.id,
+        label=_scan_label(batch),
+        note=(
+            "Preparation failed — open to retry"
+            if status == "failed"
+            else "Ready — review cuts"
+        ),
         doc_count=0,
-        note=note,
+    )
+
+
+def _first_decidable(db: Session, user: User, held: list[Document]) -> int | None:
+    """The first held PDF, in the order triage lists the bundle's contents, that
+    the user may split or keep (edit access, as the slicing routes require)."""
+    allowed = {
+        d.id
+        for d in held
+        if check_owned_or_case_access(
+            db, user, owner_id=d.owner_id, case_id=d.case_id, edit=True
+        )
+    }
+    if len(allowed) <= 1:
+        return next(iter(allowed), None)
+    batch_id = held[0].ingest_batch_id
+    bundle = get_bundle_by_batch_id(db, batch_id) if batch_id is not None else None
+    listed = [d.id for sb in bundle.sub_bundles for _, d in sb.docs] if bundle else []
+    return next((i for i in listed if i in allowed), min(allowed))
+
+
+def _split_item(
+    db: Session, user: User, batch: IngestBatch, held: list[Document], waiting: int
+) -> BlockedItem:
+    pdfs = "1 PDF" if len(held) == 1 else f"{len(held)} PDFs"
+    return BlockedItem(
+        kind="email",
+        batch_id=batch.id,
+        label=batch.subject or f"Email #{batch.id}",
+        note=f"{pdfs} to split or keep as one",
+        doc_count=waiting,
+        doc_id=_first_decidable(db, user, held),
     )
 
 
 def queue_view(db: Session, user: User) -> QueueView:
     running, pending, failed = _get_queue_docs(db, owner_id=user.id)
-    raw_items = _build_queue_items(running, pending)
     held_batches = packet_hold.held_batch_ids(db)
-    executing = [_queue_item(i, held_batches) for i in raw_items if i["executing"]]
-    queued = [_queue_item(i, held_batches) for i in raw_items if not i["executing"]]
+    # Documents waiting for a split decision are listed once per email, under
+    # blocked. Taken out before grouping, so none sits in a batch row.
+    running, pending = (
+        [d for d in docs if not waits_for_split(d, held_batches)]
+        for docs in (running, pending)
+    )
+    raw_items = _build_queue_items(running, pending)
+    executing = [_queue_item(i) for i in raw_items if i["executing"]]
+    queued = [_queue_item(i) for i in raw_items if not i["executing"]]
+    blocked = [
+        _split_item(db, user, *row)
+        for row in split_decisions(db, user.id, held_batches)
+    ]
     # A scan waiting for the user's cuts stays visible (and keeps the rail badge
     # lit) until it is confirmed, so closing the upload dialog never loses it.
-    for preparing, item in map(_slicing_item, get_slicing_queue(db, owner_id=user.id)):
-        (executing if preparing else queued).append(item)
+    for item in map(_slicing_item, get_slicing_queue(db, owner_id=user.id)):
+        if isinstance(item, BlockedItem):
+            blocked.append(item)
+        else:
+            executing.append(item)
     failed_docs = [
         FailedDoc(
             doc_id=doc.id,
@@ -167,11 +224,13 @@ def queue_view(db: Session, user: User) -> QueueView:
         counts=QueueCounts(
             executing=len(executing),
             queued=len(queued) + awaiting,
+            blocked=len(blocked),
             failed=count_failed_docs(db, owner_id=user.id),
             ai_inflight=count_inflight(),
         ),
         executing=executing,
         queued=queued,
+        blocked=blocked,
         failed=failed_docs,
         recent=recent,
         ai_calls=list_inflight(),

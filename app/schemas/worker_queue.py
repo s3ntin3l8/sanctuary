@@ -28,6 +28,21 @@ class QueueItem(BaseModel):
     next_at: datetime | None = None
 
 
+class BlockedItem(BaseModel):
+    """One email or scan that waits for a decision of the user."""
+
+    kind: Literal["email", "scan"]
+    batch_id: int
+    label: str
+    # What the user has to do there.
+    note: str
+    # Documents of the email that wait for it; 0 for a scan, which has none yet.
+    doc_count: int
+    # The held PDF an email's link opens. None for a scan, and when the user may
+    # see the email but not decide on it.
+    doc_id: int | None = None
+
+
 class FailedStage(BaseModel):
     stage: str
     error: str
@@ -81,6 +96,8 @@ class SystemStatus(BaseModel):
 class QueueCounts(BaseModel):
     executing: int
     queued: int
+    # Rows of the Blocked list (one per email or scan), not documents.
+    blocked: int
     failed: int
     ai_inflight: int
 
@@ -89,6 +106,7 @@ class QueueView(BaseModel):
     counts: QueueCounts
     executing: list[QueueItem]
     queued: list[QueueItem]
+    blocked: list[BlockedItem]
     failed: list[FailedDoc]
     recent: list[RecentStage]
     # Labels of the AI calls in flight right now, e.g. "enrich:doc:42".

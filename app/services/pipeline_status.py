@@ -354,7 +354,7 @@ def claim_stage_for_dispatch(doc_id: int, stage: PipelineStage, db: Session) -> 
     assert sk.isidentifier(), f"pipeline_status: invalid stage key {sk!r}"
     result = db.execute(
         text(
-            "UPDATE document_pipeline_stages SET status = :running "
+            "UPDATE document_pipeline_stages SET status = :running, started_at = NULL "
             "WHERE document_id = :doc_id AND stage = :stage AND status = :pending"
         ),
         {

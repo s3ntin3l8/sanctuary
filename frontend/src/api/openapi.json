@@ -1315,6 +1315,55 @@
         "title": "BatchRetryResult",
         "type": "object"
       },
+      "BlockedItem": {
+        "description": "One email or scan that waits for a decision of the user.",
+        "properties": {
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "integer"
+          },
+          "doc_count": {
+            "title": "Doc Count",
+            "type": "integer"
+          },
+          "doc_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Id"
+          },
+          "kind": {
+            "enum": [
+              "email",
+              "scan"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "batch_id",
+          "label",
+          "note",
+          "doc_count"
+        ],
+        "title": "BlockedItem",
+        "type": "object"
+      },
       "Body_v1_upload_api_v1_upload_post": {
         "properties": {
           "case_id": {
@@ -1331,7 +1380,6 @@
           "files": {
             "items": {
               "contentMediaType": "application/octet-stream",
-              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -9327,6 +9375,10 @@
             "title": "Ai Inflight",
             "type": "integer"
           },
+          "blocked": {
+            "title": "Blocked",
+            "type": "integer"
+          },
           "executing": {
             "title": "Executing",
             "type": "integer"
@@ -9343,6 +9395,7 @@
         "required": [
           "executing",
           "queued",
+          "blocked",
           "failed",
           "ai_inflight"
         ],
@@ -9501,6 +9554,13 @@
             "title": "Ai Calls",
             "type": "array"
           },
+          "blocked": {
+            "items": {
+              "$ref": "#/components/schemas/BlockedItem"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
           "counts": {
             "$ref": "#/components/schemas/QueueCounts"
           },
@@ -9550,6 +9610,7 @@
           "counts",
           "executing",
           "queued",
+          "blocked",
           "failed",
           "recent",
           "ai_calls",
