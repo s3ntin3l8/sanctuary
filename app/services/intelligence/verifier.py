@@ -60,7 +60,7 @@ from app.models.enums import (
     ReviewVerdict,
     SignificanceTier,
 )
-from app.services import ai_review_service
+from app.services import ai_review_service, family_context
 from app.services.ai_config import (
     DOCUMENT_VERIFIER_GROUPS,
     VerifierConfig,
@@ -207,10 +207,6 @@ def _offer_document_fields(db: Session, doc: Document, offer: _Offer) -> None:
         offer.add(ReviewTargetKind.DOCUMENT_FIELD, None, fld, value, **extra)
 
 
-def _is_relay(doc: Document) -> bool:
-    return bool(doc.court_relay) or doc.document_type == DocumentType.RELAY
-
-
 def _offer_summary(doc: Document, offer: _Offer) -> None:
     if doc.ai_summary_approved_at is not None:
         return  # approved by the user
@@ -219,7 +215,7 @@ def _offer_summary(doc: Document, offer: _Offer) -> None:
         return
     for key in ai_review_service.SUMMARY_KEYS:
         # ENRICH writes a court relay one line and leaves the rest null.
-        if summary.get(key) is None and _is_relay(doc):
+        if summary.get(key) is None and family_context.is_relay(doc):
             continue
         offer.add(ReviewTargetKind.SUMMARY, None, key, summary.get(key))
 
@@ -379,7 +375,7 @@ def _close_unofferable(db: Session, doc: Document) -> None:
 
     def unofferable(finding: AiReviewFinding) -> bool:
         if finding.target_kind == ReviewTargetKind.SUMMARY:
-            return _is_relay(doc) and _disputes_null_bullet(finding)
+            return family_context.is_relay(doc) and _disputes_null_bullet(finding)
         if finding.target_kind == ReviewTargetKind.RELATIONSHIP:
             rel = db.get(DocumentRelationship, finding.target_id)
             return (
