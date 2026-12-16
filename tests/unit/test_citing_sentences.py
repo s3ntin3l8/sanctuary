@@ -108,3 +108,52 @@ def test_quote_check_ignores_whitespace_case_and_page_markers():
     assert not quote_occurs("Beschluss vom 04.02.2025", content)
     assert not quote_occurs("  ", content)
     assert not quote_occurs(None, content)
+
+
+@pytest.mark.unit
+@pytest.mark.timeout(5)
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Unser Zeichen: 12345678901234567890 bitte",
+        "Az.: " + "12" * 200 + "!",
+        "Az.: " + "1 " * 200 + "!",
+    ],
+)
+def test_long_digit_run_after_a_label_does_not_hang(line):
+    result = collect_citing_sentences(f"{line}\n\nSiehe Anlage K 1.")
+    assert result.endswith("Siehe Anlage K 1.")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "header",
+    [
+        "Hamburg, den\n12. März 2025",
+        "Kanzlei Muster\nHamburg, den\n12. März 2025",
+        "Unser Zeichen:\n8372/25",
+        "Unser Zeichen:\n\n8372/25 AB",
+        "Unser Zeichen:\nIhr Zeichen:\n8372/25\n99/24",
+        "Az.\n12/25",
+    ],
+)
+def test_wrapped_date_line_and_reference_block_are_left_out(header):
+    result = collect_citing_sentences(f"{header}\n\nSiehe Anlage K 1.")
+    assert result == "Siehe Anlage K 1."
+
+
+@pytest.mark.unit
+def test_prose_below_a_label_without_a_value_is_kept():
+    text = "Telefon:\nIhr Schreiben vom 03.02.2025 liegt vor."
+    assert collect_citing_sentences(text) == "Ihr Schreiben vom 03.02.2025 liegt vor."
+
+
+@pytest.mark.unit
+def test_number_ends_its_sentence_unless_a_month_follows():
+    text = (
+        "Siehe Anlage 3. Die Gegenseite schwieg. Am 3. Mai kam das Schreiben vom Amt."
+    )
+    assert collect_citing_sentences(text).split("\n") == [
+        "Siehe Anlage 3.",
+        "Am 3. Mai kam das Schreiben vom Amt.",
+    ]

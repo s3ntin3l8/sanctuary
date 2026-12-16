@@ -407,8 +407,7 @@ Rules:
 Be concise. If no entities are found, return an empty list."""
 
 
-RELATIONSHIP_DETECTOR_SYSTEM = (
-    """You are a legal document analyst. Your task: identify which prior documents in a case the new document responds to, references, or supersedes.
+RELATIONSHIP_DETECTOR_SYSTEM = """You are a legal document analyst. Your task: identify which prior documents in a case the new document responds to, references, or supersedes.
 
 You will be given:
 1. The new document's title, summary, and key passage
@@ -435,11 +434,7 @@ Rules:
 - attaches_as_proof: this document submits or relies on the target as evidence — an exhibit/Anlage it tenders as proof of an assertion — distinct from merely referencing it. No date-ordering constraint: the proof may predate the new document.
 - Via=thread marks candidates from the same thread (same Aktenzeichen/file/proceeding, or the closest earlier dates); Via=topic marks candidates found by topical similarity only. replies_to and supersedes almost always target thread candidates; references and attaches_as_proof may target either
 - Only include relationships you are confident about (skip uncertain ones)
-- Return an empty list if no clear relationships exist
-
-"""
-    + UNTRUSTED_CONTENT_DIRECTIVE
-)
+- Return an empty list if no clear relationships exist"""
 
 # ---------------------------------------------------------------------------
 # Claims / Truth Map
