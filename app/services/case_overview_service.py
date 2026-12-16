@@ -198,10 +198,13 @@ def build_case_detail(
     active_proceeding_id: int | None,
     last_visit: datetime | None,
     proceedings: list[ProceedingView] | None = None,
+    can_read: action_item_service.CanRead | None = None,
 ) -> CaseDetail:
     """The case overview scoped to ``active_proceeding_id`` (None = all proceedings).
 
     ``proceedings`` may be passed when the caller already loaded them.
+    ``can_read`` limits the documents a resolution hint may name; a caller
+    narrower than ``user`` (a scoped MCP token) must pass its own.
     """
     procs = proceedings if proceedings is not None else proceeding_views(db, case.id)
     active = active_proceeding_id
@@ -246,7 +249,11 @@ def build_case_detail(
         )
     )
     action_names = api_token_service.token_names(db, (a.agent_token_id for a in items))
-    hints = hints_for_user(db, user, items)
+    hints = (
+        hints_for_user(db, user, items)
+        if can_read is None
+        else action_item_service.resolution_hints(db, items, can_read=can_read)
+    )
     detail = CaseDetail(
         id=case.id,
         title=case.title,

@@ -2829,7 +2829,7 @@ db.add_all(
             description="Frist 30.04.2026. Konto: Amtsgericht Hamburg.",
             due_date=datetime(2026, 4, 30),
             action_type=ActionItemType.DEADLINE,
-            status=ActionItemStatus.COMPLETED,
+            status=ActionItemStatus.OPEN,
         ),
         # Still open although the Duplik answers it: the list says so.
         ActionItem(
@@ -2880,7 +2880,7 @@ db.add_all(
             description="Duplik, Anlage K3, SV-Gutachten fristgerecht einreichen.",
             due_date=datetime(2026, 6, 1),
             action_type=ActionItemType.FILING_REQUIRED,
-            status=ActionItemStatus.OPEN,
+            status=ActionItemStatus.COMPLETED,
         ),
         ActionItem(
             case_id="ADV-024-A",

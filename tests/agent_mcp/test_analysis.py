@@ -376,6 +376,15 @@ def test_action_item_hint_never_names_an_unreadable_document(
     scoped = mcp_session(make_token(alice, all_cases=False, case_ids=["A-1"]))
     assert _hint(scoped) is None
 
+    # get_case shares the builder with the SPA and must keep the token's scope.
+    def overview_hint(session):
+        case = _result(session.call("get_case", case_id="A-1")[1])
+        (item,) = [i for i in case["action_items"] if i["title"] == "Stellungnahme"]
+        return item["resolution_hint"]
+
+    assert overview_hint(wide)["document_id"] == world["d2"].id
+    assert overview_hint(scoped) is None
+
 
 # --- triage inbox ------------------------------------------------------------
 
