@@ -406,6 +406,8 @@ def _field_label(text: str, start: int) -> str | None:
 def _column_header(text: str, start: int) -> str:
     """The header cell of the markdown table column that ``start`` is in, or ""."""
     lines = text[:start].split("\n")
+    if not lines[-1].lstrip().startswith("|"):
+        return ""
     column = lines[-1].count("|") - 1
     first = len(lines) - 1
     while first and lines[first - 1].lstrip().startswith("|"):
@@ -421,11 +423,14 @@ def _is_other_field_value(text: str, start: int) -> bool:
     """Whether the date at ``start`` belongs to a field that does not date the
     document ("Beginn der Beschäftigung: 01.03.2015")."""
     label = _field_label(text, start)
-    if label is None or _DOCUMENT_DATE_LABEL_RE.search(_bare_label(label)):
+    if label is not None and _DOCUMENT_DATE_LABEL_RE.search(_bare_label(label)):
         return False
-    # "| Ort | Datum |" over its values: the column says what the date is.
+    # "| Ort | Datum |" over its values: the column says what the date is, also for
+    # a first cell or one after a number, which have no label of their own.
     header = _bare_label(_column_header(text, start))
-    return not _DOCUMENT_DATE_LABEL_RE.search(header)
+    if header:
+        return not _DOCUMENT_DATE_LABEL_RE.search(header)
+    return label is not None
 
 
 def _filename_date(filename: str) -> datetime | None:

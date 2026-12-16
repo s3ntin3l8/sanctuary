@@ -721,6 +721,9 @@ def test_anchored_date_in_front_of_a_birth_label_is_kept(content):
         "| Geburtsdatum | 12.09.1980 |\n| Beginn der Beschäftigung | 01.03.2015 |",
         "| **Eintritt** | **01.03.2015** |",
         "| Name | Eintritt |\n|---|---|\n| Muster | 01.03.2015 |",
+        "| Name | Geburtsdatum | Eintritt |\n|---|---|---|\n| Muster | 12.09.1980 | 01.03.2015 |",
+        "| Eintritt | Ort |\n|---|---|\n| 01.03.2015 | Berlin |",
+        "| Name | Eintritt |\n|---|---|\n| 5 | 01.03.2015 |",
     ],
 )
 def test_unlabelled_or_table_field_dates_are_not_picked(content):
@@ -740,6 +743,9 @@ def test_date_under_a_qualified_column_header_is_skipped():
         "| Stand | 03.02.2026 |",
         "| Date | 03.02.2026 |",
         "| 03.02.2026 | Betrag |",
+        "| Datum | Ort |\n|---|---|\n| 03.02.2026 | Berlin |",
+        "| Nr | Datum |\n|---|---|\n| 5 | 03.02.2026 |",
+        "| A | B |\n|---|---|\n| x | y |\nBerlin | 03.02.2026",
         "| Ort | Datum |\n|---|---|\n| Berlin | 03.02.2026 |",
         "| Zeichen | Datum |\n| :--- | ---: |\n| Mü | 03.02.2026 |",
         "| Ort | Datum: |\n|---|---|\n| Berlin | 03.02.2026 |",
