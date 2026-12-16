@@ -4,7 +4,7 @@ import re
 
 # Bump when any prompt in this module changes.
 # Used to correlate AI debug log entries to prompt versions.
-PROMPT_VERSION = "2026-12-16.2"
+PROMPT_VERSION = "2026-12-16.3"
 # Bumping convention: every commit that edits a system prompt or user-suffix
 # string in this file bumps PROMPT_VERSION in the same commit. Format
 # `YYYY-MM-DD.N` (N starts at 1 each day, increments within the day). The
@@ -777,7 +777,7 @@ proposed_value is the corrected value as a string."""
 
 VERIFIER_SUMMARY = """Section "summary" (target_kind "summary", target_id null): the management summary has three bullets, each its own item with field legal_significance, required_action or financial_impact. A bullet is wrong when it misstates the document, invents a deadline or amount, or misses the one thing that matters. proposed_value is the corrected bullet text (German or English as the item is written)."""
 
-VERIFIER_RELATIONSHIPS = """Section "relationships" (target_kind "relationship", field null): each item is a link the local model drew from this document to an earlier one (replies_to, references, supersedes, attaches_as_proof, cited_by, encloses). Disagree when the text gives no basis for the link or it has the wrong type. proposed_value is always null: confirming a disagreement removes the link."""
+VERIFIER_RELATIONSHIPS = """Section "relationships" (target_kind "relationship", field null): each item is a link the local model drew from this document to an earlier one (replies_to, references, supersedes, attaches_as_proof, cited_by). Disagree when the text gives no basis for the link or it has the wrong type. proposed_value is always null: confirming a disagreement removes the link."""
 
 VERIFIER_CLAIMS = """Section "claims" (target_kind "claim"): each claim is an assertion the document makes, with field "text" (the wording) or "status" (one of the values listed with the item). For text, disagree when the document does not assert it or it is misstated; proposed_value is the corrected wording, or null when the claim should not exist. For status, proposed_value is the correct status value."""
 

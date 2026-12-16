@@ -981,6 +981,30 @@ def mark_stale(
     return changed
 
 
+def close_verifier_findings(
+    db: Session, doc: Document, unwanted: Callable[[AiReviewFinding], bool]
+) -> int:
+    """Mark the verifier's pending findings on ``doc`` that ``unwanted`` picks
+    as stale: the verifier no longer checks what they object to. An agent's
+    findings stay. Caller commits. Returns how many were closed.
+    """
+    rows = (
+        db.query(AiReviewFinding)
+        .filter(
+            AiReviewFinding.document_id == doc.id,
+            AiReviewFinding.reviewer_kind == ReviewerKind.VERIFIER,
+            AiReviewFinding.status == ReviewFindingStatus.PENDING,
+        )
+        .all()
+    )
+    closed = [f for f in rows if unwanted(f)]
+    for finding in closed:
+        finding.status = ReviewFindingStatus.STALE
+    if closed:
+        _refresh_document_reasons(db, doc)
+    return len(closed)
+
+
 # --- Case moves -----------------------------------------------------------------
 
 
