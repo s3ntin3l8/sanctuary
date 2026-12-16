@@ -467,7 +467,8 @@ def test_get_document_family_hides_members_outside_the_token(
         case_id="A-1",
         parent_id=head.id,
         role=DocumentRole.ENCLOSURE,
-        # Not a source of its own, so only the hidden head could be named.
+        # Inherited too, so no visible document can be named as the case source
+        # (the head is in another case and never qualifies).
         extraction_confidence={"case_id": "inherited"},
     )
     token = make_token(alice, all_cases=False, case_ids=["A-1"])
