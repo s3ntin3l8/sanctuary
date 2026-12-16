@@ -656,3 +656,33 @@ def test_model_birth_date_is_not_stored_without_an_extracted_date(
         issued=None,
     )
     assert doc.issued_date is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Geburtsdatum des Kindes: 28.09.2010",
+        "Geburtsdatum (Kind): 28.09.2010",
+        "| geb. am | 28.09.2010 |",
+        "geb.: 28.09.2010",
+        "geboren am: 28.09.2010",
+    ],
+)
+def test_qualified_birth_labels(content):
+    assert extract_issued_date(content, "scan.pdf")["value"] is None
+    assert not date_in_text(_day(2010, 9, 28), content)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Datum: 03.02.2026\nGeburtsdatum des Kindes: 28.09.2010",
+        "| Datum | 03.02.2026 |\n| Geburtsdatum | 28.09.2010 |",
+        "__Stand:__ 03.02.2026",
+    ],
+)
+def test_document_date_survives_a_birth_date_below(content):
+    assert extract_issued_date(content, "scan.pdf")["value"] == _day(2026, 2, 3)
+    assert date_in_text(_day(2026, 2, 3), content)

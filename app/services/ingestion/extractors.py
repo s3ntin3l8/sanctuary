@@ -156,12 +156,14 @@ _BIRTH_DATE = (
 _BIRTH_LABEL = (
     r"(?:geburts-?\s?datum|geburtstag|geb\.?[-\s]{0,2}datum"
     r"|date\s+of\s+birth|birth\s?date)"
+    # "Geburtsdatum des Kindes", "Geburtsdatum (Kind)"
+    r"(?:[ \t]+de[sr][ \t]+\w+|[ \t]*\([^)\n]{0,20}\))?"
 )
 
 # A party's date of birth in the letter's parties block ("Hansen Björn, geboren am
 # 12.09.1986") is never the date of the letter. Blanked before any date scan.
 _BIRTHDATE_RE = re.compile(
-    rf"\b(?:geboren|geb\.?|born)\s+(?:am\s+|on\s+)?{_BIRTH_DATE}"
+    rf"\b(?:geboren|geb\.?|born)(?:{_ANCHOR_GAP}(?:am|on))?{_ANCHOR_GAP}{_BIRTH_DATE}"
     rf"|\bam\s+{_BIRTH_DATE}\s+geboren\b",
     re.IGNORECASE,
 )
@@ -182,7 +184,9 @@ def _blank_labelled_birthdate(match: re.Match[str]) -> str:
     # "Label: <date>" says which date is meant; a date in front of it is another
     # one ("Datum: 03.02.2026\nGeburtsdatum: ..."). Without a colon either side
     # could be the birth date: blank both, no date is better than a wrong one.
-    if before and after and ":" in after:
+    # So does a line break between the date in front and a label on whose line the
+    # date follows ("| Datum | 03.02.2026 |\n| Geburtsdatum | 12.09.1980 |").
+    if before and after and (":" in after or ("\n" in before and "\n" not in after)):
         return before + " "
     return " "
 
@@ -348,7 +352,7 @@ def _blank_cited_dates(line: str) -> str:
 # A date that is the value of a labelled field ("Label: <date>",
 # "| Label: | <date> |"): the label is the text of its line or cell before the colon.
 _DOCUMENT_DATE_LABEL_RE = re.compile(
-    r"(?:(?<![\w-])(?:datum|stand|(?:ausgestellt|erstellt|gedruckt|eingegangen"
+    r"(?:(?<![^\W_])(?<!-)(?:datum|stand|(?:ausgestellt|erstellt|gedruckt|eingegangen"
     r"|eingereicht|erhalten|received)(?:\s+(?:am|on))?|dated)"
     r"|(?:rechnungs|bescheid|ausstellungs|druck)datum"
     r"|^[\s#*_>-]*date)[\s*_]*$",
