@@ -110,3 +110,17 @@ def test_the_reported_value_wins_across_windows(db_session, sample_case, values)
     assert _extract(db_session, sample_case, answers, content=content) == {
         STATEMENT: ClaimStatus.ASSERTED
     }
+
+
+def test_windows_differing_only_past_the_dedupe_length_merge(db_session, sample_case):
+    shared = f"{STATEMENT} The respondent adds that this has been so"
+    first, second = f"{shared} since May.", f"{shared} since June."
+    assert first[:80] == second[:80]
+    content = "\n\n".join(
+        f"--- PAGE {n} ---\n" + "Vermerk zur Anhörung. " * 20 for n in (1, 2)
+    )
+    answers = [[_claim(first, "author")], [_claim(second, "opposing")]]
+
+    assert _extract(db_session, sample_case, answers, content=content) == {
+        first: ClaimStatus.ASSERTED
+    }

@@ -87,6 +87,11 @@ _REPORTS_NOTE = (
 )
 
 
+def _dedupe_key(claim_text: str) -> str:
+    """What counts as the same claim, when windows are merged and when stored."""
+    return " ".join(claim_text.lower().split())[:80]
+
+
 def _call_claim_extractor_sync(
     doc: Document,
     existing_claims: list[Claim],
@@ -139,7 +144,7 @@ def _call_claim_extractor_sync(
         )
         part = result.model_dump()
         for claim in part["new_claims"]:
-            key = " ".join(claim["claim_text"].lower().split())
+            key = _dedupe_key(claim["claim_text"])
             first = seen.get(key)
             if first is None:
                 seen[key] = claim
@@ -190,9 +195,7 @@ def _apply_claims(
     valid_claim_ids = live_ids
 
     # Build a set of normalized existing claim texts for dedupe
-    seen_texts: set[str] = {
-        " ".join(c.claim_text.lower().split())[:80] for c in existing_claims
-    }
+    seen_texts: set[str] = {_dedupe_key(c.claim_text) for c in existing_claims}
 
     # Pass 1: create all claims + evidence rows (each create_claim flushes
     # immediately, which starts a write transaction). Collect IDs so we can
@@ -209,7 +212,7 @@ def _apply_claims(
                 f"Doc {doc.id}: claim too short ({len(claim_text)} chars), dropping"
             )
             continue
-        normalized = " ".join(claim_text.lower().split())[:80]
+        normalized = _dedupe_key(claim_text)
         if normalized in seen_texts:
             logger.info(f"Doc {doc.id}: duplicate claim text, dropping")
             continue
