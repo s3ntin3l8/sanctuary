@@ -151,6 +151,17 @@ Such a relay (`court_relay: true`) names the true author in \
 and `routed_via` the court that delivered it. Exhibits are enclosures of a \
 party's filing and never create deadlines of their own.
 
+**Why a document is filed where it is.** `get_document` returns `family`: the \
+`parent`, the heading court `relay`, what it is an `exhibit_to`, the `members`, \
+and where the case (`case_source`, `case_inherited_from`) and the proceeding \
+(`proceeding_source`) come from. `proceeding_source` is `user` (the user chose \
+it: treat as decided), `own` (the document's printed file number names it), \
+`relay` (the court relay heading the family decided it), `inherited` (another \
+family member is in it) or `unknown` (nothing recorded explains it); it is null \
+without a proceeding, or when the document that explains it is outside this \
+token's scope. Use `family`, not `encloses` relationships, to see what belongs \
+together.
+
 **The Truth Map.** Claims are atomic factual assertions with a status \
 (`asserted`, `contested`, `needs_proof`, `established`, `refuted`) and \
 evidence with a role (`asserts`, `supports`, `contests`, `refutes`, \

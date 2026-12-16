@@ -37,6 +37,7 @@ from app.services.document_proceeding import (
 from app.services.ingestion.extractors import normalize_az_court
 
 CaseSource = Literal["own", "inherited", "user"]
+ProceedingSource = Literal["user", "own", "relay", "inherited", "unknown"]
 
 _TRIAGE = "_TRIAGE"
 
@@ -448,6 +449,25 @@ class ResolvedFamily:
     az_source: Literal["own", "inherited"] | None
     inherited_from: Document | None
     exhibit_to: Document | None
+    proceeding_source: ProceedingSource | None
+
+
+def _proceeding_source(
+    db: Session, doc: Document, proc: Proceeding, az_named: bool
+) -> ProceedingSource:
+    """Why ``doc`` is in ``proc``, strongest reason first."""
+    if proceeding_user_set(doc):
+        return "user"
+    if az_named:
+        return "own"
+    relay = relay_head(db, doc)
+    if relay is not None and relay.id != doc.id and relay.proceeding_id == proc.id:
+        return "relay"
+    if any(
+        m.id != doc.id and m.proceeding_id == proc.id for m in family_members(db, doc)
+    ):
+        return "inherited"
+    return "unknown"
 
 
 def resolve(db: Session, doc: Document) -> ResolvedFamily:
@@ -482,15 +502,17 @@ def resolve(db: Session, doc: Document) -> ResolvedFamily:
     # person may carry spacing or zero-padding the page's AZ does not.
     az = own_az(doc)
     proc_az = normalize_az_court(proc.az_court) if proc is not None else None
+    az_named = bool(az) and az == proc_az
     return ResolvedFamily(
         case_id=doc.case_id if has_case(doc) else None,
         case_source=source,
         proceeding=proc,
-        az_source=(
-            None if proc is None else ("own" if az and az == proc_az else "inherited")
-        ),
+        az_source=None if proc is None else ("own" if az_named else "inherited"),
         inherited_from=inherited_from,
         exhibit_to=doc.parent if is_exhibit(doc) else None,
+        proceeding_source=(
+            None if proc is None else _proceeding_source(db, doc, proc, az_named)
+        ),
     )
 
 

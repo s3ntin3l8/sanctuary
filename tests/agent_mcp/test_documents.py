@@ -1,11 +1,21 @@
 """MCP document tools: scope, paging, tiers, untrusted text, passage search."""
 
+import json
 from datetime import UTC, datetime
 
 import pytest
 
-from app.models.database import Document, DocumentPin, DocumentRelationship
+from app.models.database import (
+    Document,
+    DocumentPin,
+    DocumentRelationship,
+    Proceeding,
+)
 from app.models.enums import (
+    DocumentRole,
+    OriginatorType,
+    ProceedingCourtLevel,
+    ProceedingStatus,
     RelationshipConfidence,
     RelationshipType,
     SignificanceTier,
@@ -340,3 +350,142 @@ def test_list_documents_date_bounds_follow_the_readers_calendar(
         s, "list_documents", case_id="A-1", since="2026-03-02", until="2026-03-03"
     )
     assert sorted(_docs(ranged)) == ["first", "last", "printed"]
+
+
+def _proceeding(db_session, case_id):
+    proc = Proceeding(
+        case_id=case_id,
+        court_name="Amtsgericht Ingolstadt",
+        court_level=ProceedingCourtLevel.AG,
+        az_court="3 F 1221/26",
+        status=ProceedingStatus.ACTIVE,
+    )
+    db_session.add(proc)
+    db_session.commit()
+    return proc
+
+
+def test_get_document_family_of_a_relay_enclosure(
+    db_session, mcp_session, make_token, make_case, make_doc, alice
+):
+    make_case("A-1", alice.id)
+    proc = _proceeding(db_session, "A-1")
+    relay = make_doc(
+        "cover",
+        owner=alice,
+        case_id="A-1",
+        proceeding_id=proc.id,
+        role=DocumentRole.COVER_LETTER,
+        court_relay=True,
+        originator_type=OriginatorType.COURT,
+    )
+    child = make_doc(
+        "filing",
+        owner=alice,
+        case_id="A-1",
+        proceeding_id=proc.id,
+        parent_id=relay.id,
+        role=DocumentRole.ENCLOSURE,
+        extraction_confidence={"case_id": "inherited"},
+    )
+    session = mcp_session(make_token(alice))
+
+    family = _ok(session, "get_document", document_id=child.id)["family"]
+
+    assert family["parent"]["document_id"] == relay.id
+    assert family["relay"]["document_id"] == relay.id
+    assert family["exhibit_to"] is None  # what a court relays is no exhibit
+    assert [(m["document_id"], m["role"]) for m in family["members"]] == [
+        (relay.id, "cover_letter"),
+        (child.id, "enclosure"),
+    ]
+    assert family["member_count"] == 2
+    assert family["case_source"] == "inherited"
+    assert family["case_inherited_from"]["document_id"] == relay.id
+    assert family["proceeding_source"] == "relay"
+
+    error, text = session.read_resource(f"sanctuary://document/{child.id}")
+    assert not error, text
+    assert f"parent #{relay.id} · relay #{relay.id}" in text
+    assert f"inherited from #{relay.id}" in text
+    assert "proceeding source: relay" in text
+
+
+def test_get_document_family_of_a_standalone_document(
+    mcp_session, make_token, make_case, make_doc, alice
+):
+    make_case("A-1", alice.id)
+    doc = make_doc("letter", owner=alice, case_id="A-1")
+    session = mcp_session(make_token(alice))
+
+    family = _ok(session, "get_document", document_id=doc.id)["family"]
+
+    assert family["parent"] is family["relay"] is family["exhibit_to"] is None
+    assert [m["document_id"] for m in family["members"]] == [doc.id]
+    assert family["member_count"] == 1
+    assert family["case_source"] == "own"
+    assert family["case_inherited_from"] is None
+    assert family["proceeding_source"] is None
+
+
+@pytest.mark.parametrize(
+    ("relay", "hidden_key"), [(False, "exhibit_to"), (True, "relay")]
+)
+def test_get_document_family_hides_members_outside_the_token(
+    db_session,
+    mcp_session,
+    make_token,
+    make_case,
+    make_doc,
+    alice,
+    relay,
+    hidden_key,
+):
+    make_case("A-1", alice.id)
+    make_case("B-2", alice.id)
+    proc = _proceeding(db_session, "A-1")
+    head = make_doc(
+        "SECRET HEAD",
+        owner=alice,
+        case_id="B-2",
+        proceeding_id=proc.id,
+        role=DocumentRole.COVER_LETTER,
+        court_relay=relay,
+    )
+    child = make_doc(
+        "visible",
+        owner=alice,
+        case_id="A-1",
+        proceeding_id=proc.id,
+        parent_id=head.id,
+        role=DocumentRole.ENCLOSURE,
+        extraction_confidence={"case_id": "inherited"},
+    )
+    sibling = make_doc(
+        "sibling",
+        owner=alice,
+        case_id="A-1",
+        parent_id=head.id,
+        role=DocumentRole.ENCLOSURE,
+        # Not a source of its own, so only the hidden head could be named.
+        extraction_confidence={"case_id": "inherited"},
+    )
+    token = make_token(alice, all_cases=False, case_ids=["A-1"])
+    session = mcp_session(token)
+
+    family = _ok(session, "get_document", document_id=child.id)["family"]
+
+    assert family[hidden_key] is None
+    assert family["parent"] is None
+    assert family["case_inherited_from"] is None
+    # Only the hidden head explains the proceeding, so no source is named.
+    assert family["proceeding_source"] is None
+    assert [m["document_id"] for m in family["members"]] == [child.id, sibling.id]
+    assert family["member_count"] == 2
+    dumped = json.dumps(family)
+    assert "SECRET" not in dumped and f'"document_id": {head.id},' not in dumped
+
+    error, text = session.read_resource(f"sanctuary://document/{child.id}")
+    assert not error, text
+    assert "SECRET" not in text and f"#{head.id} " not in text
+    assert "parent — · relay —" in text

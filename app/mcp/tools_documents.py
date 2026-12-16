@@ -29,6 +29,7 @@ from app.services import (
     api_token_service,
     document_review_service,
     embeddings,
+    family_context,
 )
 from app.services.case_dashboard_service import summary_bullets_from_ai_summary
 from app.services.search_service import SearchService
@@ -44,6 +45,7 @@ _TIER_ORDER = [
 MAX_LIST = 50
 MAX_TEXT = 50_000
 MAX_PASSAGES = 25
+MAX_MEMBERS = 50
 _OVERFETCH = 10
 _OVERFETCH_CAP = 250
 
@@ -230,6 +232,47 @@ def _claim_readable(db: Session, p: McpPrincipal, claim_id: int) -> bool:
     return True
 
 
+def _family(db: Session, p: McpPrincipal, doc: Document) -> dict[str, Any]:
+    """The document's family and where its case and proceeding come from.
+
+    A document the token cannot read is left out and not counted, and a source
+    that points to it is null.
+    """
+
+    def readable(d: Document | None) -> bool:
+        return d is not None and p.can_read_object(
+            db, owner_id=d.owner_id, case_id=d.case_id
+        )
+
+    def ref(d: Document | None) -> dict[str, Any] | None:
+        return document_ref(d).model_dump() if d and readable(d) else None
+
+    resolved = family_context.resolve(db, doc)
+    relay = family_context.relay_head(db, doc)
+    members = [m for m in family_context.family_members(db, doc) if readable(m)]
+    source = resolved.proceeding_source
+    if (source == "relay" and not readable(relay)) or (
+        source == "inherited"
+        and not any(
+            m.id != doc.id and m.proceeding_id == doc.proceeding_id for m in members
+        )
+    ):
+        source = None
+    return {
+        "parent": ref(doc.parent),
+        "relay": ref(relay),
+        "exhibit_to": ref(resolved.exhibit_to),
+        "members": [
+            {**document_ref(m).model_dump(), "role": m.role.value}
+            for m in members[:MAX_MEMBERS]
+        ],
+        "member_count": len(members),
+        "case_source": resolved.case_source,
+        "case_inherited_from": ref(resolved.inherited_from),
+        "proceeding_source": source,
+    }
+
+
 def get_document(db: Session, p: McpPrincipal, document_id: int) -> dict[str, Any]:
     doc = p.require_document(db, document_id)
     fields, ctx = document_review_service.review_fields(db, p.user, doc)
@@ -275,6 +318,7 @@ def get_document(db: Session, p: McpPrincipal, document_id: int) -> dict[str, An
             if doc.proceeding
             else None
         ),
+        "family": _family(db, p, doc),
         "original_filename": doc.original_filename,
         "page_count": doc.page_count or 0,
         "significance_tier": doc.significance_tier.value
@@ -683,10 +727,12 @@ def register(mcp: MCPServer) -> None:
     @mcp.tool(name="get_document")
     async def _get_document(ctx: Context, document_id: int) -> dict[str, Any]:
         """Everything known about one document except its full text: metadata,
-        AI summary, key passages (with stable passage_id values for pins), claims it
-        supports or contests, related documents, deadlines it raised, your own
-        reactions and pins, and processing status. Use read_document_text for the
-        text (agent_visible_text_chars says how long it is)."""
+        its family (parent, court relay, members) and why it is in its case and
+        proceeding, AI summary, key passages (with stable passage_id values for
+        pins), claims it supports or contests, related documents, deadlines it
+        raised, your own reactions and pins, and processing status. Use
+        read_document_text for the text (agent_visible_text_chars says how long
+        it is)."""
         return await run(ctx, lambda db, p: get_document(db, p, document_id))
 
     @mcp.tool(name="read_document_text")
