@@ -25,6 +25,14 @@ export function pluralize(count: number, noun: string) {
   return `${count} ${noun}${count === 1 ? '' : 's'}`
 }
 
+/** "0 KB", "12 KB", "3.0 MB", "1.8 GB" (1 KB = 1024 bytes). */
+export function formatBytes(bytes: number) {
+  if (bytes === 0) return '0 KB'
+  if (bytes < 1024 ** 2) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`
+  return `${(bytes / 1024 ** 3).toFixed(1)} GB`
+}
+
 /** "KV" from "Katharina Vogt", "K" from an email. */
 export function initials(name: string) {
   const parts = name.split(/[\s@._-]+/).filter(Boolean)

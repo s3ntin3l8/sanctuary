@@ -15,8 +15,9 @@ from app.core.cache import cache
 from app.core.safe_error import describe_exception
 from app.models.database import Base, UserSettings
 from app.models.enums import AuditEventType
-from app.services import audit_service, gmail_cache
+from app.services import audit_service
 from app.services.case_service import seed_triage_case
+from app.services.storage_usage import SYSTEM_DIRS
 
 logger = logging.getLogger(__name__)
 
@@ -118,16 +119,10 @@ def clear_all_data(db: Session) -> tuple[int, int]:
         )
 
     # Wipe filesystem artifacts.
+    # SYSTEM_DIRS (app.services.storage_usage) says which folders are not cases.
     # gmail_raw is the local copy of fetched Gmail mail: kept so a wipe can be
     # followed by an offline re-import; the Import page's "Clear cache" is the
     # deliberate way to delete it.
-    _SYSTEM_DIRS = {
-        "_TRIAGE",
-        "scans",
-        "ai_debug",
-        "gmail_replay",
-        gmail_cache.CACHE_DIRNAME,
-    }
     disk_items = 0
 
     def _clear_dir_contents(path: Path) -> int:
@@ -144,7 +139,7 @@ def clear_all_data(db: Session) -> tuple[int, int]:
 
     # Per-case directories (anything in DATA_DIR that isn't a known system dir).
     for entry in cfg.DATA_DIR.iterdir():
-        if entry.is_dir() and entry.name not in _SYSTEM_DIRS:
+        if entry.is_dir() and entry.name not in SYSTEM_DIRS:
             try:
                 shutil.rmtree(entry)
                 disk_items += 1

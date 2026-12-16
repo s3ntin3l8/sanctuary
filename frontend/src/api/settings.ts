@@ -350,6 +350,11 @@ export function useSaveTimezone() {
 
 export const useDataView = () =>
   useSettingsQuery<S['DataView']>('data', () => unwrap(api.GET('/api/v1/settings/data')))
+/** A request of its own: walking the files can be slow. */
+export const useStorage = () =>
+  useSettingsQuery<S['StorageView']>('storage', () =>
+    unwrap(api.GET('/api/v1/settings/data/storage')),
+  )
 export function useMaintenance(kind: 'reset-enrichment' | 'clear-all-data') {
   const queryClient = useQueryClient()
   return useMutation<S['MaintenanceResult'], ApiError>({
@@ -359,7 +364,12 @@ export function useMaintenance(kind: 'reset-enrichment' | 'clear-all-data') {
           ? api.POST('/api/v1/settings/data/reset-enrichment')
           : api.POST('/api/v1/settings/data/clear-all-data'),
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings', 'data'] }),
+    onSuccess: () =>
+      Promise.all(
+        ['data', 'storage'].map((key) =>
+          queryClient.invalidateQueries({ queryKey: ['settings', key] }),
+        ),
+      ),
   })
 }
 export type AiLogFilters = {

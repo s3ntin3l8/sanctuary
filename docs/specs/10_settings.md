@@ -214,13 +214,14 @@ A persisted default dashboard view is not in the SPA — `CasePage.tsx` keeps th
 
 ## 5. Tab: Data
 
-**Routes:** `GET /settings/data` (SPA, `DataPage.tsx`, admin-only) · `GET /api/v1/settings/data` · `POST /api/v1/settings/data/reset-enrichment` · `POST /api/v1/settings/data/clear-all-data` · `GET /api/v1/settings/data/debug-logs[/view]`
+**Routes:** `GET /settings/data` (SPA, `DataPage.tsx`, admin-only) · `GET /api/v1/settings/data` · `GET /api/v1/settings/data/storage` · `POST /api/v1/settings/data/reset-enrichment` · `POST /api/v1/settings/data/clear-all-data` · `GET /api/v1/settings/data/debug-logs[/view]`
 
 **Sections:**
 
 | Section | What it does |
 |---|---|
-| **Database Stats** | Read-only: DB file size (MB), document count, case count, claim count, cost count. Returned by `GET /api/v1/settings/data` (`DataView`). |
+| **Workspace** | Read-only: document count, case count, claim count, cost count. Returned by `GET /api/v1/settings/data` (`DataView`). |
+| **Storage** | Read-only: bytes and number of files under `DATA_DIR` in four groups (Documents: case folders and `_TRIAGE`; Mail: `email_sources` and `gmail_raw`; Scans; Other), their total, the database size, and the free space of that disk. Returned by `GET /api/v1/settings/data/storage` (`StorageView`, `storage_usage()`), a request of its own. Symbolic links are not followed, hard links count once, and `complete` is false when something could not be read. |
 | **Reset Enrichment** | `POST /api/v1/settings/data/reset-enrichment` (`useMaintenance`). Wipes AI-generated fields (summary, significance tier, cost_delta, etc.) on all documents and re-queues them for enrichment. Use when switching AI models. |
 
 Database vacuum is **not exposed** in v1 — Postgres autovacuum handles this; explicit vacuum is a non-goal.

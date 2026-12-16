@@ -38,7 +38,31 @@ def _audit(db, event_type):
 def test_data_view_reports_stats(db_session, sample_case):
     body = client.get("/api/v1/settings/data").json()
     assert body["case_count"] == 1
-    assert body["db_size_mb"] > 0
+    assert "db_size_mb" not in body
+
+
+def test_storage_view_reports_files_database_and_free_space(
+    db_session, tmp_path, monkeypatch
+):
+    import app.config
+
+    data_dir = tmp_path / "data"  # tmp_path itself holds other fixtures' files
+    data_dir.mkdir()
+    monkeypatch.setattr(app.config, "DATA_DIR", data_dir)
+    for name, size in (("ADV-1", 3), ("email_sources", 5), ("scans", 7)):
+        (data_dir / name).mkdir()
+        (data_dir / name / "f").write_bytes(b"x" * size)
+
+    body = client.get("/api/v1/settings/data/storage").json()
+
+    assert body["documents"] == {"bytes": 3, "files": 1}
+    assert body["mail"] == {"bytes": 5, "files": 1}
+    assert body["scans"] == {"bytes": 7, "files": 1}
+    assert body["other"] == {"bytes": 0, "files": 0}
+    assert (body["total_bytes"], body["total_files"]) == (15, 3)
+    assert body["database_bytes"] > 0
+    assert body["free_bytes"] > 0
+    assert body["complete"] is True
 
 
 def test_maintenance_reset_ai_enrichment(db_session):
@@ -225,6 +249,7 @@ def test_data_routes_require_admin(auth_enabled, db_session):
     )
     for path in (
         "/api/v1/settings/data",
+        "/api/v1/settings/data/storage",
         "/api/v1/settings/ai",
         "/api/v1/settings/identity",
     ):
