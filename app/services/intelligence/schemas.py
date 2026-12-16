@@ -259,6 +259,9 @@ class _Relationship(BaseModel):
     relationship_type: _RelationshipType
     confidence: _ConfidenceLevel | None = None
     notes: str | None = None
+    # Optional here so one missing quote does not fail the whole answer; the
+    # detector requires it for ``references`` and ``attaches_as_proof``.
+    quote: str | None = None
 
 
 class RelationshipDetection(BaseModel):

@@ -13,7 +13,11 @@ from app.services.ai_config import get_chat_config
 from app.services.embeddings import nearest_document_ids
 from app.services.intelligence._ai_call import call_json_ai
 from app.services.intelligence.ai_options import STAGE_OPTIONS
-from app.services.intelligence.prompts import RELATIONSHIP_DETECTOR_SYSTEM
+from app.services.intelligence.citing_sentences import (
+    collect_citing_sentences,
+    quote_occurs,
+)
+from app.services.intelligence.prompts import RELATIONSHIP_DETECTOR_SYSTEM, fence
 from app.services.intelligence.schemas import RelationshipDetection
 from app.services.timezone_service import local_date_or
 
@@ -25,6 +29,19 @@ VALID_RELATIONSHIP_TYPES = {
     e.value for e in RelationshipType if e is not RelationshipType.COPY_OF
 }
 MAX_CANDIDATES = 20
+# The types this stage writes, and so the only ones a re-run may remove
+# (``encloses`` comes from the email bundle, ``copy_of`` from the copy detector).
+_DETECTED_TYPES = (
+    RelationshipType.REPLIES_TO,
+    RelationshipType.REFERENCES,
+    RelationshipType.SUPERSEDES,
+    RelationshipType.ATTACHES_AS_PROOF,
+)
+# A link of these types is only kept with a quote that occurs in the document.
+_QUOTE_REQUIRED_TYPES = frozenset(
+    {RelationshipType.REFERENCES, RelationshipType.ATTACHES_AS_PROOF}
+)
+NOTES_MAX_CHARS = 500
 # Of MAX_CANDIDATES, reserve this many slots for semantic neighbours the recency
 # window missed; the rest go to the most recent docs. Reserving slots is what
 # makes the blend work — once a case has more prior docs than MAX_CANDIDATES the
@@ -240,6 +257,8 @@ def _call_relationship_detector_sync(
         f"Title: {sanitize_oneline(doc.title, 200)}\n"
         f"Summary: {sanitize_oneline(mgmt.get('legal_significance', ''), 400)}\n"
         f"Key passage: {sanitize_oneline(first_passage, 400)}\n\n"
+        f"SENTENCES OF THE NEW DOCUMENT THAT CAN CITE ANOTHER:\n"
+        f"{fence(collect_citing_sentences(doc.content))}\n\n"
         f"CANDIDATE PRIOR DOCUMENTS (use only these IDs):\n{candidate_text}"
     )
 
@@ -256,14 +275,37 @@ def _call_relationship_detector_sync(
         # Per-doc stage: suppress the case-narrative preamble (Issue #5).
         include_user_context=False,
     )
-    return result.model_dump()
+    # An answer without a ``relationships`` key validates as an empty list;
+    # leaving unset fields out keeps it apart from "found nothing".
+    return result.model_dump(exclude_unset=True)
+
+
+def _relationship_notes(rel: dict, quote: str | None) -> str:
+    """The edge's notes. The quote comes first so shortening keeps it."""
+    parts = [f"AI confidence: {rel.get('confidence') or 'unknown'}."]
+    if quote:
+        parts.append(f'Quote: "{" ".join(quote.split())}"')
+    if rel.get("notes"):
+        parts.append(rel["notes"])
+    return " ".join(parts)[:NOTES_MAX_CHARS]
+
+
+def _still_ai_detected(db: Session, edge_ids: list[int]):
+    """These edges, minus any the user confirmed or a mail header upgraded since
+    they were read: the condition is part of the UPDATE/DELETE itself."""
+    return db.query(DocumentRelationship).filter(
+        DocumentRelationship.id.in_(edge_ids),
+        DocumentRelationship.confidence == RelationshipConfidence.AI_DETECTED,
+    )
 
 
 def detect(doc_id: int) -> str | None:
     """Detect relationships from doc_id to prior documents in the same case.
 
     Returns a non-empty skip reason if the stage was intentionally skipped,
-    or None if it ran successfully. Raises on AI-call or write-phase failure
+    or None if it ran successfully. A run that got an answer also removes the
+    ``ai_detected`` links from this document that the answer no longer supports;
+    a skipped run removes nothing. Raises on AI-call or write-phase failure
     — the caller (detect_relationships_task) is responsible for retry/
     failure handling, matching the pattern used by enrich_document_task and
     metadata_task. This used to catch every exception here and return it as
@@ -281,12 +323,7 @@ def detect(doc_id: int) -> str | None:
         from app.services.ai_provider import chat_provider
 
         chat_provider.reload_from_db(db)
-        doc = (
-            db.query(Document)
-            .options(defer(Document.content))
-            .filter(Document.id == doc_id)
-            .first()
-        )
+        doc = db.query(Document).filter(Document.id == doc_id).first()
         if not doc:
             logger.warning(f"Doc {doc_id} not found for relationship detection")
             return "document not found"
@@ -303,15 +340,7 @@ def detect(doc_id: int) -> str | None:
             return reason
 
         valid_candidate_ids = {c.doc.id for c in candidates}
-        existing_rels = (
-            db.query(
-                DocumentRelationship.to_document_id,
-                DocumentRelationship.relationship_type,
-            )
-            .filter(DocumentRelationship.from_document_id == doc_id)
-            .all()
-        )
-        existing_set = {(r.to_document_id, r.relationship_type) for r in existing_rels}
+        content = doc.content
         # Documents that already reply to this one (e.g. an out-of-order email
         # header edge from a lower id). The reverse REPLIES_TO would be a 2-cycle.
         replied_by = {
@@ -331,11 +360,18 @@ def detect(doc_id: int) -> str | None:
     result = _call_relationship_detector_sync(doc, candidates, model=model)
 
     # Phase 3: write
-    relationships = result.get("relationships") or []
+    relationships = result.get("relationships")
     db = SessionLocal()
     try:
+        existing = {
+            (r.to_document_id, r.relationship_type): r
+            for r in db.query(DocumentRelationship).filter(
+                DocumentRelationship.from_document_id == doc_id
+            )
+        }
+        found: set[tuple[int, RelationshipType]] = set()
         new_count = 0
-        for rel in relationships:
+        for rel in relationships or []:
             to_id = rel.get("to_document_id")
             rel_type_raw = (rel.get("relationship_type") or "").lower()
 
@@ -352,9 +388,6 @@ def detect(doc_id: int) -> str | None:
                 continue
 
             rel_type_enum = RelationshipType(rel_type_raw)
-            if (to_id, rel_type_enum) in existing_set:
-                continue
-
             if rel_type_enum == RelationshipType.REPLIES_TO and to_id in replied_by:
                 logger.info(
                     "Doc %d: dropping replies_to→%d — %d already replies to this doc",
@@ -364,20 +397,52 @@ def detect(doc_id: int) -> str | None:
                 )
                 continue
 
-            notes = f"AI confidence: {rel.get('confidence', 'unknown')}. {rel.get('notes', '')}"
+            # Untrusted document text: stored in the notes, never acted on.
+            quote = rel.get("quote")
+            if not quote_occurs(quote, content):
+                if rel_type_enum in _QUOTE_REQUIRED_TYPES:
+                    logger.info(
+                        "Doc %d: dropping %s→%d — no quote from the document",
+                        doc_id,
+                        rel_type_raw,
+                        to_id,
+                    )
+                    continue
+                quote = None
+
+            key = (to_id, rel_type_enum)
+            if key in found:
+                continue
+            found.add(key)
+            notes = _relationship_notes(rel, quote)
+            edge = existing.get(key)
+            if edge is not None:
+                _still_ai_detected(db, [edge.id]).update({"notes": notes})
+                continue
             if insert_edge_if_absent(
                 db,
                 from_document_id=doc_id,
                 to_document_id=to_id,
                 relationship_type=rel_type_enum,
                 confidence=RelationshipConfidence.AI_DETECTED,
-                notes=notes[:500],
+                notes=notes,
             ):
                 new_count += 1
 
+        removed = 0
+        if relationships is not None:
+            stale = [
+                edge.id
+                for key, edge in existing.items()
+                if key not in found and edge.relationship_type in _DETECTED_TYPES
+            ]
+            if stale:
+                removed = _still_ai_detected(db, stale).delete()
+
         db.commit()
         logger.info(
-            f"Doc {doc_id}: relationship detection complete, {new_count} new links created"
+            f"Doc {doc_id}: relationship detection complete, {new_count} new links created, "
+            f"{removed} removed"
         )
         return None
     except Exception:

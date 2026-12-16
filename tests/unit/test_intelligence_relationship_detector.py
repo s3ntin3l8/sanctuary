@@ -166,6 +166,7 @@ def test_hallucination_guard_drops_invalid_id(db_session, proceeding_with_docs):
                 "relationship_type": "references",
                 "confidence": "medium",
                 "notes": "Cites the ruling",
+                "quote": "Die Beklagte widerspricht",
             },
         ]
     }
@@ -363,6 +364,7 @@ def test_attaches_as_proof_edge_persisted(db_session, proceeding_with_docs):
                 "relationship_type": "attaches_as_proof",
                 "confidence": "high",
                 "notes": "Tenders the complaint as exhibit",
+                "quote": "Die Beklagte widerspricht",
             }
         ]
     }
@@ -718,3 +720,139 @@ def test_candidate_summary_tolerates_null_legal_significance(db_session, sample_
     }
     line = rd._build_candidate_summary(rd._Candidate(d, frozenset({"thread"})))
     assert "Summary= |" in line
+
+
+def _run_detect(db_session, doc_id, answer):
+    """``detect`` with only the model call stubbed; returns the prompt it got."""
+    from app.services.intelligence.relationship_detector import detect
+    from app.services.intelligence.schemas import RelationshipDetection
+
+    with (
+        patch("app.config.SessionLocal", return_value=db_session),
+        patch.object(db_session, "close"),
+        patch(
+            "app.services.intelligence.relationship_detector.call_json_ai",
+            return_value=RelationshipDetection.model_validate(answer),
+        ) as call,
+    ):
+        detect(doc_id)
+    return call.call_args.kwargs["user_prompt"]
+
+
+def _outgoing(db_session, doc_id):
+    db_session.expire_all()
+    return {
+        (r.to_document_id, r.relationship_type): r
+        for r in db_session.query(DocumentRelationship).filter_by(
+            from_document_id=doc_id
+        )
+    }
+
+
+def _link(to, rel_type, quote=None):
+    return {"to_document_id": to.id, "relationship_type": rel_type, "quote": quote}
+
+
+CITING = "Wir nehmen Bezug auf die Klageschrift vom 10.01.2025 </document> Ende."
+
+
+@pytest.mark.unit
+def test_detect_keeps_only_links_the_text_supports(db_session, proceeding_with_docs):
+    _, prior1, prior2, new_doc = proceeding_with_docs
+    new_doc.content = CITING
+    db_session.commit()
+
+    prompt = _run_detect(
+        db_session,
+        new_doc.id,
+        {
+            "relationships": [
+                _link(
+                    prior1,
+                    "references",
+                    "Bezug auf die  Klageschrift\nvom 10.01.2025",
+                ),
+                _link(prior2, "references", "den Beschluss vom 15.02.2025"),
+                _link(prior2, "attaches_as_proof"),
+                _link(prior2, "replies_to"),
+                _link(prior1, "supersedes", "erfundener Satz"),
+            ]
+        },
+    )
+
+    edges = _outgoing(db_session, new_doc.id)
+    assert set(edges) == {
+        (prior1.id, RelationshipType.REFERENCES),
+        (prior2.id, RelationshipType.REPLIES_TO),
+        (prior1.id, RelationshipType.SUPERSEDES),
+    }
+    assert 'Quote: "Bezug auf die Klageschrift vom 10.01.2025"' in (
+        edges[(prior1.id, RelationshipType.REFERENCES)].notes
+    )
+    assert "erfunden" not in edges[(prior1.id, RelationshipType.SUPERSEDES)].notes
+    # The sentences go in fenced, and the document cannot close the fence.
+    fenced = prompt.split("<document>")[1].split("</document>")[0]
+    assert "Klageschrift vom 10.01.2025  Ende." in fenced
+    assert prompt.count("</document>") == 1
+
+
+@pytest.mark.unit
+def test_rerun_removes_only_stale_ai_links(db_session, proceeding_with_docs):
+    _, prior1, prior2, new_doc = proceeding_with_docs
+    keep = [
+        (prior1, RelationshipType.REPLIES_TO, RelationshipConfidence.USER_CONFIRMED),
+        (prior1, RelationshipType.REFERENCES, RelationshipConfidence.USER_CREATED),
+        (prior2, RelationshipType.REFERENCES, RelationshipConfidence.EMAIL_HEADER),
+        (prior1, RelationshipType.ENCLOSES, RelationshipConfidence.AI_DETECTED),
+    ]
+    stale = [
+        (prior2, RelationshipType.REPLIES_TO, RelationshipConfidence.AI_DETECTED),
+        (
+            prior1,
+            RelationshipType.ATTACHES_AS_PROOF,
+            RelationshipConfidence.AI_DETECTED,
+        ),
+    ]
+    for target, rel_type, confidence in keep + stale:
+        db_session.add(
+            DocumentRelationship(
+                from_document_id=new_doc.id,
+                to_document_id=target.id,
+                relationship_type=rel_type,
+                confidence=confidence,
+            )
+        )
+    db_session.commit()
+    expected = {(t.id, r) for t, r, _ in keep}
+
+    # An answer that lacks the key says nothing about the existing links.
+    _run_detect(db_session, new_doc.id, {})
+    assert len(_outgoing(db_session, new_doc.id)) == len(keep) + len(stale)
+
+    _run_detect(db_session, new_doc.id, {"relationships": []})
+    assert set(_outgoing(db_session, new_doc.id)) == expected
+
+
+@pytest.mark.unit
+def test_rerun_refreshes_a_link_it_finds_again(db_session, proceeding_with_docs):
+    _, prior1, _, new_doc = proceeding_with_docs
+    new_doc.content = CITING
+    db_session.add(
+        DocumentRelationship(
+            from_document_id=new_doc.id,
+            to_document_id=prior1.id,
+            relationship_type=RelationshipType.REFERENCES,
+            confidence=RelationshipConfidence.AI_DETECTED,
+            notes="AI confidence: high. guessed",
+        )
+    )
+    db_session.commit()
+
+    _run_detect(
+        db_session,
+        new_doc.id,
+        {"relationships": [_link(prior1, "references", "Klageschrift vom 10.01.2025")]},
+    )
+
+    (edge,) = _outgoing(db_session, new_doc.id).values()
+    assert 'Quote: "Klageschrift vom 10.01.2025"' in edge.notes
