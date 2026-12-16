@@ -384,3 +384,20 @@ test('a document that is not held offers no keep button', async () => {
   await screen.findByText('Split d-113')
   expect(screen.queryByRole('button', { name: /Keep as one/ })).toBeNull()
 })
+
+test.each([
+  [0, null],
+  [1, 'The AI could not check 1 page break. Check it yourself or run the proposal again.'],
+  [4, 'The AI could not check 4 page breaks. Check them yourself or run the proposal again.'],
+])('says how many page breaks the AI could not check (%i)', async (failed, text) => {
+  stubApi({ 'GET /api/v1/slicing/77': { body: { ...view, ai_failed: failed } } })
+  renderAt(
+    '/ingest/slice/77',
+    <Routes>
+      <Route path="/ingest/slice/:batchId" element={<SlicingPage />} />
+    </Routes>,
+  )
+  await screen.findByRole('button', { name: /^Confirm/ })
+  if (text === null) expect(screen.queryByText(/could not check/)).not.toBeInTheDocument()
+  else expect(screen.getByRole('status')).toHaveTextContent(text)
+})

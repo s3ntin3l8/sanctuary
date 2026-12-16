@@ -174,3 +174,36 @@ def test_model_gate_drops_its_wait_marker_when_it_gives_up():
                 pass
     wait_key = script.call_args.kwargs["keys"][1]
     client.delete.assert_called_once_with(wait_key)
+
+
+@pytest.mark.unit
+def test_qwen_without_ingest_deferral_ignores_pending_ingest_tasks():
+    client, script = _mock_client(script_results=[1])
+    client.llen.return_value = 5
+    with patch.object(model_gate_module, "_get_client", return_value=client):
+        with model_gate("qwen", defer_to_ingest=False, timeout=0.05) as token:
+            assert token is not None
+    client.llen.assert_not_called()
+    script.assert_called_once()
+
+
+@pytest.mark.unit
+def test_qwen_defers_to_pending_ingest_tasks_by_default():
+    client, script = _mock_client(script_results=[1])
+    client.llen.return_value = 5
+    with patch.object(model_gate_module, "_get_client", return_value=client):
+        with pytest.raises(model_gate_module.ModelGateTimeout):
+            with model_gate("qwen", timeout=0.05):
+                pass
+    script.assert_not_called()
+
+
+@pytest.mark.unit
+def test_qwen_without_ingest_deferral_still_waits_for_a_running_chandra_call():
+    # The script reports 0 while the other family is in flight, then 1.
+    client, script = _mock_client(script_results=[0, 0, 1])
+    client.llen.return_value = 5
+    with patch.object(model_gate_module, "_get_client", return_value=client):
+        with model_gate("qwen", defer_to_ingest=False, timeout=5):
+            assert script.call_count == 3
+    assert "chandra" not in script.call_args.kwargs["args"][4:]

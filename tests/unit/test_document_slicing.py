@@ -1,5 +1,7 @@
 """Splitting a PDF that is already a document (an email attachment)."""
 
+import contextlib
+
 import pytest
 
 from app.models.database import (
@@ -23,6 +25,25 @@ from app.services.ingestion import page_text
 from app.services.pipeline_status import initialize
 
 PAGES = 4
+
+
+@pytest.fixture(autouse=True)
+def gate_log(monkeypatch):
+    """Replace the GPU gate (never the live Redis) with one that records enter/exit."""
+    from app.services.ingestion import slicer
+
+    events: list = []
+
+    @contextlib.contextmanager
+    def gate(family, *, label=None, defer_to_ingest=True):
+        events.append(("enter", family, defer_to_ingest))
+        try:
+            yield "token"
+        finally:
+            events.append("exit")
+
+    monkeypatch.setattr(slicer, "model_gate", gate)
+    return events
 
 
 def _pdf(path, pages=PAGES):
@@ -228,7 +249,7 @@ def test_a_prefilled_part_is_not_ocrd_again(env, monkeypatch):
 
 
 @pytest.mark.unit
-def test_prepare_document_reuses_the_stored_page_text(env, monkeypatch):
+def test_prepare_document_reuses_the_stored_page_text(env, monkeypatch, gate_log):
     from app.services.ingestion import slicer
 
     db, _batch, _body, source = env
@@ -237,12 +258,14 @@ def test_prepare_document_reuses_the_stored_page_text(env, monkeypatch):
     judged: list = []
 
     async def judge(candidates, model):
+        gate_log.append("judge")
         judged.extend(candidates)
         return {
             c.page: {"is_new_document": True, "confidence": "high"} for c in candidates
         }
 
     async def no_outline(prompt, n_parts, model):
+        gate_log.append("outline")
         return {}
 
     def no_ocr(_img):
@@ -251,6 +274,9 @@ def test_prepare_document_reuses_the_stored_page_text(env, monkeypatch):
     monkeypatch.setattr(slicer, "_ai_cut_judgments", judge)
     monkeypatch.setattr(slicer, "_ai_outline", no_outline)
     monkeypatch.setattr(slicer, "_ocr_page_text", no_ocr)
+    # A start cue on every page: without one these near-identical pages give only
+    # low-confidence cuts, a single part, and so no outline call.
+    monkeypatch.setattr(slicer, "_boundary_signals", lambda *_: ["page_reset"])
 
     slicer.prepare_document(source.id)
 
@@ -266,6 +292,8 @@ def test_prepare_document_reuses_the_stored_page_text(env, monkeypatch):
         "packet_thumbs/page_1.png".replace("packet", f"{source.ingest_batch_id}_packet")
     )
     assert len(judged) == PAGES - 1
+    held = ("enter", "qwen", False)
+    assert gate_log == [held, "judge", "exit", held, "outline", "exit"]
 
 
 # --- API --------------------------------------------------------------------

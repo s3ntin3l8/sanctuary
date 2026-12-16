@@ -1,5 +1,7 @@
 """Slicing prep progress is merged into meta, never replacing the recovery clock."""
 
+import contextlib
+
 import pytest
 from PIL import Image
 
@@ -271,3 +273,132 @@ def test_prepare_folds_a_courts_forwarded_filings_under_its_cover(
     assert "Forwards: anbei wird Ihnen" in prompts[0]
     assert slicing["pages"][0]["court_letterhead"] is True
     assert slicing["pages"][2]["court_letterhead"] is False
+
+
+@pytest.fixture(autouse=True)
+def gate_log(monkeypatch):
+    """Replace the GPU gate (never the live Redis) with one that records enter/exit."""
+    from app.services.ingestion import slicer
+
+    events: list = []
+
+    @contextlib.contextmanager
+    def gate(family, *, label=None, defer_to_ingest=True):
+        events.append(("enter", family, defer_to_ingest))
+        try:
+            yield "token"
+        finally:
+            events.append("exit")
+
+    monkeypatch.setattr(slicer, "model_gate", gate)
+    return events
+
+
+@pytest.mark.unit
+def test_prepare_holds_the_gate_around_each_ai_call_only(
+    db_session, tmp_path, monkeypatch, gate_log
+):
+    from app.services.ingestion import slicer
+
+    batch = _scan_batch(db_session, tmp_path, 3)
+    monkeypatch.setattr(
+        slicer, "_ocr_page_text", lambda img: gate_log.append("ocr") or "Sehr geehrte"
+    )
+
+    async def judge(candidates, model):
+        gate_log.append("judge")
+        return {c.page: {"is_new_document": True, "kind": "letter"} for c in candidates}
+
+    async def outline(prompt, n_parts, model):
+        gate_log.append("outline")
+        return {}
+
+    monkeypatch.setattr(slicer, "_ai_cut_judgments", judge)
+    monkeypatch.setattr(slicer, "_ai_outline", outline)
+
+    slicer.prepare(batch.id)
+
+    held = ("enter", "qwen", False)
+    assert gate_log == ["ocr"] * 3 + [held, "judge", "exit", held, "outline", "exit"]
+    db_session.refresh(batch)
+    assert batch.meta["slicing"]["ai_failed"] == 0
+
+
+@pytest.mark.unit
+def test_prepare_counts_the_failed_judgments(
+    db_session, tmp_path, monkeypatch, gate_log
+):
+    from app.services.ingestion import slicer
+
+    batch = _scan_batch(db_session, tmp_path, 4)
+    monkeypatch.setattr(slicer, "_ocr_page_text", lambda img: "text")
+
+    async def judge(boundary, model, client):
+        if boundary.page == 3:
+            return {"is_new_document": False}
+        raise TimeoutError("read timed out")
+
+    monkeypatch.setattr(slicer, "_ai_cut_judgment", judge)
+
+    slicer.prepare(batch.id)
+
+    db_session.refresh(batch)
+    assert batch.meta["slicing"]["status"] == "ready"
+    assert batch.meta["slicing"]["ai_failed"] == 2
+    assert gate_log == [("enter", "qwen", False), "exit"]
+
+
+@pytest.mark.unit
+def test_prepare_releases_the_gate_when_the_batch_raises(
+    db_session, tmp_path, monkeypatch, gate_log
+):
+    from app.services.ingestion import slicer
+
+    batch = _scan_batch(db_session, tmp_path, 3)
+    monkeypatch.setattr(slicer, "_ocr_page_text", lambda img: "text")
+
+    async def broken(candidates, model):
+        raise RuntimeError("model down")
+
+    monkeypatch.setattr(slicer, "_ai_cut_judgments", broken)
+
+    slicer.prepare(batch.id)
+
+    db_session.refresh(batch)
+    assert batch.meta["slicing"]["status"] == "ready"
+    assert batch.meta["slicing"]["ai_failed"] == 2
+    assert gate_log == [("enter", "qwen", False), "exit"]
+
+
+@pytest.mark.unit
+def test_prepare_ends_ready_when_the_gate_times_out(db_session, tmp_path, monkeypatch):
+    from app.services.ingestion import slicer
+    from app.services.model_gate import ModelGateTimeout
+
+    batch = _scan_batch(db_session, tmp_path, 4)
+    monkeypatch.setattr(slicer, "_ocr_page_text", lambda img: "text")
+
+    @contextlib.contextmanager
+    def busy(family, **kwargs):
+        raise ModelGateTimeout("busy")
+        yield
+
+    monkeypatch.setattr(slicer, "model_gate", busy)
+
+    slicer.prepare(batch.id)
+
+    db_session.refresh(batch)
+    assert batch.meta["slicing"]["status"] == "ready"
+    assert batch.meta["slicing"]["ai_failed"] == 3
+    assert batch.meta["slicing"]["proposed_cuts"] == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("meta, expected", [({"ai_failed": 2}, 2), ({}, 0)])
+def test_slicing_view_reports_failed_judgments(db_session, tmp_path, meta, expected):
+    from app.api.v1.slicing import _view
+
+    batch = _scan_batch(db_session, tmp_path, 1)
+    batch.meta = {"slicing": {"status": "ready", **meta}}
+
+    assert _view(batch).ai_failed == expected

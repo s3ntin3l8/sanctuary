@@ -41,6 +41,8 @@ class SlicingView(BaseModel):
     progress_phase: Literal["ocr", "ai"] | None = None
     # The document (and its email) waits for the decision to split or keep it whole.
     held_for_split: bool = False
+    # Page breaks the AI could not judge (timeout, busy model, error).
+    ai_failed: int = 0
 
 
 class SliceCut(BaseModel):

@@ -26,6 +26,7 @@ from app.services.ingestion import ocr_crosscheck
 from app.services.intelligence._court_identity import court_name_offset
 from app.services.intelligence.prompts import SLICING_CUT_SYSTEM, SLICING_OUTLINE_SYSTEM
 from app.services.intelligence.schemas import CutJudgment, SliceOutline
+from app.services.model_gate import model_gate
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,8 @@ _TEXT_TAIL_CHARS = 500
 _AI_MAX_PAGES = int(os.getenv("SLICE_AI_MAX_PAGES", "200"))
 # Judgment calls in flight at once; a local model serializes more than this anyway.
 _AI_CONCURRENCY = int(os.getenv("SLICE_AI_CONCURRENCY", "4"))
-_AI_TIMEOUT_SECONDS = 60.0
+# Per judgement, including the time the model server keeps it waiting.
+_AI_TIMEOUT_SECONDS = float(os.getenv("SLICE_AI_TIMEOUT_SECONDS", "180"))
 _AI_MAX_TOKENS = 300
 _PREV_HEAD_CHARS = 300
 # The marker must sit at the top of the page: "Anlagen: 3" in a letter's subject
@@ -844,11 +846,18 @@ def _prepare(model: type[IngestBatch] | type[Document], source_id: int) -> None:
         chat_cfg = get_chat_config(db)
         summary_model = chat_cfg.summary_model
         ai_results: dict[int, dict] = {}
+        # Page breaks the AI gave no answer for; the review page says so.
+        ai_failed = 0
+        gate_label = f"slice:{label}:{source_id}"
         if candidates:
             slice_started = time.perf_counter()
             slice_error: str | None = None
             try:
-                ai_results = run_async(_ai_cut_judgments(candidates, summary_model))
+                # A person is waiting, so do not queue behind pending ingest work.
+                with model_gate("qwen", defer_to_ingest=False, label=gate_label):
+                    slice_started = time.perf_counter()
+                    ai_results = run_async(_ai_cut_judgments(candidates, summary_model))
+                ai_failed = sum(1 for r in ai_results.values() if r.get("failed"))
             except Exception as exc:
                 logger.warning(
                     "AI cut judgment batch failed: %s", describe_exception(exc)
@@ -856,6 +865,7 @@ def _prepare(model: type[IngestBatch] | type[Document], source_id: int) -> None:
                 slice_error = describe_exception(exc)
                 # No verdicts at all: _combine_proposed_cuts proposes nothing.
                 ai_results = {}
+                ai_failed = len(candidates)
             # One aggregate entry per slicing run — the candidates fan out to
             # many small parallel judgment calls (see _ai_cut_judgments), and
             # docs don't exist yet at this point, so per-call/per-doc rows
@@ -890,9 +900,11 @@ def _prepare(model: type[IngestBatch] | type[Document], source_id: int) -> None:
             outline_error: str | None = None
             outline: dict = {}
             try:
-                outline = run_async(
-                    _ai_outline(outline_prompt, len(parts), summary_model)
-                )
+                with model_gate("qwen", defer_to_ingest=False, label=gate_label):
+                    outline_started = time.perf_counter()
+                    outline = run_async(
+                        _ai_outline(outline_prompt, len(parts), summary_model)
+                    )
             except Exception as exc:
                 logger.warning("AI slice outline failed: %s", describe_exception(exc))
                 outline_error = describe_exception(exc)
@@ -922,6 +934,7 @@ def _prepare(model: type[IngestBatch] | type[Document], source_id: int) -> None:
             "page_count": page_count,
             "pages": page_data,
             "proposed_cuts": proposed_cuts,
+            "ai_failed": ai_failed,
         }
         source.meta = meta
         db.commit()

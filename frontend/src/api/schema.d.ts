@@ -6836,6 +6836,11 @@ export interface components {
          * @description The cut review of one source: a scanned batch, or an existing PDF document.
          */
         SlicingView: {
+            /**
+             * Ai Failed
+             * @default 0
+             */
+            ai_failed: number;
             /** Batch Id */
             batch_id?: number | null;
             /** Document Id */
