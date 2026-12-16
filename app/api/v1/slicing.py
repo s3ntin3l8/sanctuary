@@ -27,11 +27,15 @@ from app.schemas.slicing import (
     SlicingView,
 )
 from app.services.slicing_service import (
+    SPLIT_SUGGESTION_KEY,
     SlicingFailed,
     SourceHasUserData,
     SourceInFlight,
+    Unsliceable,
     confirm_document_slices,
     confirm_slices,
+    is_stale,
+    require_sliceable,
 )
 
 logger = logging.getLogger(__name__)
@@ -124,6 +128,7 @@ def _view(source: IngestBatch | Document) -> SlicingView:
         progress_phase=progress.get("phase"),
         held_for_split=isinstance(source, Document)
         and source.held_for_split_at is not None,
+        suggested_by_agent=bool(meta.get("suggested_by_agent")),
     )
 
 
@@ -226,38 +231,11 @@ def retry(
 # --- Existing PDF documents (an email attachment is already a document) -------
 
 
-def _sliceable_document(doc: Document) -> None:
-    if not (doc.file_path or "").lower().endswith(".pdf") or (doc.page_count or 0) < 2:
-        raise ApiError(
-            409, "unsliceable", "Only a PDF with more than one page can be split."
-        )
-
-
 def _document_slicing(doc: Document) -> dict:
     slicing = (doc.meta or {}).get("slicing")
     if not slicing:
         raise ApiError(404, "not_found", "No split has been started for this document.")
     return slicing
-
-
-def _is_stale(slicing: dict) -> bool:
-    """A "preparing" mark whose task was lost: older than any task may run.
-
-    Celery kills a task at CELERY_TASK_TIME_LIMIT, so a mark older than that has
-    no live task behind it (the clock is the dispatch time this API stamped).
-    """
-    from datetime import datetime, timedelta
-
-    from app.config import CELERY_TASK_TIME_LIMIT
-    from app.core.timezone import ensure_utc
-
-    try:
-        stamped = ensure_utc(datetime.fromisoformat(slicing["dispatched_at"]))
-    except KeyError, ValueError, TypeError:
-        return True
-    return stamped is None or stamped < now_utc() - timedelta(
-        seconds=CELERY_TASK_TIME_LIMIT
-    )
 
 
 def _begin_document_slicing(db: Session, doc: Document, *, redo: bool) -> None:
@@ -266,12 +244,15 @@ def _begin_document_slicing(db: Session, doc: Document, *, redo: bool) -> None:
     from app.tasks.dispatch import dispatch_task
     from app.tasks.prepare_slicing import prepare_document_slicing_task
 
-    _sliceable_document(doc)
+    try:
+        require_sliceable(doc)
+    except Unsliceable as exc:
+        raise ApiError(409, "unsliceable", str(exc)) from exc
     locked = db.query(Document).filter(Document.id == doc.id).with_for_update().one()
     db.refresh(locked)
     slicing = dict((locked.meta or {}).get("slicing") or {})
     status = slicing.get("status")
-    if status == "preparing" and not _is_stale(slicing):
+    if status == "preparing" and not is_stale(slicing):
         if redo:
             raise ApiError(
                 409, "already_preparing", "Slicing is already being prepared."
@@ -280,6 +261,10 @@ def _begin_document_slicing(db: Session, doc: Document, *, redo: bool) -> None:
     if status == "ready" and not redo:
         return
     meta = dict(locked.meta or {})
+    # "Run the proposal again" on a ready review asks for the local model's own
+    # proposal. A failed preparation never showed the suggestion, so it stays.
+    if redo and status == "ready":
+        meta.pop(SPLIT_SUGGESTION_KEY, None)
     meta["slicing"] = {
         "status": "preparing",
         "dispatched_at": now_utc().isoformat(),

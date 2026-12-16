@@ -34,6 +34,7 @@ from app.services import (
 )
 from app.services.case_dashboard_service import summary_bullets_from_ai_summary
 from app.services.search_service import SearchService
+from app.services.slicing_service import SPLIT_SUGGESTION_KEY
 from app.services.timezone_service import local_day_bounds
 
 _TRIAGE = "_TRIAGE"
@@ -376,6 +377,8 @@ def get_document(db: Session, p: McpPrincipal, document_id: int) -> dict[str, An
         ],
         "packet_starts": fields["packet_starts"],
         "held_for_split": fields["held_for_split"],
+        # Cuts suggested with suggest_split are stored and await the user.
+        "split_suggested": bool((doc.meta or {}).get(SPLIT_SUGGESTION_KEY)),
         "contradiction_notes": [untrusted(n) for n in fields["contradiction_notes"]],
         "summary": [b.model_dump() for b in fields["summary"].bullets],
         "summary_created_at": iso_datetime(fields["summary"].created_at),

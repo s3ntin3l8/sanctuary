@@ -6871,6 +6871,11 @@ export interface components {
             status: "preparing" | "ready" | "failed" | "done";
             /** Subject */
             subject: string | null;
+            /**
+             * Suggested By Agent
+             * @default false
+             */
+            suggested_by_agent: boolean;
         };
         /**
          * StageStatus

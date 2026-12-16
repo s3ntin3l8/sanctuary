@@ -43,6 +43,16 @@ class SlicingView(BaseModel):
     held_for_split: bool = False
     # Page breaks the AI could not judge (timeout, busy model, error).
     ai_failed: int = 0
+    # ``proposed_cuts`` are an agent's suggestion, not the local model's proposal.
+    suggested_by_agent: bool = False
+
+
+class SuggestedCut(BaseModel):
+    """One cut an agent suggests: ``page`` is the first page of a new part."""
+
+    page: int = Field(description="First page of a new part, from 2 to the page count.")
+    kind: CutKind
+    note: str | None = Field(default=None, max_length=200)
 
 
 class SliceCut(BaseModel):

@@ -11032,6 +11032,11 @@
               }
             ],
             "title": "Subject"
+          },
+          "suggested_by_agent": {
+            "default": false,
+            "title": "Suggested By Agent",
+            "type": "boolean"
           }
         },
         "required": [

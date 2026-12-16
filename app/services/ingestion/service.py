@@ -548,6 +548,21 @@ def process_uploaded_document(doc: Document, db: Session):
         carried = (doc.meta or {}).get(key)
         if carried:
             conversion_metadata[key] = carried
+    from app.services.slicing_service import SPLIT_SUGGESTION_KEY
+
+    # An agent may have suggested cuts while this ran: read it fresh, under a row
+    # lock held until the commit below. It only fits the same pages.
+    stored = (
+        db.query(Document.meta)
+        .filter(Document.id == doc.id)
+        .with_for_update(key_share=True)
+        .scalar()
+    )
+    suggestion = (stored or {}).get(SPLIT_SUGGESTION_KEY)
+    if suggestion and suggestion.get("page_count") == conversion_metadata.get(
+        "pages", doc.page_count
+    ):
+        conversion_metadata[SPLIT_SUGGESTION_KEY] = suggestion
     doc.meta = conversion_metadata
     _flag_packet(doc)
     packet_hold.apply(doc, db)

@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import shutil
+from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.config import CELERY_TASK_TIME_LIMIT
 from app.core.paths import resolve_storage_path, to_storage_path
+from app.core.timezone import ensure_utc, now_utc
 from app.models.database import (
     ActionItem,
     BatchSubGroup,
@@ -29,9 +34,105 @@ from app.models.enums import (
     RelationshipType,
 )
 from app.repositories.document_relationship import insert_edge_if_absent
-from app.schemas.slicing import SliceCut
+from app.schemas.slicing import SliceCut, SuggestedCut
 from app.services import family_context
 from app.services.ingestion import page_text
+
+logger = logging.getLogger(__name__)
+
+# ``Document.meta`` key of the cuts an agent suggested (see ``suggest_cuts``).
+SPLIT_SUGGESTION_KEY = "split_suggestion"
+
+
+class Unsliceable(ValueError):
+    """Not a PDF with more than one page."""
+
+
+class SlicingPreparing(ValueError):
+    """The split proposal of this document is being computed right now."""
+
+
+def require_sliceable(doc: Document) -> None:
+    """Raise :class:`Unsliceable` unless the document can be split."""
+    if not (doc.file_path or "").lower().endswith(".pdf") or (doc.page_count or 0) < 2:
+        raise Unsliceable("Only a PDF with more than one page can be split.")
+
+
+def is_stale(slicing: dict) -> bool:
+    """A "preparing" mark whose task was lost: older than any task may run.
+
+    Celery kills a task at CELERY_TASK_TIME_LIMIT, so a mark older than that has
+    no live task behind it (the clock is the dispatch time the API stamped).
+    """
+    try:
+        stamped = ensure_utc(datetime.fromisoformat(slicing["dispatched_at"]))
+    except KeyError, ValueError, TypeError:
+        return True
+    return stamped is None or stamped < now_utc() - timedelta(
+        seconds=CELERY_TASK_TIME_LIMIT
+    )
+
+
+def suggested_cuts(suggestion: dict) -> list[dict[str, Any]]:
+    """A stored suggestion as the ``proposed_cuts`` of a split review."""
+    return [
+        {
+            "page": c["page"],
+            "confidence": "high",
+            "kind": c["kind"],
+            "notes": c.get("note"),
+        }
+        for c in suggestion["cuts"]
+    ]
+
+
+def suggest_cuts(
+    db: Session, doc: Document, cuts: list[SuggestedCut], agent_token_id: int
+) -> bool:
+    """Store an agent's suggestion for where to split ``doc``; True when a ready
+    review now shows it (otherwise the next preparation uses it).
+
+    Replaces an earlier suggestion. Splits nothing, releases no hold and starts
+    no task. Raises :class:`Unsliceable`, :class:`SlicingPreparing` or
+    ``ValueError`` for pages that cannot open a new part. Commits.
+    """
+    require_sliceable(doc)
+    pages = [c.page for c in cuts]
+    if len(set(pages)) != len(pages):
+        raise ValueError("Each page may be given only once.")
+    if not all(2 <= page <= doc.page_count for page in pages):
+        raise ValueError(
+            f"A new part starts on a page from 2 to {doc.page_count}, the page count."
+        )
+    locked = db.query(Document).filter(Document.id == doc.id).with_for_update().one()
+    db.refresh(locked)
+    meta = dict(locked.meta or {})
+    slicing = meta.get("slicing") or {}
+    if slicing.get("status") == "preparing" and not is_stale(slicing):
+        db.rollback()
+        raise SlicingPreparing(
+            "The split review is being prepared right now; try again later."
+        )
+    suggestion = {
+        "cuts": [c.model_dump() for c in sorted(cuts, key=lambda c: c.page)],
+        "page_count": locked.page_count,
+        "agent_token_id": agent_token_id,
+        "suggested_at": now_utc().isoformat(),
+    }
+    meta[SPLIT_SUGGESTION_KEY] = suggestion
+    ready = slicing.get("status") == "ready"
+    if ready:
+        meta["slicing"] = {
+            **slicing,
+            "proposed_cuts": suggested_cuts(suggestion),
+            "suggested_by_agent": True,
+            # The unchecked page breaks were the replaced proposal's.
+            "ai_failed": 0,
+        }
+    locked.meta = meta
+    db.commit()
+    logger.info("Document %d: split suggestion stored", locked.id)
+    return ready
 
 
 class SlicingFailed(RuntimeError):

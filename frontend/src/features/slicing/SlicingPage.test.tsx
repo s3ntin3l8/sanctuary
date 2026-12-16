@@ -401,3 +401,18 @@ test.each([
   if (text === null) expect(screen.queryByText(/could not check/)).not.toBeInTheDocument()
   else expect(screen.getByRole('status')).toHaveTextContent(text)
 })
+
+test.each([
+  [true, 1],
+  [false, 0],
+])('shows the agent notice only for a suggestion (%s)', async (suggested, notices) => {
+  stubApi({ 'GET /api/v1/slicing/77': { body: { ...view, suggested_by_agent: suggested } } })
+  renderAt(
+    '/ingest/slice/77',
+    <Routes>
+      <Route path="/ingest/slice/:batchId" element={<SlicingPage />} />
+    </Routes>,
+  )
+  expect(await screen.findByRole('button', { name: 'Split after page 2' })).toBeVisible()
+  expect(screen.queryAllByText(/suggested by an agent/)).toHaveLength(notices)
+})
