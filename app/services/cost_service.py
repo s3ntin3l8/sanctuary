@@ -365,13 +365,17 @@ def _family_tombstone(
     doc: Document, row: LegalCost | _Probe, db: Session
 ) -> LegalCost | None:
     """A removed automatic row of the family booking what ``row`` would: the
-    user took this invoice out of the ledger, so no sibling books it again."""
+    user took this invoice out of the ledger, so no sibling books it again, and
+    no cover letter books part of a removed enclosed bill (``_repeats_bill``)."""
     for other in _family_rows(doc, db, cover=None, dismissed=True):
         if other.category == row.category and _same_amount(
             other.amount_gross, row.amount_gross
         ):
             return other
-    return None
+    if doc.role != DocumentRole.COVER_LETTER:
+        return None
+    enclosed = _family_rows(doc, db, cover=False, dismissed=True)
+    return next((o for o in enclosed if _repeats_bill(doc, row, o)), None)
 
 
 def _enclosure_row_twin(
@@ -578,6 +582,8 @@ def remove_cost(db: Session, cost: LegalCost) -> None:
 def restore_cost(db: Session, cost: LegalCost) -> None:
     """Bring a removed automatic row back; the caller commits."""
     cost.dismissed_at = None
+    # Restoring is a user decision: automatic dedup never removes the row.
+    cost.user_edited = True
     db.flush()
 
 

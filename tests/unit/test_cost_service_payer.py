@@ -4,7 +4,11 @@ import pytest
 
 from app.models.database import Document, LegalCost
 from app.models.enums import CostStatus, DocumentRole
-from app.services.cost_service import materialize_cost_signal, remove_cost
+from app.services.cost_service import (
+    materialize_cost_signal,
+    remove_cost,
+    restore_cost,
+)
 from app.services.intelligence import prompts
 from app.services.intelligence.document_enricher import _apply_enrichment
 from app.services.intelligence.schemas import DocumentEnrichment
@@ -64,7 +68,7 @@ def test_rerun_removes_untouched_row(db_session, sample_case):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("touch", ["edited", "paid", "dismissed"])
+@pytest.mark.parametrize("touch", ["edited", "paid", "dismissed", "restored"])
 def test_rerun_keeps_touched_row_unchanged(db_session, sample_case, touch):
     doc = _doc(db_session, sample_case)
     row = materialize_cost_signal(doc, SIGNAL, db_session)
@@ -75,6 +79,8 @@ def test_rerun_keeps_touched_row_unchanged(db_session, sample_case, touch):
         row.status = CostStatus.BEZAHLT
     else:
         remove_cost(db_session, row)
+        if touch == "restored":
+            restore_cost(db_session, row)
     db_session.commit()
     before = (row.amount_gross, row.status, row.dismissed_at)
 
@@ -166,6 +172,16 @@ def test_unrelated_cover_bill_still_books(db_session, sample_case, bill_first):
         materialize_cost_signal(doc, signal, db_session)
     db_session.commit()
     assert sorted(r.amount_gross for r in _rows(db_session)) == [300.0, 900.0]
+
+
+@pytest.mark.unit
+def test_removed_bill_is_not_rebooked_in_part(db_session, sample_case):
+    cover, encl = _family(db_session, sample_case)
+    bill = materialize_cost_signal(encl, BILL, db_session)
+    remove_cost(db_session, bill)
+    db_session.commit()
+    assert materialize_cost_signal(cover, PART, db_session) is bill
+    assert _rows(db_session) == [bill]
 
 
 @pytest.mark.unit
