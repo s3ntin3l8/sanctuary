@@ -395,7 +395,8 @@ def _field_label(text: str, start: int) -> str | None:
 
 
 def _column_header(text: str, start: int) -> str:
-    """The header cell of the markdown table column that ``start`` is in, or ""."""
+    """The header cell of the markdown table column that ``start`` is in, or "",
+    without its markdown marks, colon and trailing "(TT.MM.JJJJ)" hint."""
     lines = text[:start].split("\n")
     column = lines[-1].count("|") - 1
     first = len(lines) - 1
@@ -405,7 +406,10 @@ def _column_header(text: str, start: int) -> str:
     if column < 0 or len(table) < 2 or not _TABLE_RULE_RE.match(table[1]):
         return ""
     cells = table[0].strip().strip("|").split("|")
-    return cells[column] if column < len(cells) else ""
+    if column >= len(cells):
+        return ""
+    marks = " \t\xa0*_#:"
+    return re.sub(r"\([^()]*\)$", "", cells[column].rstrip(marks)).rstrip(marks)
 
 
 def _is_other_field_value(text: str, start: int) -> bool:

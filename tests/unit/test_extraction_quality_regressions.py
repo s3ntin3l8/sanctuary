@@ -736,6 +736,11 @@ def test_unlabelled_or_table_field_dates_are_not_picked(content):
         "| 03.02.2026 | Betrag |",
         "| Ort | Datum |\n|---|---|\n| Berlin | 03.02.2026 |",
         "| Zeichen | Datum |\n| :--- | ---: |\n| Mü | 03.02.2026 |",
+        "| Ort | Datum: |\n|---|---|\n| Berlin | 03.02.2026 |",
+        "| Ort | **Datum:** |\n|---|---|\n| Berlin | 03.02.2026 |",
+        "| Ort | **Datum**: |\n|---|---|\n| Berlin | 03.02.2026 |",
+        "| Ort | Datum (TT.MM.JJJJ) |\n|---|---|\n| Berlin | 03.02.2026 |",
+        "| Ort | **Rechnungsdatum (TT.MM.JJJJ):** |\n|---|---|\n| Berlin | 03.02.2026 |",
     ],
 )
 def test_table_cell_date_still_picked(content):
