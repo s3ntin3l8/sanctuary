@@ -10914,6 +10914,11 @@
       "SlicingView": {
         "description": "The cut review of one source: a scanned batch, or an existing PDF document.",
         "properties": {
+          "ai_failed": {
+            "default": 0,
+            "title": "Ai Failed",
+            "type": "integer"
+          },
           "batch_id": {
             "anyOf": [
               {

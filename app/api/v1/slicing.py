@@ -118,6 +118,7 @@ def _view(source: IngestBatch | Document) -> SlicingView:
             if isinstance(c, dict) and isinstance(c.get("page"), int)
         ],
         error=meta.get("error"),
+        ai_failed=meta.get("ai_failed", 0),
         progress_done=progress.get("done"),
         progress_total=progress.get("total"),
         progress_phase=progress.get("phase"),

@@ -319,6 +319,7 @@ def model_gate(
     *,
     timeout: float = _DEFAULT_ACQUIRE_TIMEOUT,
     label: str | None = None,
+    defer_to_ingest: bool = True,
 ) -> Generator[str | None]:
     """Acquire the gate for ``family`` for the duration of the with-block.
 
@@ -328,6 +329,9 @@ def model_gate(
             compatibility policy.
         timeout: Max seconds to wait before raising TimeoutError.
         label: Optional short string for logging (e.g. ``"enrich:doc:42"``).
+        defer_to_ingest: ``False`` skips the drain-first wait of a ``qwen``
+            acquire for pending ``ingest`` tasks, for a call a person is
+            waiting on. It still waits for a call in flight and obeys fairness.
 
     Yields:
         The sentinel key on success (or ``None`` when Redis is unavailable
@@ -373,7 +377,7 @@ def model_gate(
             # with everyone so the check would be moot. Latched off once
             # the per-acquire defer cap is reached, so a perpetually-fed
             # ingest queue can't starve qwen forever.
-            if family == "qwen" and not queue_defer_exhausted:
+            if family == "qwen" and defer_to_ingest and not queue_defer_exhausted:
                 try:
                     # redis-py's CoreCommands mixin is shared between the
                     # sync and async clients, so its stubs type llen() as

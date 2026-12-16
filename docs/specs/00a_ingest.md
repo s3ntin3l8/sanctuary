@@ -301,6 +301,8 @@ Heuristic signals: salutation_on_page, az_change
 → {"is_new_document": true, "kind": "letter", "notes": "…"}
 ```
 
+The judgments, and separately the outline call, hold the GPU model gate (without the ingest-queue deferral, since a person is waiting). Each judgment is limited to `SLICE_AI_TIMEOUT_SECONDS`; the review says how many page breaks the AI could not check.
+
 **Confidence is derived from the signals, not asked of the model** (a model's self-report was uncalibrated: every proposal came back `high`):
 
 - `high` — the page itself shows a start: `page_reset`, `az_change`, `salutation_*`, `enclosure_marker`, `transmittal_page`.

@@ -368,6 +368,16 @@ function SlicingReview() {
         )}
         {view.status === 'ready' && (
           <>
+            {(view.ai_failed ?? 0) > 0 && (
+              <p
+                role="status"
+                className="mb-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-[12px] text-ink"
+              >
+                The AI could not check {view.ai_failed} page break
+                {view.ai_failed === 1 ? '' : 's'}. Check {view.ai_failed === 1 ? 'it' : 'them'}{' '}
+                yourself or run the proposal again.
+              </p>
+            )}
             <p className="mb-3 text-[11px] text-muted">
               Click a gutter (or press <kbd className="font-mono">C</kbd> on the highlighted one) to
               split after that page, then mark the new part as a <b>new letter</b> or an{' '}
