@@ -214,6 +214,23 @@ def render_timeline(case_id: str, events: list[tools_analysis.TimelineEvent]) ->
     return "\n".join(out) + "\n"
 
 
+def _family_lines(family: dict[str, Any]) -> list[str]:
+    """Ids and roles only: titles are third-party text and this is unfenced."""
+
+    def num(ref: dict[str, Any] | None) -> str:
+        return f"#{ref['document_id']}" if ref else "—"
+
+    members = ", ".join(f"{num(m)} {m['role']}" for m in family["members"])
+    return [
+        f"- Family: parent {num(family['parent'])} · relay {num(family['relay'])}"
+        f" · exhibit to {num(family['exhibit_to'])}"
+        f" · members ({family['member_count']}): {members}",
+        f"- Case source: {family['case_source'] or '—'}"
+        f" (inherited from {num(family['case_inherited_from'])})"
+        f" · proceeding source: {family['proceeding_source'] or '—'}",
+    ]
+
+
 def render_document(doc: dict[str, Any], text: tools_documents.DocumentText) -> str:
     ref = doc["document"]
     out = [f"# {ref['title']}", ""]
@@ -225,6 +242,7 @@ def render_document(doc: dict[str, Any], text: tools_documents.DocumentText) -> 
     )
     if doc.get("az_court"):
         out.append(f"- Court file no.: {doc['az_court']}")
+    out += _family_lines(doc["family"])
     # Everything below the header is derived from third-party document content.
     derived: list[str] = []
     if doc.get("summary"):

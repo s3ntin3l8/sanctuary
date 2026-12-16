@@ -24,6 +24,7 @@ from app.models.enums import (
     ProceedingStatus,
 )
 from app.services import family_context as fc
+from app.services.document_proceeding import mark_proceeding
 
 pytestmark = pytest.mark.unit
 
@@ -527,3 +528,50 @@ def test_a_partys_filing_still_keeps_its_exhibits_own_proceeding(env):
     fc.propagate(db, motion)
 
     assert ruling.proceeding_id == other.id
+
+
+def test_proceeding_source_is_null_without_a_proceeding(env):
+    db, _batch, _proc, doc = env
+
+    assert fc.resolve(db, doc("letter", case_id="FC-1")).proceeding_source is None
+
+
+def test_proceeding_source_user_wins_over_the_own_az(env):
+    db, _batch, proc, doc = env
+    d = doc("motion", case_id="FC-1", az=AZ, proceeding=proc())
+    mark_proceeding(d, True)
+
+    assert fc.resolve(db, d).proceeding_source == "user"
+
+
+def test_proceeding_source_under_a_relay(env):
+    db, _batch, proc, doc = env
+    live = proc()
+    relay = doc(
+        "cover",
+        case_id="FC-1",
+        proceeding=live,
+        role=DocumentRole.COVER_LETTER,
+        court_relay=True,
+    )
+    named = doc("named", case_id="FC-1", parent=relay, az=AZ, proceeding=live)
+    old_az = doc("old az", case_id="FC-1", parent=relay, az=OTHER_AZ, proceeding=live)
+
+    # Its own AZ names the proceeding: that beats the relay.
+    assert fc.resolve(db, named).proceeding_source == "own"
+    assert fc.resolve(db, old_az).proceeding_source == "relay"
+    # The relay is not its own reason; another member is in the proceeding.
+    assert fc.resolve(db, relay).proceeding_source == "inherited"
+
+
+def test_proceeding_source_inherited_or_unknown(env):
+    db, _batch, proc, doc = env
+    live = proc()
+    head = doc(
+        "motion", case_id="FC-1", proceeding=live, role=DocumentRole.COVER_LETTER
+    )
+    child = doc("exhibit", case_id="FC-1", parent=head, proceeding=live)
+    alone = doc("alone", case_id="FC-1", proceeding=live)
+
+    assert fc.resolve(db, child).proceeding_source == "inherited"
+    assert fc.resolve(db, alone).proceeding_source == "unknown"
