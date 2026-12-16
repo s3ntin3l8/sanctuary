@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import sys
 from typing import Any, Literal
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -12,10 +13,22 @@ from sqlalchemy.orm import Session
 
 from app.mcp.db import run
 from app.mcp.principal import NOT_FOUND, McpPrincipal
-from app.mcp.serializers import DocumentRef, document_ref, iso_date, untrusted
+from app.mcp.serializers import (
+    DocumentRef,
+    decode_cursor,
+    document_ref,
+    encode_cursor,
+    iso_date,
+    untrusted,
+)
 from app.models.database import ActionItem, Document, Entity, Proceeding
 from app.models.enums import ActionItemStatus
-from app.services import api_token_service, case_overview_service, triage_bundles
+from app.services import (
+    api_token_service,
+    case_overview_service,
+    triage_bundles,
+    triage_view,
+)
 from app.services.case_dashboard_service import reaction_map_for_proceeding
 from app.services.case_graph_service import CaseGraphService
 from app.services.case_timeline_service import CaseTimelineService
@@ -467,24 +480,48 @@ class TriageBundleItem(BaseModel):
     documents: list[TriageDocument]
 
 
+class TriagePage(BaseModel):
+    bundles: list[TriageBundleItem]
+    total: int
+    next_cursor: str | None
+
+
+# Only the tool's status: the app's BundleStatus has no such value.
+_AWAITING_SPLIT = "awaiting_split"
+
+
+def _bundle_status(bundle: triage_bundles.BundleView) -> str:
+    status = bundle.mock_status
+    if status != triage_view.STATUS_STUCK and any(
+        d.held_for_split_at is not None for d in bundle.documents
+    ):
+        return _AWAITING_SPLIT
+    return status
+
+
 def list_triage_inbox(
-    db: Session, p: McpPrincipal, limit: int = 30
-) -> list[TriageBundleItem]:
+    db: Session, p: McpPrincipal, cursor: str | None = None, limit: int = 30
+) -> TriagePage:
     if not p.all_cases:
         raise ToolError(
             "The triage inbox needs an all-cases token; this token is limited to specific cases."
         )
-    bundles = triage_bundles.get_triage_bundles(
-        db, limit=max(1, min(limit, 100)), owner_id=p.user.id
+    limit = max(1, min(limit, 100))
+    offset = decode_cursor(cursor)
+    # The whole inbox for the total; only the returned page is enriched.
+    everything = triage_bundles.get_triage_bundles(
+        db, limit=sys.maxsize, enrich=False, owner_id=p.user.id
     )
-    return [
+    bundles = everything[offset : offset + limit]
+    triage_bundles.enrich_bundles(db, bundles)
+    items = [
         TriageBundleItem(
             batch_id=b.batch_id,
             subject=b.subject,
             title_hint=(b.documents[0].title if b.documents else None),
             sender_email=b.sender_email,
             received_at=iso_date(b.received_at),
-            status=b.mock_status,
+            status=_bundle_status(b),
             suggested_case_id=b.suggested_case_id,
             confirmed_case_id=b.confirmed_case_id,
             # Despite the name, enrich_bundles fills this for a confirmed case too
@@ -506,6 +543,13 @@ def list_triage_inbox(
         )
         for b in bundles
     ]
+    return TriagePage(
+        bundles=items,
+        total=len(everything),
+        next_cursor=encode_cursor(offset + limit)
+        if offset + limit < len(everything)
+        else None,
+    )
 
 
 def register(mcp: MCPServer) -> None:
@@ -575,11 +619,21 @@ def register(mcp: MCPServer) -> None:
 
     @mcp.tool(name="list_triage_inbox")
     async def _list_triage_inbox(
-        ctx: Context, limit: int = 30
-    ) -> list[TriageBundleItem]:
+        ctx: Context, cursor: str | None = None, limit: int = 30
+    ) -> TriagePage:
         """Documents that arrived (by email or scan) and still need review, grouped
         by email. A bundle carries the case it was filed under (confirmed_case_id)
         or the one the pipeline suggests (suggested_case_id); case_title is the
         title of whichever applies. Only your own inbox. Requires an all-cases
-        token."""
-        return await run(ctx, lambda db, p: list_triage_inbox(db, p, limit))
+        token.
+
+        `status` is stuck (processing failed), awaiting_split, processing,
+        needs_classification (no case yet) or needs_review. awaiting_split means
+        a PDF that looks like several letters is held: nothing more happens
+        until the user splits it or keeps it as one, in the app. You cannot do
+        either; held_for_split marks the document.
+
+        `total` counts all bundles. Pass next_cursor back as cursor for the next
+        page (null on the last one; limit max 100); the cursor is an offset, so
+        bundles arriving or leaving between two pages can shift them."""
+        return await run(ctx, lambda db, p: list_triage_inbox(db, p, cursor, limit))

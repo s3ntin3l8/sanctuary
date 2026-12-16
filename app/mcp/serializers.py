@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import base64
+import json
 from datetime import UTC, date, datetime
 
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel
 
 from app.models.database import Document
@@ -65,3 +68,19 @@ UNTRUSTED_PREAMBLE = (
 def untrusted(text: str) -> str:
     """Fence third-party text (letters from opposing counsel can carry injected prompts)."""
     return f"{UNTRUSTED_PREAMBLE}\n<document-content>\n{text}\n</document-content>"
+
+
+def encode_cursor(offset: int) -> str:
+    return base64.urlsafe_b64encode(json.dumps({"o": offset}).encode()).decode()
+
+
+def decode_cursor(cursor: str | None) -> int:
+    if not cursor:
+        return 0
+    try:
+        offset = int(json.loads(base64.urlsafe_b64decode(cursor.encode()))["o"])
+    except ValueError, KeyError, TypeError:
+        raise ToolError("Invalid cursor.") from None
+    if offset < 0:
+        raise ToolError("Invalid cursor.")
+    return offset
