@@ -510,7 +510,8 @@ def test_split_ruling_recompute_runs_once(db_session):
 
     assert recompute_split_ruling_exposures(db_session) == 1
     stored = split.total_cost_exposure
-    assert stored != 1
+    # Own lawyer 1850.45 + 20 % of the opponent's 1850.45 + 20 % of court 1842.00
+    assert stored == pytest.approx(258894, abs=1)
     assert lost.total_cost_exposure == 1
     assert stored == recompute_total_cost_exposure(split.id, db_session)
 

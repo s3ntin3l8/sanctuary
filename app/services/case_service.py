@@ -869,6 +869,7 @@ def recompute_split_ruling_exposures(db: Session) -> int:
             case_id
             for case_id, allocation in rulings
             if case_id
+            and case_id != _TRIAGE
             and allocation
             and "loser" not in allocation
             and not allocation.get("each_own")
@@ -887,6 +888,7 @@ def recompute_split_ruling_exposures(db: Session) -> int:
         _SPLIT_RECOMPUTED_KEY: True,
     }
     db.commit()
+    logger.info("Split-ruling exposure recompute covered %d cases", len(case_ids))
     return len(case_ids)
 
 
