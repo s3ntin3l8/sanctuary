@@ -262,6 +262,6 @@ def test_batch_id_is_returned_by_the_read_tools(
     assert not error and out["batch_id"] is None
     error, out = s.call("list_triage_inbox")
     assert not error
-    bundles = out["result"] if isinstance(out, dict) and "result" in out else out
+    bundles = out["bundles"]
     assert batch.id in {b["batch_id"] for b in bundles}
     assert all("batch_id" in b for b in bundles)

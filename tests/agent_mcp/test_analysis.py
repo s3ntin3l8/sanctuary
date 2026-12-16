@@ -373,7 +373,8 @@ def test_triage_inbox_shows_only_the_callers_own_bundles(
     _inbox_batch(db_session, bob.id, "Bobs Post")
     error, out = mcp_session(make_token(alice)).call("list_triage_inbox")
     assert not error
-    bundles = _result(out)
+    bundles = out["bundles"]
+    assert out["total"] == 1 and out["next_cursor"] is None
     assert [b["subject"] for b in bundles] == ["Alices Post"]
     assert bundles[0]["documents"][0]["document"]["title"] == "Alices Post 1"
 
@@ -397,8 +398,62 @@ def test_triage_inbox_names_the_case_in_every_state(
     db_session.commit()
     error, out = mcp_session(make_token(alice)).call("list_triage_inbox")
     assert not error
-    (bundle,) = [b for b in _result(out) if b["subject"] == "Post"]
+    (bundle,) = [b for b in out["bundles"] if b["subject"] == "Post"]
     assert bundle["case_title"] == case.title
     expected_suggested = "A-1" if state in ("suggested", "draft") else None
     assert bundle["suggested_case_id"] == expected_suggested
     assert bundle["confirmed_case_id"] == (None if expected_suggested else "A-1")
+
+
+def test_triage_inbox_pages_without_overlap_and_counts_only_own_bundles(
+    mcp_session, make_token, alice, bob, db_session
+):
+    for n in range(3):
+        _inbox_batch(db_session, alice.id, f"Post {n}")
+    _inbox_batch(db_session, bob.id, "Bobs Post")
+    s = mcp_session(make_token(alice))
+
+    error, first = s.call("list_triage_inbox", limit=2)
+    assert not error
+    error, second = s.call("list_triage_inbox", limit=2, cursor=first["next_cursor"])
+    assert not error
+
+    assert first["total"] == second["total"] == 3
+    assert len(first["bundles"]) == 2 and len(second["bundles"]) == 1
+    assert second["next_cursor"] is None
+    subjects = [b["subject"] for b in first["bundles"] + second["bundles"]]
+    assert sorted(subjects) == ["Post 0", "Post 1", "Post 2"]
+
+    # "eyJvIjogMWU5OTl9" is {"o": 1e999}, which decodes to infinity.
+    for cursor in ("garbage", "eyJvIjogMWU5OTl9"):
+        error, msg = s.call("list_triage_inbox", cursor=cursor)
+        assert error and "Invalid cursor." in msg
+
+
+def test_triage_inbox_says_a_held_bundle_awaits_a_split_unless_stuck(
+    mcp_session, make_token, alice, db_session
+):
+    _inbox_batch(db_session, alice.id, "Packet")
+    doc = db_session.query(Document).filter_by(title="Packet 1").one()
+    doc.pipeline_state = PipelineState.PARTIAL
+    doc.held_for_split_at = NOW
+    db_session.commit()
+    s = mcp_session(make_token(alice))
+
+    error, out = s.call("list_triage_inbox")
+    assert not error
+    assert out["bundles"][0]["status"] == "awaiting_split"
+
+    db_session.add(
+        Document(
+            title="Broken",
+            owner_id=alice.id,
+            case_id="_TRIAGE",
+            ingest_batch_id=doc.ingest_batch_id,
+            pipeline_state=PipelineState.FAILED,
+        )
+    )
+    db_session.commit()
+    error, out = s.call("list_triage_inbox")
+    assert not error
+    assert out["bundles"][0]["status"] == "stuck"

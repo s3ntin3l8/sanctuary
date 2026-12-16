@@ -30,7 +30,7 @@ from app.mcp import (
 )
 from app.mcp.db import run, run_for_token
 from app.mcp.principal import McpPrincipal
-from app.mcp.serializers import untrusted
+from app.mcp.serializers import decode_cursor, encode_cursor, untrusted
 
 # How much of a document's text the document resource inlines; the rest is paged
 # through the read_document_text tool.
@@ -314,7 +314,7 @@ class SanctuaryServer(MCPServer):
     ) -> ListResourcesResult:
         scope = getattr(ctx.request, "scope", None) or {}
         token_id = scope.get("state", {}).get("api_token_id")
-        start = tools_documents._decode_cursor(getattr(params, "cursor", None))
+        start = decode_cursor(getattr(params, "cursor", None))
         fetched = await run_for_token(
             token_id,
             lambda db, p: tools_cases.list_cases(
@@ -328,9 +328,7 @@ class SanctuaryServer(MCPServer):
         leading = [_skill_resource(sk) for sk in skills.SKILLS] if start == 0 else []
         return ListResourcesResult(
             resources=leading + [_case_resource(c) for c in page],
-            next_cursor=(
-                tools_documents._encode_cursor(start + LIST_PAGE_SIZE) if more else None
-            ),
+            next_cursor=(encode_cursor(start + LIST_PAGE_SIZE) if more else None),
         )
 
 

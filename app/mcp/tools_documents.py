@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import json
 from datetime import date, datetime, time, timedelta
 from typing import Any, Literal
 
@@ -17,7 +15,9 @@ from app.mcp.db import run
 from app.mcp.principal import McpPrincipal
 from app.mcp.serializers import (
     DocumentRef,
+    decode_cursor,
     document_ref,
+    encode_cursor,
     iso_date,
     iso_datetime,
     untrusted,
@@ -89,22 +89,6 @@ def _through_day(when: ColumnElement, day: date) -> ColumnElement[bool]:
         and_(printed, when < datetime.combine(day + timedelta(days=1), time.min)),
         and_(not_(printed), when < end),
     )
-
-
-def _encode_cursor(offset: int) -> str:
-    return base64.urlsafe_b64encode(json.dumps({"o": offset}).encode()).decode()
-
-
-def _decode_cursor(cursor: str | None) -> int:
-    if not cursor:
-        return 0
-    try:
-        offset = int(json.loads(base64.urlsafe_b64decode(cursor.encode()))["o"])
-    except ValueError, KeyError, TypeError:
-        raise ToolError("Invalid cursor.") from None
-    if offset < 0:
-        raise ToolError("Invalid cursor.")
-    return offset
 
 
 def _readable_documents_filter(db: Session, p: McpPrincipal):
@@ -187,7 +171,7 @@ def list_documents(
     if (last := _day(until, "until")) is not None:
         q = q.filter(_through_day(when, last))
     limit = max(1, min(limit, MAX_LIST))
-    offset = _decode_cursor(cursor)
+    offset = decode_cursor(cursor)
     docs = (
         q.order_by(Document.issued_date.desc().nullslast(), Document.id.desc())
         .offset(offset)
@@ -197,7 +181,7 @@ def list_documents(
     more = len(docs) > limit
     return DocumentPage(
         documents=[_row(d) for d in docs[:limit]],
-        next_cursor=_encode_cursor(offset + limit) if more else None,
+        next_cursor=encode_cursor(offset + limit) if more else None,
     )
 
 
