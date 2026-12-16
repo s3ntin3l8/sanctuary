@@ -191,7 +191,7 @@ def _blank_labelled_birthdate(match: re.Match[str]) -> str:
         # With no value after the birth label the date may as well be its own
         # ("Datum:\n06.09.1981 Geburtsdatum"), so then only on the same line.
         label = re.split(r"[\n|:]", text[:label_end])[-1]
-        if _DOCUMENT_DATE_LABEL_RE.search(label) and (
+        if _DOCUMENT_DATE_LABEL_RE.search(_bare_label(label)) and (
             after or "\n" not in text[label_end:start]
         ):
             return before + " "
@@ -370,6 +370,15 @@ _DOCUMENT_DATE_LABEL_RE = re.compile(
     r"|^[\s#*_>-]*date)[\s*_]*$",
     re.IGNORECASE,
 )
+# Markdown marks and a colon around a label, and a "(TT.MM.JJJJ)" format hint.
+_LABEL_MARKS = " \t\xa0*_#:"
+_FORMAT_HINT_RE = re.compile(r"\([TMJDY ./-]+\)$", re.IGNORECASE)
+
+
+def _bare_label(label: str) -> str:
+    return _FORMAT_HINT_RE.sub("", label.rstrip(_LABEL_MARKS)).rstrip(_LABEL_MARKS)
+
+
 # The "|---|:--:|" line under a table's header row.
 _TABLE_RULE_RE = re.compile(r"^[\s|:-]*-[\s|:-]*$")
 # What may stand between a label and its value.
@@ -395,8 +404,7 @@ def _field_label(text: str, start: int) -> str | None:
 
 
 def _column_header(text: str, start: int) -> str:
-    """The header cell of the markdown table column that ``start`` is in, or "",
-    without its markdown marks, colon and trailing "(TT.MM.JJJJ)" hint."""
+    """The header cell of the markdown table column that ``start`` is in, or ""."""
     lines = text[:start].split("\n")
     column = lines[-1].count("|") - 1
     first = len(lines) - 1
@@ -406,20 +414,18 @@ def _column_header(text: str, start: int) -> str:
     if column < 0 or len(table) < 2 or not _TABLE_RULE_RE.match(table[1]):
         return ""
     cells = table[0].strip().strip("|").split("|")
-    if column >= len(cells):
-        return ""
-    marks = " \t\xa0*_#:"
-    return re.sub(r"\([^()]*\)$", "", cells[column].rstrip(marks)).rstrip(marks)
+    return cells[column] if column < len(cells) else ""
 
 
 def _is_other_field_value(text: str, start: int) -> bool:
     """Whether the date at ``start`` belongs to a field that does not date the
     document ("Beginn der Beschäftigung: 01.03.2015")."""
     label = _field_label(text, start)
-    if label is None or _DOCUMENT_DATE_LABEL_RE.search(label):
+    if label is None or _DOCUMENT_DATE_LABEL_RE.search(_bare_label(label)):
         return False
     # "| Ort | Datum |" over its values: the column says what the date is.
-    return not _DOCUMENT_DATE_LABEL_RE.search(_column_header(text, start))
+    header = _bare_label(_column_header(text, start))
+    return not _DOCUMENT_DATE_LABEL_RE.search(header)
 
 
 def _filename_date(filename: str) -> datetime | None:

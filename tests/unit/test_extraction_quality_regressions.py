@@ -728,6 +728,12 @@ def test_unlabelled_or_table_field_dates_are_not_picked(content):
 
 
 @pytest.mark.unit
+def test_date_under_a_qualified_column_header_is_skipped():
+    content = "| Ort | Datum (Eintritt) |\n|---|---|\n| Berlin | 03.02.2026 |"
+    assert extract_issued_date(content, "x.pdf")["value"] is None
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     "content",
     [
@@ -741,6 +747,9 @@ def test_unlabelled_or_table_field_dates_are_not_picked(content):
         "| Ort | **Datum**: |\n|---|---|\n| Berlin | 03.02.2026 |",
         "| Ort | Datum (TT.MM.JJJJ) |\n|---|---|\n| Berlin | 03.02.2026 |",
         "| Ort | **Rechnungsdatum (TT.MM.JJJJ):** |\n|---|---|\n| Berlin | 03.02.2026 |",
+        "| Datum (TT.MM.JJJJ) | 03.02.2026 |",
+        "| Datum (TT.MM.JJJJ): | 03.02.2026 |",
+        "Datum (TT.MM.JJJJ): 03.02.2026",
     ],
 )
 def test_table_cell_date_still_picked(content):
