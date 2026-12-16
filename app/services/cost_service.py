@@ -10,6 +10,7 @@ from app.core.db_locks import COSTS_NS, advisory_xact_lock
 from app.core.timezone import ensure_utc, now_utc
 from app.models.database import CostSignal, Document, LegalCost
 from app.models.enums import (
+    AdvanceFor,
     CostCategory,
     CostSignalType,
     CostStatus,
@@ -27,6 +28,11 @@ _KIND_TO_CATEGORY: dict[str, tuple[CostCategory, float]] = {
     "invoice_court": (CostCategory.GERICHTSKOSTEN, 0.0),
     "vorschuss_lawyer": (CostCategory.VORSCHUSS, 0.19),
     "vorschuss_court": (CostCategory.VORSCHUSS, 0.0),
+}
+
+_KIND_TO_ADVANCE_FOR: dict[str, AdvanceFor] = {
+    "vorschuss_lawyer": AdvanceFor.LAWYER,
+    "vorschuss_court": AdvanceFor.COURT,
 }
 
 # Non-cost metadata signals — promote to CostSignal rows (sibling table).
@@ -192,6 +198,7 @@ def _ensure_ledger_row(
         return None
 
     category, default_vat = _KIND_TO_CATEGORY[kind]
+    advance_for = _KIND_TO_ADVANCE_FOR.get(kind)
     amount = cost_delta.get("amount")
     if amount is None:
         return None
@@ -227,6 +234,7 @@ def _ensure_ledger_row(
         existing.amount_gross = amount_gross
         existing.vat_rate = default_vat
         existing.category = category
+        existing.advance_for = advance_for
         # Only fill what is empty: a proceeding or date the user set stays.
         if existing.proceeding_id is None:
             existing.proceeding_id = doc.proceeding_id
@@ -248,7 +256,9 @@ def _ensure_ledger_row(
             _fold_cover_rows(doc, existing, db)
         return existing
 
-    probe = _Probe(category=category, amount_gross=amount_gross)
+    probe = _Probe(
+        category=category, amount_gross=amount_gross, advance_for=advance_for
+    )
     if doc.role == DocumentRole.COVER_LETTER:
         # The cover letter repeats (part of) what its enclosure already booked.
         twin = _enclosure_row_twin(doc, probe, db)
@@ -264,6 +274,7 @@ def _ensure_ledger_row(
         case_id=doc.case_id,
         proceeding_id=doc.proceeding_id,
         category=category,
+        advance_for=advance_for,
         title=cost_delta.get("description") or doc.title or f"{kind} (auto)",
         rvg_position=None,
         amount_net=amount_net,
@@ -301,10 +312,23 @@ def _ensure_ledger_row(
 class _Probe:
     category: CostCategory
     amount_gross: float
+    advance_for: AdvanceFor | None
 
 
 def _same_amount(a: float | None, b: float | None) -> bool:
     return round(a or 0.0, 2) == round(b or 0.0, 2)
+
+
+def _same_kind(a: LegalCost | _Probe, b: LegalCost | _Probe) -> bool:
+    """Same category; advances must also pay towards the same fee."""
+    return a.category == b.category and (
+        a.category != CostCategory.VORSCHUSS or a.advance_for == b.advance_for
+    )
+
+
+def _same_booking(a: LegalCost | _Probe, b: LegalCost | _Probe) -> bool:
+    """Same kind of cost and the same gross amount."""
+    return _same_kind(a, b) and _same_amount(a.amount_gross, b.amount_gross)
 
 
 def _is_untouched_auto_row(row: LegalCost) -> bool:
@@ -352,7 +376,7 @@ def _repeats_bill(cover: Document, part: LegalCost | _Probe, bill: LegalCost) ->
     """True when ``part``, booked from the cover letter ``cover``, asks for what
     ``bill`` already books: the same gross amount, or part of a higher one that
     the cover letter prints."""
-    if part.category != bill.category:
+    if not _same_kind(part, bill):
         return False
     if _same_amount(part.amount_gross, bill.amount_gross):
         return True
@@ -368,9 +392,7 @@ def _family_tombstone(
     user took this invoice out of the ledger, so no sibling books it again, and
     no cover letter books part of a removed enclosed bill (``_repeats_bill``)."""
     for other in _family_rows(doc, db, cover=None, dismissed=True):
-        if other.category == row.category and _same_amount(
-            other.amount_gross, row.amount_gross
-        ):
+        if _same_booking(other, row):
             return other
     if doc.role != DocumentRole.COVER_LETTER:
         return None
@@ -385,9 +407,7 @@ def _enclosure_row_twin(
     ``doc`` asks for: an equal amount first, else a printed higher one."""
     others = _family_rows(doc, db, cover=False)
     for other in others:
-        if other.category == row.category and _same_amount(
-            other.amount_gross, row.amount_gross
-        ):
+        if _same_booking(other, row):
             return other
     return next((o for o in others if _repeats_bill(doc, row, o)), None)
 

@@ -197,3 +197,57 @@ def test_worked_enclosure_row_still_suppresses_cover_row(
     rows = _rows(db_session)
     assert [r.source_document_id for r in rows] == [encl.id]
     assert rows[0].auto_created is True and rows[0].user_edited is True
+
+
+def _advance(kind):
+    return {"kind": kind, "amount": 300.0, "description": "Vorschuss"}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "cover_kind,rows", [("vorschuss_court", 1), ("vorschuss_lawyer", 2)]
+)
+@pytest.mark.parametrize("cover_first", [True, False])
+def test_cover_advance_folds_only_into_the_same_fee(
+    db_session, sample_case, cover_first, cover_kind, rows
+):
+    cover, (encl,) = _family(db_session, sample_case)
+    order = [(cover, cover_kind), (encl, "vorschuss_court")]
+    if not cover_first:
+        order.reverse()
+    for doc, kind in order:
+        materialize_cost_signal(doc, _advance(kind), db_session)
+    db_session.commit()
+    assert len(_rows(db_session)) == rows
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("kind,rows", [("vorschuss_court", 1), ("vorschuss_lawyer", 2)])
+def test_removed_advance_only_blocks_the_same_fee(db_session, sample_case, kind, rows):
+    _, (a, b) = _family(db_session, sample_case, enclosures=2)
+    row = materialize_cost_signal(a, _advance("vorschuss_court"), db_session)
+    remove_cost(db_session, row)
+    db_session.commit()
+    materialize_cost_signal(b, _advance(kind), db_session)
+    db_session.commit()
+    assert len(_rows(db_session)) == rows
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "cover_kind,rows", [("vorschuss_court", 1), ("vorschuss_lawyer", 2)]
+)
+@pytest.mark.parametrize("cover_first", [True, False])
+def test_cover_part_of_advance_folds_only_into_the_same_fee(
+    db_session, sample_case, cover_first, cover_kind, rows
+):
+    cover, (encl,) = _family(db_session, sample_case)
+    cover.content = "Von den 300,00 EUR fehlen noch 100,00 EUR."
+    part = {**_advance(cover_kind), "amount": 100.0}
+    order = [(cover, part), (encl, _advance("vorschuss_court"))]
+    if not cover_first:
+        order.reverse()
+    for doc, signal in order:
+        materialize_cost_signal(doc, signal, db_session)
+    db_session.commit()
+    assert len(_rows(db_session)) == rows

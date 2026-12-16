@@ -20,6 +20,7 @@ from app.models.database import (
 from app.models.enums import (
     ActionItemStatus,
     ActionItemType,
+    AdvanceFor,
     AuditEventType,
     CaseStatus,
     CaseType,
@@ -603,6 +604,15 @@ def _costs_by_proceeding_and_category(
     return out
 
 
+def _advances(rows: list[LegalCost], advance_for: AdvanceFor) -> list[LegalCost]:
+    """The advances among ``rows`` paid towards the ``advance_for`` fee."""
+    return [
+        c
+        for c in rows
+        if c.category == CostCategory.VORSCHUSS and c.advance_for == advance_for
+    ]
+
+
 def _build_per_instance_exposure(
     case_id: str, db: Session
 ) -> tuple[list[dict], set[int]]:
@@ -695,6 +705,9 @@ def _build_per_instance_exposure(
                     "invoices_court": invoices_court,
                     "invoices_opposing": invoices_opposing,
                     "invoices_other": invoices_other,
+                    # Nothing is in the subtotal here, "other" included.
+                    "other_gross": 0.0,
+                    "counted_in": {},
                 }
             )
             # The rows stay out of consumed_ids: nothing in this subtotal
@@ -762,9 +775,26 @@ def _build_per_instance_exposure(
             opp_charged = opposing_theoretical
             opp_source = "rvg"
 
+        # An advance is a part payment of an estimated fee, so it is not added
+        # on top: the line is the larger of the two. A final bill deducts its
+        # advances, so next to an invoice they keep counting in "other".
+        folded: dict[int, AdvanceFor] = {}
+        if own_source != "invoice":
+            advances = _advances(invoices_other, AdvanceFor.LAWYER)
+            own_gross = max(own_gross, sum(c.amount_gross or 0.0 for c in advances))
+            folded.update((c.id, AdvanceFor.LAWYER) for c in advances)
+        if court_source != "invoice":
+            advances = _advances(invoices_other, AdvanceFor.COURT)
+            court_charged = max(
+                court_charged, sum(c.amount_gross or 0.0 for c in advances)
+            )
+            folded.update((c.id, AdvanceFor.COURT) for c in advances)
+
         # "Other" bucket flows into the subtotal but never into the
         # theoretical projection.
-        other_gross = sum((c.amount_gross or 0.0) for c in invoices_other)
+        other_gross = sum(
+            (c.amount_gross or 0.0) for c in invoices_other if c.id not in folded
+        )
         consumed_ids.update(c.id for c in invoices_other)
 
         result.append(
@@ -790,6 +820,9 @@ def _build_per_instance_exposure(
                 "invoices_court": invoices_court,
                 "invoices_opposing": invoices_opposing,
                 "invoices_other": invoices_other,
+                # Less the advances already counted in a fee line.
+                "other_gross": other_gross,
+                "counted_in": folded,
             }
         )
 

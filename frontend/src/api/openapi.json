@@ -514,6 +514,15 @@
         "title": "AdminUsersView",
         "type": "object"
       },
+      "AdvanceFor": {
+        "description": "Which fee a ``CostCategory.VORSCHUSS`` row is a part payment of.",
+        "enum": [
+          "lawyer",
+          "court"
+        ],
+        "title": "AdvanceFor",
+        "type": "string"
+      },
       "AgentAccessView": {
         "properties": {
           "mcp_enabled": {
@@ -3505,6 +3514,16 @@
           },
           "category": {
             "$ref": "#/components/schemas/CostCategory"
+          },
+          "counted_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdvanceFor"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "due_at": {
             "anyOf": [
@@ -7887,6 +7906,10 @@
             "title": "Opposing Theoretical",
             "type": "number"
           },
+          "other_gross": {
+            "title": "Other Gross",
+            "type": "number"
+          },
           "own_lawyer_gross": {
             "title": "Own Lawyer Gross",
             "type": "number"
@@ -7941,7 +7964,8 @@
           "invoices_own",
           "invoices_court",
           "invoices_opposing",
-          "invoices_other"
+          "invoices_other",
+          "other_gross"
         ],
         "title": "InstanceExposure",
         "type": "object"

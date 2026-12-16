@@ -3589,6 +3589,12 @@ export interface components {
             /** Users */
             users: components["schemas"]["AdminUser"][];
         };
+        /**
+         * AdvanceFor
+         * @description Which fee a ``CostCategory.VORSCHUSS`` row is a part payment of.
+         * @enum {string}
+         */
+        AdvanceFor: "lawyer" | "court";
         /** AgentAccessView */
         AgentAccessView: {
             /** Mcp Enabled */
@@ -4547,6 +4553,7 @@ export interface components {
             /** Case Id */
             case_id: string;
             category: components["schemas"]["CostCategory"];
+            counted_in?: components["schemas"]["AdvanceFor"] | null;
             /** Due At */
             due_at: string | null;
             /** Gebuehren Faktor */
@@ -5887,6 +5894,8 @@ export interface components {
             opposing_source: string;
             /** Opposing Theoretical */
             opposing_theoretical: number;
+            /** Other Gross */
+            other_gross: number;
             /** Own Lawyer Gross */
             own_lawyer_gross: number;
             /** Own Lawyer Source */

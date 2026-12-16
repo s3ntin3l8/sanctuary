@@ -91,7 +91,7 @@ export function CostsTab({ detail }: { detail: CaseDetail }) {
           {inst.invoices_other.length > 0 && (
             <Bucket
               label="Other"
-              charged={inst.invoices_other.reduce((s, r) => s + r.amount_gross, 0)}
+              charged={inst.other_gross}
               theory={null}
               source="invoice"
               rows={inst.invoices_other}
@@ -196,6 +196,9 @@ function Bucket({
       <div className="flex items-center gap-2">
         <span className="text-[11px] font-semibold">{label}</span>
         <Badge>{source}</Badge>
+        {(source === 'rvg' || source === 'gkg') && theory !== null && charged > theory && (
+          <span className="text-[10px] text-muted">raised to its advances</span>
+        )}
         {theory !== null && source !== 'rvg' && source !== 'gkg' && (
           <span className="font-mono text-[10px] text-muted2 line-through">
             {formatEur(theory)}
@@ -272,6 +275,12 @@ function Rows({
               </Button>
             )}
           </span>
+          {/* Its own line: the title column has no room for it on a phone. */}
+          {r.counted_in && (
+            <span className="col-span-full">
+              <Badge>counted in {r.counted_in === 'lawyer' ? 'own lawyer' : 'court fee'}</Badge>
+            </span>
+          )}
         </li>
       ))}
     </ul>
