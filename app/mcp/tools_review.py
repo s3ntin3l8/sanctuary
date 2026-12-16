@@ -3,14 +3,17 @@
 ``review_output`` writes an ``AiReviewFinding`` (needs a read-write token and
 edit rights on the target); ``list_review_findings`` reads them. A
 disagreement is only a proposal: only the user resolves it, in the app or
-through ``resolve_review_finding``, which asks the user in a form the MCP
-client shows (elicitation) and applies only their answer. An agent cannot
+through ``resolve_review_finding`` (one finding) and ``resolve_review_findings``
+(several similar ones, one decision), which ask the user in a form the MCP
+client shows (elicitation) and apply only their answer. An agent cannot
 confirm or dismiss on its own.
 """
 
 from __future__ import annotations
 
 import json
+import logging
+from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -19,6 +22,7 @@ from mcp.server.mcpserver.resolve import Elicit, ElicitationResult, Resolve
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.safe_error import describe_exception
 from app.mcp.db import run
 from app.mcp.principal import NOT_FOUND, McpPrincipal
 from app.mcp.serializers import decode_cursor, encode_cursor, untrusted
@@ -31,6 +35,8 @@ from app.models.enums import (
     ReviewVerdict,
 )
 from app.services import ai_review_service, api_token_service, audit_service
+
+logger = logging.getLogger(__name__)
 
 TargetKind = Literal[
     "document_field",
@@ -271,26 +277,57 @@ class ResolveOut(BaseModel):
 
 
 _SHORT = 300
+_GROUP_MIN, _GROUP_MAX = 2, 20
 
 
-def _short(value: Any) -> str:
-    """A plain, bounded rendering for the form text (the user reads it)."""
+def _plain(value: Any) -> str:
+    """One line of form text (the user reads it): a value cannot fake a line."""
     if value is None:
         return "—"
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-    text = " ".join(text.split())
+    return " ".join(text.split())
+
+
+def _short(value: Any) -> str:
+    """``_plain``, bounded."""
+    text = _plain(value)
     return text if len(text) <= _SHORT else text[: _SHORT - 1] + "…"
 
 
 def _too_long(value: Any) -> bool:
-    if value is None:
-        return False
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-    return len(" ".join(text.split())) > _SHORT
+    return len(_plain(value)) > _SHORT
 
 
-def _resolvable(db: Session, p: McpPrincipal, finding_id: int) -> AiReviewFinding:
-    """The pending finding this token may resolve; refused before anyone is asked."""
+def _proposal(
+    finding: AiReviewFinding,
+    duplicate_of_title: str | None,
+    render: Callable[[Any], str],
+) -> str:
+    """What confirming a disagreement does, in the user's words."""
+    if duplicate_of_title:
+        return f"remove, a duplicate of {render(duplicate_of_title)}"
+    if finding.field == "existence":
+        # Only legal_cost has this field; say that confirming removes a row.
+        return (
+            "remove from the ledger: not a cost"
+            if finding.proposed_value is None
+            else "remove from the ledger as a duplicate"
+        )
+    if (
+        finding.target_kind == ReviewTargetKind.LEGAL_COST
+        and finding.field == "due_at"
+        and finding.proposed_value is None
+    ):
+        return "clear the due date"
+    return render(finding.proposed_value)
+
+
+def _resolvable(
+    db: Session, p: McpPrincipal, finding_id: int, *, pending: bool = True
+) -> AiReviewFinding:
+    """The pending finding this token may resolve; refused before anyone is asked.
+
+    ``pending=False`` checks the token's access only (``_group_question``)."""
     if not p.can_write:
         raise ToolError("This token is read-only.")
     finding = db.get(AiReviewFinding, finding_id)
@@ -303,7 +340,7 @@ def _resolvable(db: Session, p: McpPrincipal, finding_id: int) -> AiReviewFindin
     target = ai_review_service.target_of(db, finding)
     if target is not None:
         _require_target(db, p, target)
-    if finding.status != ReviewFindingStatus.PENDING:
+    if pending and finding.status != ReviewFindingStatus.PENDING:
         raise ToolError(
             f"This finding is {finding.status.value}; only pending ones resolve."
         )
@@ -325,22 +362,7 @@ def _question(db: Session, p: McpPrincipal, finding_id: int) -> str:
         f"AI value: {_short(finding.ai_value)}",
     ]
     if finding.verdict == ReviewVerdict.DISAGREE:
-        proposed = _short(finding.proposed_value)
-        if view.duplicate_of_title:
-            proposed = f"remove, a duplicate of {_short(view.duplicate_of_title)}"
-        elif finding.field == "existence":
-            # Only legal_cost has this field; say that confirming removes a row.
-            proposed = (
-                "remove from the ledger: not a cost"
-                if finding.proposed_value is None
-                else "remove from the ledger as a duplicate"
-            )
-        elif (
-            finding.target_kind == ReviewTargetKind.LEGAL_COST
-            and finding.field == "due_at"
-            and finding.proposed_value is None
-        ):
-            proposed = "clear the due date"
+        proposed = _proposal(finding, view.duplicate_of_title, _short)
         lines.append(f"Proposed: {proposed}")
     if _too_long(finding.ai_value) or _too_long(finding.proposed_value):
         where = (
@@ -407,6 +429,178 @@ def resolve_review_finding(
     )
 
 
+# --- Several similar findings, one decision ----------------------------------
+
+
+class ResolvedItem(BaseModel):
+    finding_id: int
+    outcome: Literal["confirmed", "dismissed", "unchanged", "failed"]
+    # None: the finding no longer exists.
+    status: str | None
+    reason: str | None = None
+
+
+class ResolveManyOut(BaseModel):
+    results: list[ResolvedItem]
+
+
+def _group_question(
+    db: Session, p: McpPrincipal, finding_ids: list[int], *, answering: bool
+) -> str:
+    """The one form for ``finding_ids``; refuses the group before anyone is asked.
+
+    ``answering``: the retry that carries the user's answer. A finding resolved
+    or gone stale since the question must not refuse the others there: it fails
+    on its own when settled. The text must not depend on the status, or the SDK
+    would discard the answer and ask again."""
+    if len(set(finding_ids)) != len(finding_ids) or not (
+        _GROUP_MIN <= len(finding_ids) <= _GROUP_MAX
+    ):
+        raise ToolError(
+            f"Give {_GROUP_MIN} to {_GROUP_MAX} different finding ids; for one "
+            "finding use resolve_review_finding."
+        )
+    # Access first: nothing below may describe a finding the token cannot see.
+    findings = [
+        _resolvable(db, p, finding_id, pending=not answering)
+        for finding_id in finding_ids
+    ]
+    first = findings[0]
+    for other in findings[1:]:
+        differs = [
+            name
+            for name in ("case_id", "target_kind", "field", "verdict")
+            if getattr(other, name) != getattr(first, name)
+        ]
+        if differs:
+            raise ToolError(
+                f"Findings {first.id} and {other.id} do not belong together "
+                f"(different {', '.join(differs)}): group only findings with the "
+                "same case, target kind, field and verdict."
+            )
+    views = ai_review_service.views(db, findings)
+    for finding, view in zip(findings, views, strict=True):
+        if _too_long(finding.ai_value) or _too_long(finding.proposed_value):
+            raise ToolError(
+                f"Finding {finding.id} ({_short(view.target_label)}) has a value "
+                "too long for this form: ask about it with resolve_review_finding."
+            )
+    lines = [
+        f"{len(findings)} second opinions in case {first.case_id} that "
+        f"{first.verdict.value} with Sanctuary's AI. One decision covers all of them."
+    ]
+    for finding, view in zip(findings, views, strict=True):
+        line = f"- #{finding.id} {_plain(view.target_label)}"
+        if view.document_title:
+            line += f" ({_plain(view.document_title)})"
+        line += f" | AI value: {_plain(finding.ai_value)}"
+        if finding.verdict == ReviewVerdict.DISAGREE:
+            line += (
+                f" | Proposed: {_proposal(finding, view.duplicate_of_title, _plain)}"
+            )
+        lines.append(line)
+    lines.append(
+        "Confirm applies the proposed values; dismiss keeps the AI's; "
+        "later leaves them open."
+    )
+    return "\n".join(lines)
+
+
+async def _ask_user_group(
+    finding_ids: list[int], ctx: Context
+) -> Elicit[ResolveDecision]:
+    """Check every finding, then ask the user once."""
+    # A requestState that reached us was sealed by this server for this tool,
+    # these arguments and this token: the question for these ids was asked.
+    answering = ctx.request_state is not None and bool(ctx.input_responses)
+    message = await run(
+        ctx,
+        lambda db, p: _group_question(db, p, finding_ids, answering=answering),
+    )
+    return Elicit(message, ResolveDecision)
+
+
+def _status_of(db: Session, finding_id: int) -> str | None:
+    finding = db.get(AiReviewFinding, finding_id)
+    return finding.status.value if finding else None
+
+
+def _settle(
+    db: Session,
+    p: McpPrincipal,
+    finding_id: int,
+    decision: Literal["confirm", "dismiss"],
+) -> ResolvedItem:
+    """Settle one finding of a group and commit it with its audit row, so a
+    later failure's rollback cannot take either back."""
+    reason: str
+    try:
+        finding = _resolvable(db, p, finding_id)
+        if decision == "confirm":
+            finding = ai_review_service.confirm(db, p.user, finding)
+        else:
+            finding = ai_review_service.dismiss(db, finding)
+    except ToolError as exc:
+        reason = str(exc)
+    except ai_review_service.ReviewFindingError as exc:
+        reason = exc.detail
+    except Exception as exc:
+        logger.error(
+            "Resolving review finding %s failed: %s",
+            finding_id,
+            describe_exception(exc),
+        )
+        reason = "It could not be applied (see the server log)."
+    else:
+        audit_service.record(
+            db,
+            AuditEventType.MCP_WRITE,
+            target_type="ai_review_finding",
+            target_id=str(finding.id),
+            payload={
+                "tool": "resolve_review_findings",
+                "api_token_id": p.token_id,
+                "finding_id": finding.id,
+                "decision": decision,
+                "via": "elicitation",
+            },
+            actor_user_id=p.user.id,
+            actor_label=p.audit_label,
+        )
+        db.commit()
+        return ResolvedItem(
+            finding_id=finding.id,
+            outcome="confirmed" if decision == "confirm" else "dismissed",
+            status=finding.status.value,
+        )
+    db.rollback()
+    return ResolvedItem(
+        finding_id=finding_id,
+        outcome="failed",
+        status=_status_of(db, finding_id),
+        reason=reason,
+    )
+
+
+def resolve_review_findings(
+    db: Session,
+    p: McpPrincipal,
+    finding_ids: list[int],
+    answer: ElicitationResult[ResolveDecision],
+) -> ResolveManyOut:
+    decision = answer.data.decision if answer.action == "accept" else None
+    if decision is None or decision == "later":
+        return ResolveManyOut(
+            results=[
+                ResolvedItem(
+                    finding_id=i, outcome="unchanged", status=_status_of(db, i)
+                )
+                for i in finding_ids
+            ]
+        )
+    return ResolveManyOut(results=[_settle(db, p, i, decision) for i in finding_ids])
+
+
 def register(mcp: MCPServer) -> None:
     @mcp.tool(name="review_output")
     async def _review_output(
@@ -424,8 +618,9 @@ def register(mcp: MCPServer) -> None:
         """Record a second opinion on one piece of Sanctuary's AI output. Call it
         once per item you checked, `agree` included. `disagree` is a proposal
         the user confirms or dismisses, in the app or right here: offer
-        resolve_review_finding, which asks the user in a form; confirming
-        applies `proposed_value`. Quote the passage you relied on in `cited_excerpt`;
+        resolve_review_finding (or resolve_review_findings for several similar
+        ones), which asks the user in a form; confirming applies
+        `proposed_value`. Quote the passage you relied on in `cited_excerpt`;
         no probabilities. Calling again for the same open item updates it.
 
         Targets (identify with document_id, target_id or case_id; `field` where
@@ -486,12 +681,32 @@ def register(mcp: MCPServer) -> None:
         confirm applies the proposed value through the app's own service,
         dismiss keeps the AI's output, later leaves it open. You cannot answer
         for the user; offer this for each pending disagreement you think they
-        should settle now. Needs a read-write token with edit access, and a
+        should settle now. For several similar ones use
+        resolve_review_findings. Needs a read-write token with edit access, and a
         client that supports form elicitation (otherwise it fails with a
         missing-capability error: the user can resolve it in the app).
         """
         return await run(
             ctx, lambda db, p: resolve_review_finding(db, p, finding_id, answer)
+        )
+
+    @mcp.tool(name="resolve_review_findings")
+    async def _resolve_review_findings(
+        ctx: Context,
+        finding_ids: list[int],
+        answer: Annotated[ElicitationResult[ResolveDecision], Resolve(_ask_user_group)],
+    ) -> ResolveManyOut:
+        """Let the user settle 2 to 20 similar pending findings with one decision.
+
+        Like resolve_review_finding, but one form lists them all and the answer
+        (confirm, dismiss or later) applies to each. They must share case,
+        target kind, field and verdict, and no AI or proposed value may be too
+        long to show in full; otherwise nothing is asked. Each is settled on its
+        own: one that fails (e.g. the AI output changed) does not stop the
+        others, see `results`. Needs what resolve_review_finding needs.
+        """
+        return await run(
+            ctx, lambda db, p: resolve_review_findings(db, p, finding_ids, answer)
         )
 
     @mcp.tool(name="list_review_findings")

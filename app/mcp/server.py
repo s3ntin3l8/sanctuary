@@ -55,7 +55,8 @@ review-document, case-brief, deadline-check, draft-reply). Load reading-sanctuar
 before analysing a case.
 - review_output records a second opinion on Sanctuary's own AI output (agree, \
 disagree, uncertain); the user decides on disagreements, in the app or through \
-resolve_review_finding, which asks the user in a form (you cannot answer it).
+resolve_review_finding (resolve_review_findings for several similar ones), which \
+asks the user in a form (you cannot answer it).
 - A token may be read-only or limited to certain cases; a "not found" error can \
 also mean "outside this token's scope".
 """

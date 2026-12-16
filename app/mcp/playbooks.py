@@ -14,8 +14,9 @@ _WRITE_ACTIONS = (
     "link_claim_evidence, set_claim_status, create_action_item, "
     "update_action_item and create_relationship, and record second "
     "opinions on the AI's output with review_output. To let the user "
-    "settle a pending disagreement now, call resolve_review_finding: "
-    "it asks the user in a form, you cannot answer it for them."
+    "settle a pending disagreement now, call resolve_review_finding, or "
+    "resolve_review_findings for several similar ones (same kind, field and "
+    "verdict): it asks the user in a form, you cannot answer it for them."
 )
 WRITE_HINT = "This token can write, so after the user agrees you may " + _WRITE_ACTIONS
 READ_ONLY_HINT = (
@@ -114,7 +115,8 @@ def audit_case(case_id: str, case_label: str, hint: str) -> str:
         "one page at a time: follow next_cursor, or filter by document_id or "
         "target_kind."
         " When you are done, offer the user to settle the pending "
-        "disagreements one by one with resolve_review_finding (the user "
+        "disagreements one by one with resolve_review_finding, or similar "
+        "ones together with resolve_review_findings (the user "
         "answers each form; skip it if they prefer the app)."
         "\n\n" + hint
     )
@@ -192,7 +194,8 @@ evidence with a role (`asserts`, `supports`, `contests`, `refutes`, \
 claim merges (pending proposals in `get_truth_map`); the user confirms them. A \
 *finding* is a second opinion on the AI's output (yours via `review_output`, or \
 the opt-in verifier's); it is a proposal too, settled only by the user, in the \
-app or through `resolve_review_finding`, which asks the user in a form.
+app or through `resolve_review_finding` (`resolve_review_findings` for several \
+similar ones), which asks the user in a form.
 
 **Provenance.** `get_document` shows, per metadata field, the reader's own \
 `confidence` grade and the `source` that set it when recorded (`user_set`, \
