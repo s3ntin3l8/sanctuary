@@ -14,7 +14,12 @@ from app.models.enums import (
     ProceedingCourtLevel,
     ProceedingStatus,
 )
-from app.services.case_service import recompute_total_cost_exposure
+from app.services.case_service import (
+    build_proceeding_exposure,
+    recompute_split_ruling_exposures,
+    recompute_total_cost_exposure,
+)
+from app.services.fees.calculator import lawyer_fees
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -328,7 +333,6 @@ def test_erstattet_row_not_counted(db_session):
 def test_build_proceeding_exposure_attaches_invoices(db_session):
     """The consolidated UI needs each LegalCost row to be reachable from
     its proceeding-exposure entry, bucketed by category."""
-    from app.services.case_service import build_proceeding_exposure
 
     case = _make_case(db_session, worst_case=False)
     proc = _make_proceeding(db_session, case.id, ProceedingCourtLevel.AG)
@@ -372,7 +376,6 @@ def test_build_proceeding_exposure_attaches_invoices(db_session):
 def test_proceeding_without_streitwert_still_surfaces_when_it_has_costs(db_session):
     """A proceeding with no Streitwert signal but with a booked cost should
     still appear in the exposure list so the UI can show / manage it."""
-    from app.services.case_service import build_proceeding_exposure
 
     case = _make_case(db_session, worst_case=False)
     proc = _make_proceeding(db_session, case.id, ProceedingCourtLevel.AG)
@@ -469,3 +472,50 @@ def test_invoice_supersedes_rvg_projection(db_session):
     # Invoice €2000 (replaces theoretical 1850.45) + court 921.00 = 2921.00
     # → 292100 cents. Crucially NOT 1850.45 + 921 + 2000 = 4771.45 (the bug).
     assert result == pytest.approx(292100, abs=1)
+
+
+@pytest.mark.unit
+def test_shared_ruling_charges_own_share_of_opposing_lawyer(db_session):
+    case = _make_case(db_session)
+    proc = _make_proceeding(db_session, case.id)
+    _add_signal(db_session, case.id, proc.id, "streitwert", amount=10_000)
+    _add_signal(
+        db_session,
+        case.id,
+        proc.id,
+        "cost_ruling",
+        allocation={"own": 0.2, "opposing": 0.8, "client_role": "shared"},
+    )
+
+    (row,) = build_proceeding_exposure(case.id, db_session)
+
+    fee = lawyer_fees(10_000, ProceedingCourtLevel.AG)["gross"]
+    assert row["opposing_gross"] == pytest.approx(0.2 * fee)
+    assert row["opposing_source"] == "rvg"
+
+
+@pytest.mark.unit
+def test_split_ruling_recompute_runs_once(db_session):
+    split = _make_case(db_session, "C-SPLIT")
+    lost = _make_case(db_session, "C-LOST")
+    for case, allocation in (
+        (split, {"own": 0.2, "opposing": 0.8, "client_role": "shared"}),
+        (lost, {"loser": 1.0, "client_role": "loser"}),
+    ):
+        proc = _make_proceeding(db_session, case.id)
+        _add_signal(db_session, case.id, proc.id, "streitwert", amount=10_000)
+        _add_signal(db_session, case.id, proc.id, "cost_ruling", allocation=allocation)
+        case.total_cost_exposure = 1
+    db_session.commit()
+
+    assert recompute_split_ruling_exposures(db_session) == 1
+    stored = split.total_cost_exposure
+    # Own lawyer 1850.45 + 20 % of the opponent's 1850.45 + 20 % of court 1842.00
+    assert stored == pytest.approx(258894, abs=1)
+    assert lost.total_cost_exposure == 1
+    assert stored == recompute_total_cost_exposure(split.id, db_session)
+
+    split.total_cost_exposure = 1
+    db_session.commit()
+    assert recompute_split_ruling_exposures(db_session) == 0
+    assert split.total_cost_exposure == 1

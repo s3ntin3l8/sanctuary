@@ -184,7 +184,7 @@ def test_allocation_from_ruling_shared():
         {"own": 0.75, "opposing": 0.25, "client_role": "shared"}
     )
     assert alloc["own_court_share"] == pytest.approx(0.75)
-    assert alloc["own_opposing_share"] == pytest.approx(0.25)
+    assert alloc["own_opposing_share"] == pytest.approx(0.75)
     assert alloc["source"] == "ruling_shared"
 
 
@@ -192,8 +192,22 @@ def test_allocation_from_ruling_shared():
 def test_allocation_from_ruling_split_legacy():
     alloc = allocation_from_ruling({"own": 0.75, "opposing": 0.25})
     assert alloc["own_court_share"] == pytest.approx(0.75)
-    assert alloc["own_opposing_share"] == pytest.approx(0.25)
+    assert alloc["own_opposing_share"] == pytest.approx(0.75)
     assert alloc["source"] == "ruling_split"
+
+
+@pytest.mark.unit
+def test_allocation_from_ruling_split_only_opposing():
+    alloc = allocation_from_ruling({"opposing": 0.8})
+    assert alloc["own_court_share"] == pytest.approx(0.2)
+    assert alloc["own_opposing_share"] == pytest.approx(0.2)
+
+
+@pytest.mark.unit
+def test_allocation_from_ruling_role_without_fractions():
+    alloc = allocation_from_ruling({"client_role": "winner"})
+    assert alloc["own_court_share"] == 0.5
+    assert alloc["own_opposing_share"] == 0.0
 
 
 @pytest.mark.unit

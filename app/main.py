@@ -353,6 +353,18 @@ async def _app_lifespan(app: FastAPI):
     with SessionLocal() as seed_db:
         seed_triage_case(seed_db)
 
+    # One-off repair of totals stored with the wrong split-ruling share. A failure
+    # must not stop the app; it is retried at the next start.
+    from app.services.case_service import recompute_split_ruling_exposures
+
+    try:
+        with SessionLocal() as repair_db:
+            recompute_split_ruling_exposures(repair_db)
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).error(
+            "Split-ruling cost recompute failed: %s", describe_exception(exc)
+        )
+
     from app.services import reseal
 
     def _probe_stored_secrets() -> bool:
