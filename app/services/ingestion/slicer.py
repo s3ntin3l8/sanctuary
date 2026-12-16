@@ -838,7 +838,8 @@ def _propose_cuts(
 def _lock_row(db: Session, source: IngestBatch | Document) -> None:
     """Lock the source and re-read it, so a ``meta`` write keeps the keys others
     (an agent's split suggestion) wrote meanwhile. Held until the commit."""
-    db.refresh(source, with_for_update={"key_share": True})
+    # FOR UPDATE: KEY SHARE locks exclude neither each other nor a plain UPDATE.
+    db.refresh(source, with_for_update=True)
 
 
 def prepare(batch_id: int) -> None:
@@ -997,12 +998,7 @@ def _prepare(model: type[IngestBatch] | type[Document], source_id: int) -> None:
         try:
             failed = cast(
                 "IngestBatch | Document | None",
-                db.get(
-                    model,
-                    source_id,
-                    populate_existing=True,
-                    with_for_update={"key_share": True},
-                ),
+                db.get(model, source_id, populate_existing=True, with_for_update=True),
             )
             if failed:
                 meta = dict(failed.meta or {})

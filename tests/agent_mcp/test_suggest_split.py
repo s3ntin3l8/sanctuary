@@ -1,6 +1,8 @@
 """MCP suggest_split: an agent proposes the cuts, the user's review opens with them."""
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from app.core.timezone import now_utc
 from app.models.database import AuditLog, Document, IngestBatch, User
@@ -268,3 +270,71 @@ def test_a_re_extraction_keeps_a_suggestion_for_the_same_pages(
 
     db_session.refresh(doc)
     assert ("split_suggestion" in doc.meta) is kept
+
+
+def _is_locked(session_factory, doc_id) -> bool:
+    """Whether another transaction's plain ``meta`` update has to wait for the row."""
+    other = session_factory()
+    try:
+        other.execute(text("SET LOCAL lock_timeout = '200ms'"))
+        other.execute(
+            text("UPDATE documents SET meta = meta WHERE id = :id"), {"id": doc_id}
+        )
+        return False
+    except OperationalError:
+        return True
+    finally:
+        other.rollback()
+        other.close()
+
+
+@pytest.mark.unit
+def test_the_preparation_lock_excludes_other_meta_writers(
+    db_session, db_session_factory, make_doc
+):
+    doc = make_doc()
+
+    slicer._lock_row(db_session, doc)
+
+    assert _is_locked(db_session_factory, doc.id)
+    db_session.rollback()
+
+
+@pytest.mark.unit
+def test_a_re_extraction_locks_out_other_meta_writers(
+    db_session, db_session_factory, make_doc, monkeypatch
+):
+    doc = make_doc()
+    locked: list[bool] = []
+    monkeypatch.setattr(
+        service,
+        "convert_file",
+        lambda *_a, **_kw: {"content": "Text der Seite. " * 20, "metadata": {}},
+    )
+    monkeypatch.setattr(
+        service,
+        "_flag_packet",
+        lambda d: locked.append(_is_locked(db_session_factory, d.id)),
+    )
+
+    service.process_uploaded_document(doc, db_session)
+
+    assert locked == [True]
+
+
+@pytest.mark.unit
+def test_a_failed_audit_row_stores_no_suggestion(
+    db_session, agent, make_doc, monkeypatch
+):
+    doc = make_doc()
+
+    def fail(*_a, **_kw):
+        raise RuntimeError("audit down")
+
+    monkeypatch.setattr("app.services.audit_service.record", fail)
+
+    error, _ = agent.call("suggest_split", document_id=doc.id, cuts=CUTS)
+
+    assert error
+    db_session.refresh(doc)
+    assert doc.meta == {}

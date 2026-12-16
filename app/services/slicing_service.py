@@ -94,7 +94,8 @@ def suggest_cuts(
 
     Replaces an earlier suggestion. Splits nothing, releases no hold and starts
     no task. Raises :class:`Unsliceable`, :class:`SlicingPreparing` or
-    ``ValueError`` for pages that cannot open a new part. Commits.
+    ``ValueError`` for pages that cannot open a new part. Commits nothing: the
+    caller commits it together with its audit row, which releases the row lock.
     """
     require_sliceable(doc)
     pages = [c.page for c in cuts]
@@ -109,7 +110,6 @@ def suggest_cuts(
     meta = dict(locked.meta or {})
     slicing = meta.get("slicing") or {}
     if slicing.get("status") == "preparing" and not is_stale(slicing):
-        db.rollback()
         raise SlicingPreparing(
             "The split review is being prepared right now; try again later."
         )
@@ -130,8 +130,7 @@ def suggest_cuts(
             "ai_failed": 0,
         }
     locked.meta = meta
-    db.commit()
-    logger.info("Document %d: split suggestion stored", locked.id)
+    db.flush()
     return ready
 
 

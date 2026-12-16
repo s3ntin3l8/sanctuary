@@ -553,10 +553,7 @@ def process_uploaded_document(doc: Document, db: Session):
     # An agent may have suggested cuts while this ran: read it fresh, under a row
     # lock held until the commit below. It only fits the same pages.
     stored = (
-        db.query(Document.meta)
-        .filter(Document.id == doc.id)
-        .with_for_update(key_share=True)
-        .scalar()
+        db.query(Document.meta).filter(Document.id == doc.id).with_for_update().scalar()
     )
     suggestion = (stored or {}).get(SPLIT_SUGGESTION_KEY)
     if suggestion and suggestion.get("page_count") == conversion_metadata.get(
