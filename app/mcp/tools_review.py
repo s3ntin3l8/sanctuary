@@ -293,6 +293,12 @@ def _question(db: Session, p: McpPrincipal, finding_id: int) -> str:
                 if finding.proposed_value is None
                 else "remove from the ledger as a duplicate"
             )
+        elif (
+            finding.target_kind == ReviewTargetKind.LEGAL_COST
+            and finding.field == "due_at"
+            and finding.proposed_value is None
+        ):
+            proposed = "clear the due date"
         lines.append(f"Proposed: {proposed}")
     if _too_long(finding.ai_value) or _too_long(finding.proposed_value):
         where = (

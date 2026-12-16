@@ -1243,16 +1243,13 @@ _COST_FIELD_LABELS = {
 }
 
 
-def _duplicate_title(db: Session, finding: AiReviewFinding) -> str | None:
-    """The title of the cost a finding says this one duplicates. Looked up, not
-    stored in ``proposed_value``: titles come from documents, and an agent reads
-    that value unfenced."""
+def _duplicate_of(finding: AiReviewFinding) -> int | None:
+    """The cost a finding says this one duplicates."""
     if finding.target_kind != ReviewTargetKind.LEGAL_COST:
         return None
     if finding.field != "existence" or not finding.proposed_value:
         return None
-    other = db.get(LegalCost, finding.proposed_value["duplicate_of"])
-    return other.title if other else None
+    return finding.proposed_value["duplicate_of"]
 
 
 def _shorten(text: str | None, limit: int = 90) -> str:
@@ -1303,12 +1300,22 @@ def target_label(db: Session, finding: AiReviewFinding) -> str:
 
 
 def views(db: Session, findings: list[AiReviewFinding]) -> list[ReviewFindingView]:
-    """``ReviewFindingView`` rows for ``findings`` (token names in one query)."""
+    """``ReviewFindingView`` rows for ``findings``; names and titles are fetched
+    in one query each. A duplicate's title is looked up, not stored in
+    ``proposed_value``: titles come from documents, and an agent reads that value
+    unfenced."""
     names = api_token_service.token_names(db, (f.agent_token_id for f in findings))
     titles = {
         d.id: d.title
         for d in db.query(Document.id, Document.title).filter(
             Document.id.in_({f.document_id for f in findings if f.document_id})
+        )
+    }
+    duplicates = {f.id: _duplicate_of(f) for f in findings}
+    cost_titles: dict[int | None, str] = {
+        c.id: c.title
+        for c in db.query(LegalCost.id, LegalCost.title).filter(
+            LegalCost.id.in_({i for i in duplicates.values() if i})
         )
     }
     return [
@@ -1326,7 +1333,7 @@ def views(db: Session, findings: list[AiReviewFinding]) -> list[ReviewFindingVie
             verdict=f.verdict,
             ai_value=f.ai_value,
             proposed_value=f.proposed_value,
-            duplicate_of_title=_duplicate_title(db, f),
+            duplicate_of_title=cost_titles.get(duplicates[f.id]),
             rationale=f.rationale,
             cited_excerpt=f.cited_excerpt,
             reviewed_model=f.reviewed_model,

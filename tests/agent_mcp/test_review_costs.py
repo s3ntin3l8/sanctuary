@@ -278,3 +278,16 @@ def test_confirm_form_says_the_row_is_removed(session, db_session, cost, alice):
     )
     question = _question(db_session, principal, out["finding_id"])
     assert "remove from the ledger: not a cost" in question
+
+
+def test_confirm_form_says_the_due_date_is_cleared(session, db_session, cost, alice):
+    cost.due_at = datetime(2026, 5, 1)
+    db_session.commit()
+    _, out = _review(session, cost.id, "due_at", None)
+    principal = SimpleNamespace(
+        can_write=True,
+        require_case=lambda *a, **k: None,
+        require_document=lambda *a, **k: None,
+    )
+    question = _question(db_session, principal, out["finding_id"])
+    assert "Proposed: clear the due date" in question
