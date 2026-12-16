@@ -348,10 +348,32 @@ async def _app_lifespan(app: FastAPI):
     # enforcement — any ingest into the triage inbox references
     # case_id="_TRIAGE" and would 500 without this row.
     from app.dependencies import SessionLocal
-    from app.services.case_service import seed_triage_case
+    from app.services.case_service import recompute_stale_fee_totals, seed_triage_case
 
     with SessionLocal() as seed_db:
         seed_triage_case(seed_db)
+
+    # One-off repair of totals stored with the wrong split-ruling share. A failure
+    # must not stop the app; it is retried at the next start.
+    from app.services.case_service import recompute_split_ruling_exposures
+
+    try:
+        with SessionLocal() as repair_db:
+            recompute_split_ruling_exposures(repair_db)
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).error(
+            "Split-ruling cost recompute failed: %s", describe_exception(exc)
+        )
+
+    # One-time: totals stored before a fee table correction. A failure keeps the
+    # flag for the next start and must not stop the app.
+    try:
+        with SessionLocal() as fee_db:
+            recompute_stale_fee_totals(fee_db)
+    except Exception as exc:
+        logging.getLogger(__name__).error(
+            "Recomputing stored cost totals failed: %s", describe_exception(exc)
+        )
 
     from app.services import reseal
 

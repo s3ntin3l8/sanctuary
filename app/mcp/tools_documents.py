@@ -28,6 +28,7 @@ from app.services import (
     access_service,
     api_token_service,
     document_review_service,
+    document_status_service,
     embeddings,
     family_context,
 )
@@ -43,6 +44,7 @@ _TIER_ORDER = [
     SignificanceTier.ADMINISTRATIVE,
 ]
 MAX_LIST = 50
+MAX_STATUS_LIST = 200
 MAX_TEXT = 50_000
 MAX_PASSAGES = 25
 MAX_MEMBERS = 50
@@ -185,6 +187,49 @@ def list_documents(
     )
 
 
+# --- list_document_status ----------------------------------------------------
+
+
+class DocumentStatusPage(BaseModel):
+    documents: list[document_status_service.DocumentStatusRow]
+    total: int
+    next_cursor: str | None
+
+
+def list_document_status(
+    db: Session,
+    p: McpPrincipal,
+    case_id: str,
+    filter: str | None = None,
+    proceeding_id: int | None = None,
+    cursor: str | None = None,
+    limit: int = 100,
+) -> DocumentStatusPage:
+    case = p.require_case(db, case_id)
+    if filter is not None and filter not in document_status_service.FILTERS:
+        raise ToolError(
+            f"filter must be one of {list(document_status_service.FILTERS)}."
+        )
+    limit = max(1, min(limit, MAX_STATUS_LIST))
+    offset = decode_cursor(cursor)
+    rows, total = document_status_service.list_status(
+        db,
+        case.id,
+        status_filter=filter,
+        proceeding_id=proceeding_id,
+        offset=offset,
+        limit=limit,
+        readable=lambda d: p.can_read_object(
+            db, owner_id=d.owner_id, case_id=d.case_id
+        ),
+    )
+    return DocumentStatusPage(
+        documents=rows,
+        total=total,
+        next_cursor=encode_cursor(offset + limit) if offset + limit < total else None,
+    )
+
+
 # --- get_document ------------------------------------------------------------
 
 # A grade (high/medium/low) names no setter, so it is reported as
@@ -233,15 +278,11 @@ def _family(db: Session, p: McpPrincipal, doc: Document) -> dict[str, Any]:
 
     resolved = family_context.resolve(db, doc)
     relay = family_context.relay_head(db, doc)
-    members = [m for m in family_context.family_members(db, doc) if readable(m)]
-    source = resolved.proceeding_source
-    if (source == "relay" and not readable(relay)) or (
-        source == "inherited"
-        and not any(
-            m.id != doc.id and m.proceeding_id == doc.proceeding_id for m in members
-        )
-    ):
-        source = None
+    family = family_context.family_members(db, doc)
+    members = [m for m in family if readable(m)]
+    source = family_context.readable_proceeding_source(
+        doc, resolved.proceeding_source, family, readable
+    )
     return {
         "parent": ref(doc.parent),
         "relay": ref(relay),
@@ -705,6 +746,35 @@ def register(mcp: MCPServer) -> None:
             ctx,
             lambda db, p: list_documents(
                 db, p, case_id, proceeding_id, min_tier, since, until, cursor, limit
+            ),
+        )
+
+    @mcp.tool(name="list_document_status")
+    async def _list_document_status(
+        ctx: Context,
+        case_id: str,
+        filter: str | None = None,
+        proceeding_id: int | None = None,
+        cursor: str | None = None,
+        limit: int = 100,
+    ) -> DocumentStatusPage:
+        """How every document of a case is filed and processed, oldest first:
+        proceeding and why it is in it, printed Aktenzeichen, role, bundle
+        (batch_id, parent_id), processing state, failed stages, split hold,
+        confirmation and review reasons. All significance tiers (dismissed
+        documents are left out), no summaries and no text: start here to check a case, then open single documents with
+        get_document only where needed.
+
+        filter is one of no_proceeding, failed (processing ended with a failed
+        stage), unprocessed (pending, running or partial), held (waiting for a
+        split decision) or unconfirmed (triage not confirmed). total counts the
+        documents matching filter and proceeding_id. Pass next_cursor back as
+        cursor for the next page (limit max 200); the cursor is an offset, so
+        documents ingested between two pages can shift them."""
+        return await run(
+            ctx,
+            lambda db, p: list_document_status(
+                db, p, case_id, filter, proceeding_id, cursor, limit
             ),
         )
 

@@ -5,8 +5,9 @@ Detection links a document to its priors (earlier document date). A letter that
 is scanned late therefore only ever looks at even-older docs, and the newer docs
 that should reference or reply to it already ran without it. After a document's
 own detection completes, ``dispatch_backfill`` re-queues a bounded set of those
-newer docs. Re-runs only add edges (``insert_edge_if_absent`` dedups and honours
-rejected edges), so repeating detection is safe.
+newer docs. A re-run adds edges (``insert_edge_if_absent`` dedups and honours
+rejected edges) and removes the ``ai_detected`` ones it no longer finds; edges
+from email headers or the user stay, so repeating detection is safe.
 """
 
 import logging

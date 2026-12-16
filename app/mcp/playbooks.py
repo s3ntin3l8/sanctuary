@@ -79,9 +79,13 @@ def audit_case(case_id: str, case_label: str, hint: str) -> str:
         "the documents and record your verdict with review_output, once per "
         "item you checked — agree included — so the user sees what was "
         "confirmed as well as what is disputed.\n\n"
-        f"Read sanctuary://case/{case_id}, its truthmap and timeline, and "
-        "open the documents (get_document, read_document_text). Walk the "
-        "pipeline in this order:\n"
+        f"Start with list_document_status(case_id='{case_id}'): one row per "
+        "document with its filing, role, processing state and review reasons "
+        "(follow next_cursor; filter narrows it to no_proceeding, failed, "
+        "unprocessed, held or unconfirmed). Read "
+        f"sanctuary://case/{case_id}, its truthmap and timeline, and open "
+        "single documents (get_document, read_document_text) only where the "
+        "rows or a step below need it. Walk the pipeline in this order:\n"
         "1. OCR flags: pages whose text looks misread (ocr_text).\n"
         "2. Filing, originator and relay: case assignment, sender, "
         "originator_type, court relays (case_assignment, document_field).\n"
@@ -143,6 +147,13 @@ How to read what Sanctuary's MCP tools return, before you analyse or review a ca
 object; it has one or more proceedings (court levels AG → OLG → BGH), each with \
 its own court file number (`az_court`). The case id is the identity; the court \
 file number is context.
+
+**Start with the status list.** `list_document_status` returns one compact \
+row per document of a case (all tiers): proceeding and `proceeding_source`, \
+printed `az_court`, role, `batch_id`, `parent_id`, processing state, failed \
+stages, `held_for_split`, `confirmed` and `review_reasons`, without summaries \
+or text. Use it to see how a case is filed and processed, and open single \
+documents with `get_document` only where needed.
 
 **Documents are evidence.** Every document carries a significance tier \
 (`critical`, `significant`, `informational`, `administrative`); read the higher \
