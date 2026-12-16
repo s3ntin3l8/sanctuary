@@ -14,7 +14,7 @@ from datetime import date
 
 from pydantic import BaseModel
 from sqlalchemy import ColumnElement
-from sqlalchemy.orm import Session, defer, selectinload
+from sqlalchemy.orm import Query, Session, defer, selectinload
 
 from app.models.database import Document, Proceeding
 from app.models.enums import DocumentStatus, PipelineState
@@ -60,6 +60,13 @@ class DocumentStatusRow(BaseModel):
     review_reasons: list[str]
 
 
+def case_documents(db: Session, case_id: str) -> Query[Document]:
+    """The case's documents, dismissed ones left out."""
+    return db.query(Document).filter(
+        Document.case_id == case_id, Document.status != DocumentStatus.DISMISSED
+    )
+
+
 def list_status(
     db: Session,
     case_id: str,
@@ -73,9 +80,7 @@ def list_status(
     """A page of the case's documents, ordered by the printed date (undated
     last), then id, and the number of documents matching ``status_filter`` (a
     key of :data:`FILTERS`) and ``proceeding_id``."""
-    q = db.query(Document).filter(
-        Document.case_id == case_id, Document.status != DocumentStatus.DISMISSED
-    )
+    q = case_documents(db, case_id)
     if status_filter is not None:
         q = q.filter(FILTERS[status_filter])
     if proceeding_id is not None:

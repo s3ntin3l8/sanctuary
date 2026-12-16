@@ -25,6 +25,7 @@ from app.models.database import ActionItem, Document, Entity, Proceeding
 from app.models.enums import ActionItemStatus
 from app.services import (
     api_token_service,
+    case_health_service,
     case_overview_service,
     triage_bundles,
     triage_view,
@@ -452,6 +453,22 @@ def list_entities(
     ]
 
 
+# --- Case health -------------------------------------------------------------
+
+
+def check_case(
+    db: Session, p: McpPrincipal, case_id: str
+) -> case_health_service.CaseHealth:
+    case = p.require_case(db, case_id)
+    return case_health_service.check_case(
+        db,
+        case.id,
+        readable=lambda d: p.can_read_object(
+            db, owner_id=d.owner_id, case_id=d.case_id
+        ),
+    )
+
+
 # --- Triage inbox ------------------------------------------------------------
 
 
@@ -616,6 +633,18 @@ def register(mcp: MCPServer) -> None:
         carries the quote it was read from (untrusted document text) and its
         source document, so the extraction can be checked against the text."""
         return await run(ctx, lambda db, p: list_entities(db, p, case_id, document_id))
+
+    @mcp.tool(name="check_case")
+    async def _check_case(ctx: Context, case_id: str) -> case_health_service.CaseHealth:
+        """Check a case for filing, processing and cost problems in one call:
+        failed or unfinished processing, PDFs held for a split, documents without
+        a proceeding, conflicting Aktenzeichen, suspicious issue dates, OCR
+        problems, possible duplicate costs, unbooked invoices and costs filed
+        under another proceeding than their document. Every check is listed, also
+        with count 0; items holds at most 25 (truncated says when there are
+        more). The results are hints to verify, not errors. Deterministic: no AI
+        call, nothing is changed."""
+        return await run(ctx, lambda db, p: check_case(db, p, case_id))
 
     @mcp.tool(name="list_triage_inbox")
     async def _list_triage_inbox(
