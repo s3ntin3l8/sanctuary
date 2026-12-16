@@ -15,7 +15,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-// jsdom has no layout: stub the observers and scroll APIs the reader uses.
+// jsdom has no layout: stub the observers, scroll APIs and matchMedia (jsdom's own
+// answers for a 1024px viewport) the reader uses.
 class NoopObserver {
   observe() {}
   unobserve() {}
@@ -26,7 +27,7 @@ class NoopObserver {
 }
 // Assigned directly (not vi.stubGlobal) so `unstubGlobals` keeps them across tests.
 Object.assign(globalThis, { IntersectionObserver: NoopObserver, ResizeObserver: NoopObserver })
-window.matchMedia ??= (query: string) => ({
+window.matchMedia = (query: string) => ({
   matches: true,
   media: query,
   onchange: null,
