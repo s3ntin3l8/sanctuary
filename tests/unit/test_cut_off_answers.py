@@ -54,7 +54,7 @@ _FORMATS = {
 
 
 @pytest.fixture
-def run_two_pass(monkeypatch, tmp_path):
+def run_call(monkeypatch, tmp_path):
     """``call_json_ai`` over a stubbed HTTP stream; returns what was sent."""
     monkeypatch.setattr(_ai_call, "DATA_DIR", tmp_path)
     monkeypatch.setattr(ai_run_index, "DATA_DIR", tmp_path)
@@ -65,7 +65,7 @@ def run_two_pass(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(_ai_call, "track_ai_call", lambda _: contextlib.nullcontext())
 
-    def run(provider: str, *streams: list[str]):
+    def run(provider: str, *streams: list[str], two_pass=True, **kwargs):
         monkeypatch.setattr(_ai_call.chat_provider, "provider", provider)
         monkeypatch.setattr(_ai_call.chat_provider, "base_url", "http://stub.local")
         sent: list[dict] = []
@@ -103,7 +103,8 @@ def run_two_pass(monkeypatch, tmp_path):
             schema=DocumentEnrichment,
             model="test-model",
             db=object(),
-            two_pass=True,
+            two_pass=two_pass,
+            **kwargs,
         )
         runs = [
             json.loads(line)
@@ -129,12 +130,10 @@ def _user_prompt(body: dict) -> str:
     ],
     ids=["prose", "half-an-object"],
 )
-def test_a_cut_off_first_pass_sends_the_document_again(
-    run_two_pass, provider, first_pass
-):
+def test_a_cut_off_first_pass_sends_the_document_again(run_call, provider, first_pass):
     lines, limit, done = _FORMATS[provider]
 
-    result, sent, runs = run_two_pass(
+    result, sent, runs = run_call(
         provider, lines(first_pass, limit), lines(_ANSWER, done)
     )
 
@@ -147,10 +146,10 @@ def test_a_cut_off_first_pass_sends_the_document_again(
 
 @pytest.mark.unit
 @pytest.mark.parametrize("provider", _FORMATS)
-def test_a_too_short_first_pass_sends_the_document_again(run_two_pass, provider):
+def test_a_too_short_first_pass_sends_the_document_again(run_call, provider):
     lines, _limit, done = _FORMATS[provider]
 
-    _result, sent, _runs = run_two_pass(
+    _result, sent, _runs = run_call(
         provider, lines(_OPENING, done), lines(_ANSWER, done)
     )
 
@@ -160,18 +159,80 @@ def test_a_too_short_first_pass_sends_the_document_again(run_two_pass, provider)
 
 @pytest.mark.unit
 @pytest.mark.parametrize("provider", _FORMATS)
-def test_a_complete_first_pass_is_formatted_without_the_document(
-    run_two_pass, provider
-):
+def test_a_complete_first_pass_is_formatted_without_the_document(run_call, provider):
     lines, _limit, done = _FORMATS[provider]
 
-    _result, sent, _runs = run_two_pass(
+    _result, sent, _runs = run_call(
         provider, lines(_ANALYSIS, done), lines(_ANSWER, done)
     )
 
     assert _user_prompt(sent[1]) == (
         f"--- Your prior analysis ---\n{_ANALYSIS.strip()}\n\n{PASS2_USER_SUFFIX}"
     )
+
+
+# The truncation repair would read this as a valid, mostly empty enrichment.
+_HALF_ANSWER = '{"document_type": "ruling"'
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("provider", _FORMATS)
+@pytest.mark.parametrize("two_pass", [False, True], ids=["single", "two-pass"])
+def test_a_cut_off_schema_pass_is_rejected(run_call, provider, two_pass):
+    lines, limit, done = _FORMATS[provider]
+    first = [lines(_ANALYSIS, done)] if two_pass else []
+
+    with pytest.raises(ValueError, match="cut off at a length limit"):
+        run_call(provider, *first, lines(_HALF_ANSWER, limit), two_pass=two_pass)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("provider", _FORMATS)
+@pytest.mark.parametrize("two_pass", [False, True], ids=["single", "two-pass"])
+def test_a_complete_schema_pass_is_returned(run_call, provider, two_pass):
+    lines, _limit, done = _FORMATS[provider]
+    first = [lines(_ANALYSIS, done)] if two_pass else []
+
+    result, sent, _runs = run_call(
+        provider, *first, lines(_ANSWER, done), two_pass=two_pass
+    )
+
+    assert (result.document_type, result.significance_tier) == ("ruling", "critical")
+    assert len(sent) == len(first) + 1
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("provider", _FORMATS)
+def test_a_caller_may_accept_a_cut_off_answer(run_call, provider):
+    lines, limit, _done = _FORMATS[provider]
+
+    result, _sent, _runs = run_call(
+        provider, lines(_HALF_ANSWER, limit), two_pass=False, accept_cut_off=True
+    )
+
+    assert result.document_type == "ruling"
+
+
+def _reasoning_lines(provider: str, reasoning: str, stop_reason: str) -> list[str]:
+    """A stream whose answer arrived on the thinking channel only."""
+    lines, *_ = _FORMATS[provider]
+    delta = (
+        {"type": "content_block_delta", "delta": {"thinking": reasoning}}
+        if provider == "anthropic"
+        else {"choices": [{"delta": {"reasoning_content": reasoning}}]}
+    )
+    return [f"data: {json.dumps(delta)}", *lines("", stop_reason)]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("provider", _FORMATS)
+def test_a_cut_off_answer_is_not_promoted_from_the_thinking_channel(run_call, provider):
+    _lines, limit, _done = _FORMATS[provider]
+    stream = _reasoning_lines(provider, _HALF_ANSWER, limit)
+
+    # An empty answer is retried once before it fails.
+    with pytest.raises(ValueError, match=r"Empty AI response.*thinking present"):
+        run_call(provider, stream, stream, two_pass=False)
 
 
 @pytest.mark.unit

@@ -646,6 +646,7 @@ def call_json_ai[T: BaseModel](
     pass1_max_tokens: int | None = ...,
     case_id: str | None = ...,
     include_user_context: bool = ...,
+    accept_cut_off: bool = ...,
 ) -> T: ...
 
 
@@ -665,6 +666,7 @@ def call_json_ai(
     pass1_max_tokens: int | None = ...,
     case_id: str | None = ...,
     include_user_context: bool = ...,
+    accept_cut_off: bool = ...,
 ) -> dict: ...
 
 
@@ -683,6 +685,7 @@ def call_json_ai(
     pass1_max_tokens: int | None = _DEFAULT_PASS1_MAX_TOKENS,
     case_id: str | None = None,
     include_user_context: bool = True,
+    accept_cut_off: bool = False,
 ) -> BaseModel | dict:
     """Synchronous streaming AI call returning a Pydantic model or parsed dict.
 
@@ -712,13 +715,17 @@ def call_json_ai(
             positive integer to cap pass-1 specifically — useful if a
             stage's prompt provokes runaway thinking. Ignored when
             `two_pass=False`.
+        accept_cut_off: When True, a final answer the provider cut off at a
+            length limit is repaired and returned instead of rejected. Only for
+            a caller whose complete leading entries are usable on their own.
 
     Returns:
         Pydantic model instance when `schema` is provided, else parsed dict.
 
     Raises:
-        ValueError: If the (final) AI call returns an empty response or its
-            JSON fails to parse.
+        ValueError: If the (final) AI call returns an empty response, its
+            answer was cut off at a length limit (unless `accept_cut_off`) or
+            its JSON fails to parse.
         pydantic.ValidationError: If `schema` is provided and the response
             doesn't match — caller may catch this and fall back.
         httpx.HTTPStatusError: On non-2xx HTTP responses.
@@ -882,7 +889,7 @@ def call_json_ai(
         include_user_context=include_user_context,
     )
 
-    full_response, full_thinking, _ = _stream_response(
+    full_response, full_thinking, cut_off = _stream_response(
         params=pass2_params,
         ptype=ptype,
         debug_label=pass2_label,
@@ -900,8 +907,16 @@ def call_json_ai(
     # contains JSON (possibly truncated by the watchdog), try to extract and
     # promote it. parse_json_response handles mixed prose, markdown fences,
     # and truncation repair — more robust than a bare substring check.
+    # The truncation repair would turn a cut-off answer into a valid, partial
+    # one, so it is neither promoted from the thinking channel nor parsed.
+    rejected_cut_off = cut_off and not accept_cut_off
     _pre_promotion_thinking_len = len(full_thinking)
-    if schema is not None and is_effectively_empty(full_response) and full_thinking:
+    if (
+        schema is not None
+        and not rejected_cut_off
+        and is_effectively_empty(full_response)
+        and full_thinking
+    ):
         try:
             _promoted = parse_json_response(full_thinking)
             if _promoted:
@@ -953,6 +968,7 @@ def call_json_ai(
                 pass1_max_tokens=pass1_max_tokens,
                 case_id=case_id,
                 include_user_context=include_user_context,
+                accept_cut_off=accept_cut_off,
             )
         if watchdog_drained:
             logger.warning(
@@ -974,6 +990,11 @@ def call_json_ai(
             refusal_hint = f" (thinking present: {len(full_thinking):,} chars)"
         raise ValueError(
             f"Empty AI response for '{pass2_label}'{refusal_hint}. {detail}"
+        )
+
+    if rejected_cut_off:
+        raise ValueError(
+            f"AI response for '{pass2_label}' was cut off at a length limit. {detail}"
         )
 
     parsed = parse_json_response(full_response)
