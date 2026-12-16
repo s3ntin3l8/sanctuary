@@ -118,14 +118,30 @@ def materialize_cost_signal(
     """Dispatch a cost_delta dict to LegalCost (invoice/vorschuss) or CostSignal (others).
 
     The single materialisation entry point. Returns the created/updated row, or
-    None for unknown kinds. Idempotent per (source_document_id, kind).
+    None for unknown kinds, and for a payment the document asks of somebody
+    other than the user. Idempotent per (source_document_id, kind).
     """
     kind = cost_delta.get("kind", "")
     if kind in _KIND_TO_CATEGORY:
+        if cost_delta.get("payer") in ("opposing", "other"):
+            _remove_untouched_row(doc, db)
+            return None
         return _ensure_ledger_row(doc, cost_delta, db)
     if kind in _KIND_TO_SIGNAL_TYPE:
         return _ensure_cost_signal(doc, cost_delta, db)
     return None
+
+
+def _remove_untouched_row(doc: Document, db: Session) -> None:
+    """The user's side is not asked to pay: drop the row an earlier run booked
+    for this document, unless somebody has worked on it or removed it."""
+    _lock_family(doc, db)
+    for row in db.query(LegalCost).filter(LegalCost.source_document_id == doc.id):
+        if row.dismissed_at is None and _is_untouched_auto_row(row):
+            # Deleted, not dismissed: a later run may resolve the payer to the
+            # user. The FK clears offset links that pointed at it.
+            db.delete(row)
+    db.flush()
 
 
 def _amount_printed(text: str | None, amount: float) -> bool:
@@ -234,7 +250,7 @@ def _ensure_ledger_row(
 
     probe = _Probe(category=category, amount_gross=amount_gross)
     if doc.role == DocumentRole.COVER_LETTER:
-        # The cover letter repeats what its enclosure already booked.
+        # The cover letter repeats (part of) what its enclosure already booked.
         twin = _enclosure_row_twin(doc, probe, db)
         if twin is not None:
             return twin
@@ -332,29 +348,48 @@ def _family_rows(
     )
 
 
+def _repeats_bill(cover: Document, part: LegalCost | _Probe, bill: LegalCost) -> bool:
+    """True when ``part``, booked from the cover letter ``cover``, asks for what
+    ``bill`` already books: the same gross amount, or part of a higher one that
+    the cover letter prints."""
+    if part.category != bill.category:
+        return False
+    if _same_amount(part.amount_gross, bill.amount_gross):
+        return True
+    return (bill.amount_gross or 0.0) > (part.amount_gross or 0.0) and _amount_printed(
+        cover.content, bill.amount_gross
+    )
+
+
 def _family_tombstone(
     doc: Document, row: LegalCost | _Probe, db: Session
 ) -> LegalCost | None:
     """A removed automatic row of the family booking what ``row`` would: the
-    user took this invoice out of the ledger, so no sibling books it again."""
+    user took this invoice out of the ledger, so no sibling books it again, and
+    no cover letter books part of a removed enclosed bill (``_repeats_bill``)."""
     for other in _family_rows(doc, db, cover=None, dismissed=True):
         if other.category == row.category and _same_amount(
             other.amount_gross, row.amount_gross
         ):
             return other
-    return None
+    if doc.role != DocumentRole.COVER_LETTER:
+        return None
+    enclosed = _family_rows(doc, db, cover=False, dismissed=True)
+    return next((o for o in enclosed if _repeats_bill(doc, row, o)), None)
 
 
 def _enclosure_row_twin(
     doc: Document, row: LegalCost | _Probe, db: Session
 ) -> LegalCost | None:
-    """An enclosure's automatic row with the cover letter's category and gross."""
-    for other in _family_rows(doc, db, cover=False):
+    """The enclosure's automatic row that already books what the cover letter
+    ``doc`` asks for: an equal amount first, else a printed higher one."""
+    others = _family_rows(doc, db, cover=False)
+    for other in others:
         if other.category == row.category and _same_amount(
             other.amount_gross, row.amount_gross
         ):
             return other
-    return None
+    return next((o for o in others if _repeats_bill(doc, row, o)), None)
 
 
 def _lock_family(doc: Document, db: Session) -> None:
@@ -392,11 +427,10 @@ def _fold_cover_row(
 
 def _fold_cover_rows(doc: Document, kept: LegalCost, db: Session) -> None:
     """``kept`` belongs to an enclosure: drop the family's cover-letter rows
-    that book the same category and gross amount."""
+    that ask for all or part of it (see ``_repeats_bill``)."""
     for cover_row in _family_rows(doc, db, cover=True):
-        if cover_row.category == kept.category and _same_amount(
-            cover_row.amount_gross, kept.amount_gross
-        ):
+        cover = db.get(Document, cover_row.source_document_id)
+        if cover is not None and _repeats_bill(cover, cover_row, kept):
             _fold_cover_row(cover_row, kept, db)
 
 
@@ -548,6 +582,8 @@ def remove_cost(db: Session, cost: LegalCost) -> None:
 def restore_cost(db: Session, cost: LegalCost) -> None:
     """Bring a removed automatic row back; the caller commits."""
     cost.dismissed_at = None
+    # Restoring is a user decision: automatic dedup never removes the row.
+    cost.user_edited = True
     db.flush()
 
 

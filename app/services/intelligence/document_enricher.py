@@ -427,6 +427,7 @@ def _apply_enrichment(doc: Document, result: dict, db=None) -> None:
                 due_date=cost_delta["due_date"]
                 if isinstance(cost_delta.get("due_date"), str)
                 else None,
+                payer=cost_delta.get("payer"),
             )
             # Route the validated signal to its destination: LegalCost for
             # invoice/vorschuss kinds, CostSignal for streitwert/cost_ruling/pkh.
