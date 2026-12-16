@@ -174,7 +174,7 @@ def families_of(db: Session, docs: list[Document]) -> dict[int, list[Document]]:
 
     The number of queries follows the depth of the family trees, not the number
     of documents. Ancestors are loaded too, so ``doc.parent`` and
-    :func:`family_root` cost no further query while the result is alive.
+    :func:`family_root` of ``docs`` cost no further query.
     """
     # Only the columns the family rules read: not the text or the AI output.
     light = (
@@ -188,7 +188,8 @@ def families_of(db: Session, docs: list[Document]) -> dict[int, list[Document]]:
     def fetch(*criteria) -> list[Document]:
         return db.query(Document).options(*light).filter(*criteria).all()
 
-    # Holding every row here is what keeps it in the (weak) identity map.
+    # Holding every row here keeps it in the (weak) identity map until the
+    # ``family_root`` walk below.
     loaded = {d.id: d for d in docs}
     missing = {d.parent_id for d in docs if d.parent_id} - loaded.keys()
     while missing:
@@ -196,6 +197,8 @@ def families_of(db: Session, docs: list[Document]) -> dict[int, list[Document]]:
         loaded.update((d.id, d) for d in parents)
         missing = {d.parent_id for d in parents if d.parent_id} - loaded.keys()
 
+    # This walk also sets ``parent`` along each document's chain, so the
+    # ancestors stay referenced by ``docs`` after this function returns.
     roots = {d.id: family_root(d) for d in docs}
     anchors = {d.id: roots[d.id].sub_group_id or d.sub_group_id for d in docs}
 

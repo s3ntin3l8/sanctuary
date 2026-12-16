@@ -1,6 +1,7 @@
 """MCP list_document_status: the filing and processing state of a whole case."""
 
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import event
@@ -22,7 +23,7 @@ from app.models.enums import (
     ProceedingCourtLevel,
     ProceedingStatus,
 )
-from app.services.timezone_service import invalidate, set_timezone
+from app.services import timezone_service
 
 _NOW = datetime(2026, 3, 20, 10, 0, tzinfo=UTC)
 
@@ -31,13 +32,6 @@ def _batch(owner, case_id="A-1"):
     return IngestBatch(
         owner_id=owner.id, case_id=case_id, source_type=IngestBatchSourceType.EMAIL
     )
-
-
-@pytest.fixture(autouse=True)
-def _fresh_timezone():
-    invalidate()
-    yield
-    invalidate()
 
 
 @pytest.fixture
@@ -237,11 +231,10 @@ def test_paging_is_stable_by_date_then_id(
 
 
 def test_order_follows_the_printed_date_not_the_stored_instant(
-    db_session, mcp_session, make_token, make_case, make_doc, alice
+    monkeypatch, mcp_session, make_token, make_case, make_doc, alice
 ):
     make_case("A-1", alice.id)
-    set_timezone("Europe/Berlin", db_session)
-    db_session.commit()
+    monkeypatch.setattr(timezone_service, "_cached_tz", ZoneInfo("Europe/Berlin"))
     # A printed calendar date, and two instants that are already the next day
     # (or still that day) in Berlin.
     make_doc("printed", day=2)
