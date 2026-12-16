@@ -704,6 +704,7 @@ def _build_per_instance_exposure(
                     "invoices_court": invoices_court,
                     "invoices_opposing": invoices_opposing,
                     "invoices_other": invoices_other,
+                    "other_gross": sum((c.amount_gross or 0.0) for c in invoices_other),
                 }
             )
             for rows in proc_costs.values():
@@ -817,6 +818,8 @@ def _build_per_instance_exposure(
                 "invoices_court": invoices_court,
                 "invoices_opposing": invoices_opposing,
                 "invoices_other": invoices_other,
+                # Less the advances already counted in a fee line.
+                "other_gross": other_gross,
             }
         )
 

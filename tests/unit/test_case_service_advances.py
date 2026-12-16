@@ -57,6 +57,12 @@ def _book(db, case, proc, gross, category=CostCategory.VORSCHUSS, **kwargs):
 
 def _exposure(db, case):
     (row,) = build_proceeding_exposure(case.id, db)
+    assert row["subtotal"] == pytest.approx(
+        row["own_lawyer_gross"]
+        + row["court_fee_charged"]
+        + row["opposing_gross"]
+        + row["other_gross"]
+    )
     return row, recompute_total_cost_exposure(case.id, db) / 100
 
 
@@ -71,6 +77,7 @@ def test_advance_below_estimate_adds_nothing(db_session, advance_for, line):
     assert row[line] == before[line]
     assert row["subtotal"] == before["subtotal"]
     assert after == headline
+    assert row["other_gross"] == 0
     assert [c.id for c in row["invoices_other"]] == [advance.id]
 
 
@@ -85,6 +92,7 @@ def test_advances_above_estimate_replace_it(db_session, advance_for, line):
     row, after = _exposure(db_session, case)
 
     assert row[line] == pytest.approx(2 * half)
+    assert row["other_gross"] == 0
     assert row["subtotal"] == pytest.approx(before["subtotal"] + 200)
     assert after == pytest.approx(headline + 200, abs=0.01)
 
@@ -104,6 +112,7 @@ def test_advance_counts_next_to_the_final_bill(db_session, advance_for, category
 
     row, after = _exposure(db_session, case)
 
+    assert row["other_gross"] == 300
     assert row["subtotal"] == pytest.approx(before["subtotal"] + 300)
     assert after == pytest.approx(headline + 300, abs=0.01)
 
@@ -123,6 +132,7 @@ def test_manual_and_dismissed_advances(db_session, kwargs, added):
     row, after = _exposure(db_session, case)
 
     assert row["own_lawyer_gross"] == before["own_lawyer_gross"]
+    assert row["other_gross"] == added
     assert row["subtotal"] == pytest.approx(before["subtotal"] + added)
     assert after == pytest.approx(headline + added, abs=0.01)
 
@@ -157,3 +167,26 @@ def test_enrichment_sets_and_keeps_advance_for(db_session, kind, advance_for):
     cost = materialize_cost_signal(doc, {"kind": bill, "amount": 100.0}, db_session)
     db_session.commit()
     assert cost.advance_for is None
+
+
+@pytest.mark.parametrize("stored", [None, AdvanceFor.COURT])
+def test_reenrichment_sets_advance_for_on_an_existing_row(db_session, stored):
+    case, proc = _setup(db_session)
+    doc = Document(title="Vorschussrechnung", case_id=case.id, proceeding_id=proc.id)
+    db_session.add(doc)
+    db_session.commit()
+    row = _book(
+        db_session,
+        case,
+        proc,
+        100.0,
+        advance_for=stored,
+        source_document_id=doc.id,
+        auto_created=True,
+    )
+
+    signal = {"kind": "vorschuss_lawyer", "amount": 100.0}
+    assert materialize_cost_signal(doc, signal, db_session) is row
+    db_session.commit()
+
+    assert row.advance_for == AdvanceFor.LAWYER

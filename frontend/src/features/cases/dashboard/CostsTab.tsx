@@ -91,7 +91,7 @@ export function CostsTab({ detail }: { detail: CaseDetail }) {
           {inst.invoices_other.length > 0 && (
             <Bucket
               label="Other"
-              charged={inst.invoices_other.reduce((s, r) => s + r.amount_gross, 0)}
+              charged={inst.other_gross}
               theory={null}
               source="invoice"
               rows={inst.invoices_other}

@@ -5887,6 +5887,8 @@ export interface components {
             opposing_source: string;
             /** Opposing Theoretical */
             opposing_theoretical: number;
+            /** Other Gross */
+            other_gross: number;
             /** Own Lawyer Gross */
             own_lawyer_gross: number;
             /** Own Lawyer Source */

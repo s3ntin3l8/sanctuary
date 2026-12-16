@@ -348,6 +348,7 @@ def build_financials(db: Session, case: Case) -> FinancialsView:
                 invoices_court=[cost_row(c) for c in row["invoices_court"]],
                 invoices_opposing=[cost_row(c) for c in row["invoices_opposing"]],
                 invoices_other=[cost_row(c) for c in row["invoices_other"]],
+                other_gross=row["other_gross"],
             )
         )
     signals = (

@@ -256,7 +256,9 @@ def _ensure_ledger_row(
             _fold_cover_rows(doc, existing, db)
         return existing
 
-    probe = _Probe(category=category, amount_gross=amount_gross)
+    probe = _Probe(
+        category=category, amount_gross=amount_gross, advance_for=advance_for
+    )
     if doc.role == DocumentRole.COVER_LETTER:
         # The cover letter repeats (part of) what its enclosure already booked.
         twin = _enclosure_row_twin(doc, probe, db)
@@ -310,10 +312,23 @@ def _ensure_ledger_row(
 class _Probe:
     category: CostCategory
     amount_gross: float
+    advance_for: AdvanceFor | None
 
 
 def _same_amount(a: float | None, b: float | None) -> bool:
     return round(a or 0.0, 2) == round(b or 0.0, 2)
+
+
+def _same_kind(a: LegalCost | _Probe, b: LegalCost | _Probe) -> bool:
+    """Same category; advances must also pay towards the same fee."""
+    return a.category == b.category and (
+        a.category != CostCategory.VORSCHUSS or a.advance_for == b.advance_for
+    )
+
+
+def _same_booking(a: LegalCost | _Probe, b: LegalCost | _Probe) -> bool:
+    """Same kind of cost and the same gross amount."""
+    return _same_kind(a, b) and _same_amount(a.amount_gross, b.amount_gross)
 
 
 def _is_untouched_auto_row(row: LegalCost) -> bool:
@@ -361,7 +376,7 @@ def _repeats_bill(cover: Document, part: LegalCost | _Probe, bill: LegalCost) ->
     """True when ``part``, booked from the cover letter ``cover``, asks for what
     ``bill`` already books: the same gross amount, or part of a higher one that
     the cover letter prints."""
-    if part.category != bill.category:
+    if not _same_kind(part, bill):
         return False
     if _same_amount(part.amount_gross, bill.amount_gross):
         return True
@@ -377,9 +392,7 @@ def _family_tombstone(
     user took this invoice out of the ledger, so no sibling books it again, and
     no cover letter books part of a removed enclosed bill (``_repeats_bill``)."""
     for other in _family_rows(doc, db, cover=None, dismissed=True):
-        if other.category == row.category and _same_amount(
-            other.amount_gross, row.amount_gross
-        ):
+        if _same_booking(other, row):
             return other
     if doc.role != DocumentRole.COVER_LETTER:
         return None
@@ -394,9 +407,7 @@ def _enclosure_row_twin(
     ``doc`` asks for: an equal amount first, else a printed higher one."""
     others = _family_rows(doc, db, cover=False)
     for other in others:
-        if other.category == row.category and _same_amount(
-            other.amount_gross, row.amount_gross
-        ):
+        if _same_booking(other, row):
             return other
     return next((o for o in others if _repeats_bill(doc, row, o)), None)
 

@@ -465,6 +465,9 @@ class InstanceExposure(BaseModel):
     invoices_court: list[CostRow]
     invoices_opposing: list[CostRow]
     invoices_other: list[CostRow]
+    # What "other" adds to the subtotal: advances counted in a fee line are
+    # listed in ``invoices_other`` but not summed here.
+    other_gross: float
 
 
 class CostSignalDoc(BaseModel):

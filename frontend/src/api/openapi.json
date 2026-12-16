@@ -7887,6 +7887,10 @@
             "title": "Opposing Theoretical",
             "type": "number"
           },
+          "other_gross": {
+            "title": "Other Gross",
+            "type": "number"
+          },
           "own_lawyer_gross": {
             "title": "Own Lawyer Gross",
             "type": "number"
@@ -7941,7 +7945,8 @@
           "invoices_own",
           "invoices_court",
           "invoices_opposing",
-          "invoices_other"
+          "invoices_other",
+          "other_gross"
         ],
         "title": "InstanceExposure",
         "type": "object"
