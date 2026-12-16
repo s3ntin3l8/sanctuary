@@ -931,11 +931,15 @@ def recompute_unprojected_cost_exposures(db: Session) -> int:
     """One-off: recompute stored totals that miss booked costs of a proceeding
     without a Streitwert.
 
+    Includes closed cases: their stored totals miss the booked costs too.
     Runs at startup until it has succeeded once (flag in AppSettings) and
-    returns the number of cases recomputed. Commits.
+    returns the number of cases recomputed. The totals and the flag are
+    committed together.
     """
-    settings = db.query(AppSettings).first()
-    if settings and (settings.settings_json or {}).get(UNPROJECTED_RECOMPUTED_KEY):
+    # Locked, lowest id: the same row on every run, one worker at a time.
+    row = db.query(AppSettings).order_by(AppSettings.id).with_for_update().first()
+    if row and (row.settings_json or {}).get(UNPROJECTED_RECOMPUTED_KEY):
+        db.rollback()  # release the row lock
         return 0
 
     booked = (
@@ -948,15 +952,14 @@ def recompute_unprojected_cost_exposures(db: Session) -> int:
     for case_id in sorted(c for (c,) in booked if c and c != _TRIAGE):
         rows, _ = _build_per_instance_exposure(case_id, db)
         if any(r["allocation_source"] == "no_projection" for r in rows):
-            recompute_total_cost_exposure(case_id, db)
+            recompute_total_cost_exposure(case_id, db, commit=False)
             case_ids.append(case_id)
 
-    settings = db.query(AppSettings).first()
-    if settings is None:
-        settings = AppSettings(settings_json={})
-        db.add(settings)
-    settings.settings_json = {
-        **(settings.settings_json or {}),
+    if row is None:
+        row = AppSettings(settings_json={})
+        db.add(row)
+    row.settings_json = {
+        **(row.settings_json or {}),
         UNPROJECTED_RECOMPUTED_KEY: True,
     }
     db.commit()
