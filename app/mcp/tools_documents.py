@@ -211,7 +211,7 @@ def list_document_status(
             f"filter must be one of {list(document_status_service.FILTERS)}."
         )
     limit = max(1, min(limit, MAX_STATUS_LIST))
-    offset = _decode_cursor(cursor)
+    offset = decode_cursor(cursor)
     rows, total = document_status_service.list_status(
         db,
         case.id,
@@ -226,7 +226,7 @@ def list_document_status(
     return DocumentStatusPage(
         documents=rows,
         total=total,
-        next_cursor=_encode_cursor(offset + limit) if offset + limit < total else None,
+        next_cursor=encode_cursor(offset + limit) if offset + limit < total else None,
     )
 
 
