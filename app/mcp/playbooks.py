@@ -150,8 +150,10 @@ object; it has one or more proceedings (court levels AG → OLG → BGH), each w
 its own court file number (`az_court`). The case id is the identity; the court \
 file number is context.
 
-**Start with the status list.** `list_document_status` returns one compact \
-row per document of a case (all tiers): proceeding and `proceeding_source`, \
+**Start with the checks, then the status list.** `check_case` returns the \
+filing, processing and cost problems visible from stored data, as hints to \
+verify. `list_document_status` returns one compact row per document of a case \
+(all tiers): proceeding and `proceeding_source`, \
 printed `az_court`, role, `batch_id`, `parent_id`, processing state, failed \
 stages, `held_for_split`, `confirmed` and `review_reasons`, without summaries \
 or text. Use it to see how a case is filed and processed, and open single \
