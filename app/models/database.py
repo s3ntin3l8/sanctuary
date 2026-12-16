@@ -1779,6 +1779,10 @@ class LegalCost(Base):
         Float, default=0.0, nullable=True
     )  # Vom Gegner erstattet
 
+    # VORSCHUSS rows only: the fee it is a part payment of (``AdvanceFor``).
+    # NULL = unknown (manual rows), counted on top of the fees.
+    advance_for: Mapped[str | None] = mapped_column(String, nullable=True)
+
     # German-specific metadata
     streitwert: Mapped[float | None] = mapped_column(
         Float, nullable=True

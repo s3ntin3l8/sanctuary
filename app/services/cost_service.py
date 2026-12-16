@@ -10,6 +10,7 @@ from app.core.db_locks import COSTS_NS, advisory_xact_lock
 from app.core.timezone import ensure_utc, now_utc
 from app.models.database import CostSignal, Document, LegalCost
 from app.models.enums import (
+    AdvanceFor,
     CostCategory,
     CostSignalType,
     CostStatus,
@@ -27,6 +28,11 @@ _KIND_TO_CATEGORY: dict[str, tuple[CostCategory, float]] = {
     "invoice_court": (CostCategory.GERICHTSKOSTEN, 0.0),
     "vorschuss_lawyer": (CostCategory.VORSCHUSS, 0.19),
     "vorschuss_court": (CostCategory.VORSCHUSS, 0.0),
+}
+
+_KIND_TO_ADVANCE_FOR: dict[str, AdvanceFor] = {
+    "vorschuss_lawyer": AdvanceFor.LAWYER,
+    "vorschuss_court": AdvanceFor.COURT,
 }
 
 # Non-cost metadata signals — promote to CostSignal rows (sibling table).
@@ -192,6 +198,7 @@ def _ensure_ledger_row(
         return None
 
     category, default_vat = _KIND_TO_CATEGORY[kind]
+    advance_for = _KIND_TO_ADVANCE_FOR.get(kind)
     amount = cost_delta.get("amount")
     if amount is None:
         return None
@@ -227,6 +234,7 @@ def _ensure_ledger_row(
         existing.amount_gross = amount_gross
         existing.vat_rate = default_vat
         existing.category = category
+        existing.advance_for = advance_for
         # Only fill what is empty: a proceeding or date the user set stays.
         if existing.proceeding_id is None:
             existing.proceeding_id = doc.proceeding_id
@@ -264,6 +272,7 @@ def _ensure_ledger_row(
         case_id=doc.case_id,
         proceeding_id=doc.proceeding_id,
         category=category,
+        advance_for=advance_for,
         title=cost_delta.get("description") or doc.title or f"{kind} (auto)",
         rvg_position=None,
         amount_net=amount_net,
