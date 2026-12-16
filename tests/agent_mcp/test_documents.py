@@ -428,6 +428,28 @@ def test_get_document_family_of_a_standalone_document(
     assert family["proceeding_source"] is None
 
 
+def test_get_document_family_caps_members_and_counts_the_readable_ones(
+    mcp_session, make_token, make_case, make_doc, alice
+):
+    make_case("A-1", alice.id)
+    make_case("B-2", alice.id)
+    head = make_doc("head", owner=alice, case_id="A-1")
+    # Created first, so it would fall inside the first page if it were listed.
+    hidden = make_doc("SECRET", owner=alice, case_id="B-2", parent_id=head.id)
+    children = [
+        make_doc(f"child {n}", owner=alice, case_id="A-1", parent_id=head.id)
+        for n in range(52)
+    ]
+    session = mcp_session(make_token(alice, all_cases=False, case_ids=["A-1"]))
+
+    family = _ok(session, "get_document", document_id=head.id)["family"]
+
+    shown = [m["document_id"] for m in family["members"]]
+    assert shown == [head.id, *(c.id for c in children[:49])]
+    assert hidden.id not in shown
+    assert family["member_count"] == 53
+
+
 @pytest.mark.parametrize(
     ("relay", "hidden_key"), [(False, "exhibit_to"), (True, "relay")]
 )
