@@ -165,6 +165,19 @@ def test_a_single_letter_is_not_held(db_session, tmp_path, pipeline):
     assert pipeline.barrier.call_count == 2  # the barrier fired for both documents
 
 
+def test_a_two_page_order_with_a_glued_date_is_not_held(db_session, tmp_path, pipeline):
+    batch, order, note = _ingest(db_session, tmp_path)
+    pages = [
+        "Amtsgericht Musterstadt\n\nMusterstadt, 26.07.2024002 F 123/24\n\nBeschluss",
+        "002 F 123/24- Seite 2 -\n\nDie Kosten werden gegeneinander aufgehoben.",
+    ]
+
+    _extract(db_session, pages, order, note)
+
+    assert order.held_for_split_at is None
+    assert "packet_starts" not in order.meta
+
+
 def test_keep_as_one_releases_the_email_and_is_remembered(
     db_session, tmp_path, pipeline
 ):
