@@ -10,6 +10,7 @@ from app.constants import CASE_STATUS_META
 from app.core.timezone import now_utc
 from app.models.database import (
     ActionItem,
+    AppSettings,
     Case,
     CostSignal,
     Document,
@@ -49,6 +50,7 @@ from app.services.ingestion.service import apply_review_reasons
 logger = logging.getLogger(__name__)
 
 _TRIAGE = "_TRIAGE"
+_SPLIT_RECOMPUTED_KEY = "split_ruling_exposure_recomputed"
 
 
 def get_case_opposing_parties(case_id: str, db: Session) -> list[str]:
@@ -844,6 +846,48 @@ def recompute_total_cost_exposure(
     logger.info(f"Case {case_id}: total_cost_exposure updated to {total_cents} cents")
 
     return total_cents
+
+
+def recompute_split_ruling_exposures(db: Session) -> int:
+    """One-off: recompute stored totals of cases with a split cost ruling.
+
+    Totals saved before the fix charged the user the opponent's share of the
+    opponent's lawyer. Runs at startup until it has succeeded once (flag in
+    AppSettings) and returns the number of cases recomputed. Commits.
+    """
+    settings = db.query(AppSettings).first()
+    if settings and (settings.settings_json or {}).get(_SPLIT_RECOMPUTED_KEY):
+        return 0
+
+    rulings = (
+        db.query(CostSignal.case_id, CostSignal.allocation)
+        .filter(CostSignal.signal_type == CostSignalType.COST_RULING)
+        .all()
+    )
+    case_ids = sorted(
+        {
+            case_id
+            for case_id, allocation in rulings
+            if case_id
+            and allocation
+            and "loser" not in allocation
+            and not allocation.get("each_own")
+            and ("own" in allocation or "opposing" in allocation)
+        }
+    )
+    for case_id in case_ids:
+        recompute_total_cost_exposure(case_id, db)
+
+    settings = db.query(AppSettings).first()
+    if settings is None:
+        settings = AppSettings(settings_json={})
+        db.add(settings)
+    settings.settings_json = {
+        **(settings.settings_json or {}),
+        _SPLIT_RECOMPUTED_KEY: True,
+    }
+    db.commit()
+    return len(case_ids)
 
 
 def build_proceeding_exposure(case_id: str, db: Session) -> list[dict]:

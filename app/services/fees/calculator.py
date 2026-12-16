@@ -18,6 +18,10 @@ Allocation dict keys:
   own_court_share    — fraction of court fees we pay (0.0–1.0)
   own_opposing_share — fraction of opposing lawyer fees we pay (0.0–1.0)
   source             — display label for UI
+
+A ruling that splits the costs applies the user's share to both fractions:
+{"own": 0.2, "opposing": 0.8} means we pay 20 % of the court fees and 20 % of
+the opponent's lawyer (not the 80 % the opponent bears).
 """
 
 from __future__ import annotations
@@ -116,6 +120,11 @@ def allocation_from_ruling(ruling: dict) -> dict:
       {"each_own": true}                        — each party bears own costs
       {"own": 0.5, "opposing": 0.5, "client_role": "shared"} — explicit split
 
+    In an explicit split ``own`` and ``opposing`` are the fractions of the costs
+    each side bears, so ``own`` sets both returned shares (``1 - opposing`` when
+    only ``opposing`` is given). Example: ``{"own": 0.2, "opposing": 0.8}``
+    gives ``own_court_share`` 0.2 and ``own_opposing_share`` 0.2.
+
     Backwards compatibility: a bare ``{"loser": 1.0}`` with no ``client_role``
     is treated as ``"loser"`` (worst-case) so legacy data keeps working until
     the user re-classifies it.
@@ -145,10 +154,12 @@ def allocation_from_ruling(ruling: dict) -> dict:
             "source": "ruling_we_lost",
         }
 
-    own_share = float(ruling.get("own", 0.5))
-    opposing_share = float(ruling.get("opposing", 0.0))
-    return {
-        "own_court_share": own_share,
-        "own_opposing_share": opposing_share,
-        "source": "ruling_shared" if role == "shared" else "ruling_split",
-    }
+    source = "ruling_shared" if role == "shared" else "ruling_split"
+    if "own" in ruling:
+        share = float(ruling["own"])
+    elif "opposing" in ruling:
+        share = 1.0 - float(ruling["opposing"])
+    else:
+        # No fractions at all (e.g. a role set on an empty ruling): not a split.
+        return {"own_court_share": 0.5, "own_opposing_share": 0.0, "source": source}
+    return {"own_court_share": share, "own_opposing_share": share, "source": source}
