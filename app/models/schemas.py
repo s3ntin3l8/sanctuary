@@ -64,6 +64,9 @@ class CostDeltaSchema(BaseModel):
     # invoice_* / vorschuss_*: payment due date, YYYY-MM-DD; None when not stated.
     # Kept a string so an unreadable date never rejects the whole signal.
     due_date: str | None = None
+    # invoice_* / vorschuss_*: who the document asks to pay: user | opposing |
+    # other; None when unknown.
+    payer: str | None = None
 
 
 class KeyPassageSchema(BaseModel):

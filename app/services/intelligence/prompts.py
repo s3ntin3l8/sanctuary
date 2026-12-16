@@ -4,7 +4,7 @@ import re
 
 # Bump when any prompt in this module changes.
 # Used to correlate AI debug log entries to prompt versions.
-PROMPT_VERSION = "2026-12-15.3"
+PROMPT_VERSION = "2026-12-16.1"
 # Bumping convention: every commit that edits a system prompt or user-suffix
 # string in this file bumps PROMPT_VERSION in the same commit. Format
 # `YYYY-MM-DD.N` (N starts at 1 each day, increments within the day). The
@@ -306,7 +306,7 @@ Extract these fields:
   * At least one (ideally all) passages MUST be taken from the **Lead Document**.
   * Do NOT compute or include character offsets — the system locates passages by matching the text.
 - cost_delta: if the document introduces a cost-relevant signal, object with:
-  {"kind": "...", "amount": float_or_null, "direction": "incoming|outgoing|ruling|none", "description": "...", "due_date": "YYYY-MM-DD or null"}
+  {"kind": "...", "amount": float_or_null, "direction": "incoming|outgoing|ruling|none", "description": "...", "due_date": "YYYY-MM-DD or null", "payer": "user|opposing|other|null"}
 
   kind must be exactly one of:
   - "streitwert"       — document EXPLICITLY sets a Verfahrenswert / Streitwert via a court Streitwertfestsetzung or Streitwertbeschluss. Typical phrasing: "Der Streitwert wird auf X EUR festgesetzt", "Der Verfahrenswert beträgt X EUR", "Verfahrenswert: X EUR". amount = the fixed EUR value. Do NOT emit `kind="streitwert"` for:
@@ -323,17 +323,19 @@ Extract these fields:
   - "invoice_lawyer"   — lawyer Kostennote / RVG-Rechnung. amount = the final payable invoice total in EUR (the figure to pay, VAT included). direction = "outgoing". vat_included: true whenever VAT is already part of amount (the normal case); false only when amount is a net figure and the document prints no total with VAT.
   - "invoice_court"    — court Gerichtskostenrechnung. amount = invoice total in EUR. direction = "outgoing". No VAT on court fees.
   - "vorschuss_lawyer" — advance payment requested by lawyer. amount = the final payable total in EUR. direction = "outgoing". vat_included: true whenever VAT is already part of amount.
-  - "vorschuss_court"  — Gerichtskostenvorschuss (court advance). amount = EUR. direction = "outgoing".
+  - "vorschuss_court"  — Gerichtskostenvorschuss (court advance) the court demands or orders a party to pay. amount = EUR. direction = "outgoing".
   - "pkh_grant"        — Prozesskostenhilfe granted. amount = null (or monthly rate if stated). direction = "incoming".
   - "pkh_denied"       — Prozesskostenhilfe denied. amount = null.
 
   Rules:
   - Set to null if no cost-relevant signal is present.
   - Only one cost_delta per document. Pick the most important signal.
+  - invoice_lawyer, invoice_court, vorschuss_lawyer and vorschuss_court are ONLY for a document that itself demands the payment: a bill, a payment request, or a court order to pay. A motion, application or draft that only mentions, announces or authorises a fee ("die Gerichtsgebühr von 600 EUR kann eingezogen werden") gets no such signal.
+  - payer: only for invoice_lawyer, invoice_court, vorschuss_lawyer and vorschuss_court: who this document asks to pay. "user" = the user or the user's side (including a lawyer's request to their client, and a court bill sent to the user's lawyer), "opposing" = the opposing party, "other" = anyone else (e.g. a third party or an insurer). Resolve role labels ("die Antragsgegnerin hat … einzuzahlen") with the Party perspective rules below. null when the document does not make it clear.
   - Do NOT use "streitwert" for actual invoice amounts — a Streitwert drives fee calculations, it is not itself a payment.
   - For invoice_lawyer, if you see a prior Vorschuss mentioned, set offsets_signal_id to the doc.id of that Vorschuss document if you know it; otherwise omit.
   - due_date: only for invoice_lawyer, invoice_court, vorschuss_lawyer and vorschuss_court: the date by which the amount must be paid ("zahlbar bis", "fällig am", "bitte überweisen Sie bis zum"), as YYYY-MM-DD. Null when the document names no payment date; do not compute one from a period such as "binnen 14 Tagen" unless the document gives the start date it counts from.
-  - direction: "incoming" = money owed to us / received, "outgoing" = money we must pay, "ruling" = allocation decision, "none" = no direction.
+  - direction: "incoming" = money owed to us / received, "outgoing" = a payment to be made (payer says by whom), "ruling" = allocation decision, "none" = no direction.
 - management_summary: three-bullet executive summary:
   {"legal_significance": "1-2 sentences on legal meaning", "required_action": "what needs to be done and by when", "financial_impact": "direct financial implications or 'None'"}
   For a relay (document_type "relay": a court transmitting someone else's filing) write ONLY required_action, one line stating the court's instruction ("zur Kenntnisnahme", "Stellungnahme binnen 2 Wochen", "Verfügung vom ..."), and set legal_significance and financial_impact to null — the forwarded filing carries the substance.
