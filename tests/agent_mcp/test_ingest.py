@@ -1,4 +1,4 @@
-"""MCP ingest tools: upload_document and assign_to_case."""
+"""MCP ingest tools: upload_document, assign_to_case and file_under_proceeding."""
 
 import base64
 from unittest.mock import patch
@@ -6,10 +6,12 @@ from unittest.mock import patch
 import pytest
 
 from app import config
+from app.mcp.principal import NOT_FOUND
 from app.models.database import AuditLog, Document, IngestBatch, Proceeding
 from app.models.enums import (
     ApiTokenAccess,
     AuditEventType,
+    DocumentStatus,
     IngestBatchSourceType,
     ProceedingCourtLevel,
 )
@@ -253,3 +255,364 @@ def test_assign_requires_a_case_the_owner_can_edit(
     s = mcp_session(make_token(alice, access=RW))
     error, msg = s.call("assign_to_case", case_id="B-1", document_id=doc.id)
     assert error and "outside this token's scope" in msg
+
+
+# --- file_under_proceeding -----------------------------------------------------
+
+AZ = "3 F 426/25"
+OTHER_AZ = "7 F 11/22"
+
+
+@pytest.fixture
+def make_proc(db_session):
+    def _make(case_id, az=AZ):
+        proc = Proceeding(
+            case_id=case_id,
+            court_name="AG Berlin",
+            court_level=ProceedingCourtLevel.AG,
+            az_court=az,
+        )
+        db_session.add(proc)
+        db_session.commit()
+        return proc
+
+    return _make
+
+
+@pytest.fixture
+def make_batch(db_session):
+    def _make(owner, case_id="A-1"):
+        batch = IngestBatch(
+            owner_id=owner.id,
+            case_id=case_id,
+            source_type=IngestBatchSourceType.MANUAL,
+        )
+        db_session.add(batch)
+        db_session.commit()
+        return batch
+
+    return _make
+
+
+@pytest.fixture
+def make_doc(db_session):
+    def _make(owner, batch, title, case_id="A-1", **kwargs):
+        doc = Document(
+            title=title,
+            owner_id=owner.id,
+            case_id=case_id,
+            ingest_batch_id=batch.id,
+            **kwargs,
+        )
+        db_session.add(doc)
+        db_session.commit()
+        return doc
+
+    return _make
+
+
+def _snapshot(db_session, batch, docs):
+    db_session.expire_all()
+    return (
+        batch.case_id,
+        batch.proceeding_id,
+        [(d.case_id, d.proceeding_id, d.extraction_confidence) for d in docs],
+    )
+
+
+def _assert_refused(s, db_session, batch, docs, **kwargs):
+    before = _snapshot(db_session, batch, docs)
+    error, msg = s.call("file_under_proceeding", **kwargs)
+    assert error, msg
+    assert _snapshot(db_session, batch, docs) == before
+    assert (
+        db_session.query(AuditLog)
+        .filter_by(event_type=AuditEventType.MCP_WRITE)
+        .count()
+        == 0
+    )
+    return msg
+
+
+def test_file_one_document_takes_its_family_along(
+    mcp_session,
+    make_token,
+    make_case,
+    make_proc,
+    make_batch,
+    make_doc,
+    alice,
+    db_session,
+):
+    make_case("A-1", alice.id)
+    proc = make_proc("A-1")
+    batch = make_batch(alice)
+    lead = make_doc(alice, batch, "Letter", az_court=OTHER_AZ)
+    exhibit = make_doc(alice, batch, "Exhibit", parent_id=lead.id)
+    other = make_doc(alice, batch, "Unrelated")
+    s = mcp_session(make_token(alice, access=RW, all_cases=False, case_ids=["A-1"]))
+    error, out = s.call(
+        "file_under_proceeding", proceeding_id=proc.id, document_id=lead.id
+    )
+    assert not error, out
+    assert out["document_ids"] == [lead.id, exhibit.id]
+    assert (out["filed"], out["kept_own"], out["total"]) == (None, None, None)
+    db_session.expire_all()
+    assert lead.proceeding_id == exhibit.proceeding_id == proc.id
+    assert lead.az_court == OTHER_AZ
+    assert lead.extraction_confidence["proceeding_id"] == "user_set"
+    assert lead.confirmed_at is None and other.proceeding_id is None
+    audit = (
+        db_session.query(AuditLog).filter_by(event_type=AuditEventType.MCP_WRITE).one()
+    )
+    assert audit.payload["tool"] == "file_under_proceeding"
+    assert audit.payload["proceeding_id"] == proc.id
+    assert audit.payload["document_ids"] == [lead.id, exhibit.id]
+
+    # The first filing left the same mark a choice in the app leaves.
+    second = make_proc("A-1", az="9 F 1/25")
+    error, msg = s.call(
+        "file_under_proceeding", proceeding_id=second.id, document_id=lead.id
+    )
+    assert error and str(lead.id) in msg and "in the app" in msg
+
+
+def test_file_bundle_keeps_a_document_with_another_file_number(
+    mcp_session,
+    make_token,
+    make_case,
+    make_proc,
+    make_batch,
+    make_doc,
+    alice,
+    db_session,
+):
+    make_case("A-1", alice.id)
+    proc = make_proc("A-1")
+    old = make_proc("A-1", az=OTHER_AZ)
+    batch = make_batch(alice)
+    plain = make_doc(alice, batch, "Letter")
+    copy = make_doc(alice, batch, "Old ruling", az_court=OTHER_AZ)
+    gone = make_doc(alice, batch, "Gone", status=DocumentStatus.DISMISSED)
+    s = mcp_session(make_token(alice, access=RW))
+    error, out = s.call(
+        "file_under_proceeding", proceeding_id=proc.id, batch_id=batch.id
+    )
+    assert not error, out
+    assert (out["filed"], out["kept_own"], out["total"]) == (1, 1, 2)
+    assert out["document_ids"] == [plain.id]
+    db_session.expire_all()
+    assert plain.proceeding_id == proc.id and copy.proceeding_id == old.id
+    assert gone.proceeding_id is None
+    assert plain.confirmed_at is None and copy.confirmed_at is None
+
+
+@pytest.mark.parametrize("by", ["document", "batch"])
+def test_file_refuses_a_proceeding_of_another_case(
+    mcp_session,
+    make_token,
+    make_case,
+    make_proc,
+    make_batch,
+    make_doc,
+    alice,
+    db_session,
+    by,
+):
+    make_case("A-1", alice.id)
+    make_case("A-2", alice.id)
+    proc = make_proc("A-2")
+    batch = make_batch(alice)
+    doc = make_doc(alice, batch, "Letter")
+    s = mcp_session(make_token(alice, access=RW))
+    kwargs = {"document_id": doc.id} if by == "document" else {"batch_id": batch.id}
+    msg = _assert_refused(s, db_session, batch, [doc], proceeding_id=proc.id, **kwargs)
+    assert "another case" in msg
+
+
+@pytest.mark.parametrize("by", ["document", "batch"])
+def test_file_refuses_a_triage_item(
+    mcp_session,
+    make_token,
+    make_case,
+    make_proc,
+    make_batch,
+    make_doc,
+    alice,
+    db_session,
+    by,
+):
+    make_case("A-1", alice.id)
+    proc = make_proc("A-1")
+    batch = make_batch(alice)
+    filed = make_doc(alice, batch, "Filed")
+    loose = make_doc(alice, batch, "Loose", case_id="_TRIAGE")
+    s = mcp_session(make_token(alice, access=RW))
+    kwargs = {"document_id": loose.id} if by == "document" else {"batch_id": batch.id}
+    msg = _assert_refused(
+        s, db_session, batch, [filed, loose], proceeding_id=proc.id, **kwargs
+    )
+    assert "assign_to_case" in msg
+
+
+def test_file_refuses_to_pull_a_triage_family_member_into_the_case(
+    mcp_session,
+    make_token,
+    make_case,
+    make_proc,
+    make_batch,
+    make_doc,
+    alice,
+    db_session,
+):
+    make_case("A-1", alice.id)
+    proc = make_proc("A-1")
+    batch = make_batch(alice)
+    lead = make_doc(alice, batch, "Letter")
+    loose = make_doc(alice, batch, "Exhibit", case_id="_TRIAGE", parent_id=lead.id)
+    s = mcp_session(make_token(alice, access=RW))
+    msg = _assert_refused(
+        s,
+        db_session,
+        batch,
+        [lead, loose],
+        proceeding_id=proc.id,
+        document_id=lead.id,
+    )
+    assert "assign_to_case" in msg
+
+
+@pytest.mark.parametrize("by", ["document", "batch"])
+def test_file_refuses_a_document_the_user_filed(
+    mcp_session,
+    make_token,
+    make_case,
+    make_proc,
+    make_batch,
+    make_doc,
+    alice,
+    db_session,
+    by,
+):
+    make_case("A-1", alice.id)
+    mine = make_proc("A-1", az=OTHER_AZ)
+    proc = make_proc("A-1")
+    batch = make_batch(alice)
+    other = make_doc(alice, batch, "Letter")
+    chosen = make_doc(
+        alice,
+        batch,
+        "Chosen",
+        proceeding_id=mine.id,
+        extraction_confidence={"proceeding_id": "user_set"},
+    )
+    s = mcp_session(make_token(alice, access=RW))
+    kwargs = {"document_id": chosen.id} if by == "document" else {"batch_id": batch.id}
+    msg = _assert_refused(
+        s, db_session, batch, [other, chosen], proceeding_id=proc.id, **kwargs
+    )
+    assert f"document(s) {chosen.id} " in msg and "in the app" in msg
+
+
+def test_file_refuses_a_read_only_token(
+    mcp_session,
+    make_token,
+    make_case,
+    make_proc,
+    make_batch,
+    make_doc,
+    alice,
+    db_session,
+):
+    make_case("A-1", alice.id)
+    proc = make_proc("A-1")
+    batch = make_batch(alice)
+    doc = make_doc(alice, batch, "Letter")
+    s = mcp_session(make_token(alice))
+    msg = _assert_refused(
+        s, db_session, batch, [doc], proceeding_id=proc.id, document_id=doc.id
+    )
+    assert "read-only" in msg
+
+
+@pytest.mark.parametrize("by", ["document", "batch"])
+def test_file_refuses_when_one_document_is_out_of_scope(
+    mcp_session,
+    make_token,
+    make_case,
+    make_proc,
+    make_batch,
+    make_doc,
+    alice,
+    db_session,
+    by,
+):
+    make_case("A-1", alice.id)
+    make_case("A-2", alice.id)
+    proc = make_proc("A-1")
+    batch = make_batch(alice)
+    mine = make_doc(alice, batch, "Letter")
+    # Inherited, so it would follow its parent and counts as concerned.
+    hidden = make_doc(
+        alice,
+        batch,
+        "Elsewhere",
+        case_id="A-2",
+        parent_id=mine.id,
+        extraction_confidence={"case_id": "inherited"},
+    )
+    s = mcp_session(make_token(alice, access=RW, all_cases=False, case_ids=["A-1"]))
+    kwargs = {"document_id": mine.id} if by == "document" else {"batch_id": batch.id}
+    msg = _assert_refused(
+        s, db_session, batch, [mine, hidden], proceeding_id=proc.id, **kwargs
+    )
+    assert msg.endswith(NOT_FOUND)
+
+
+def test_file_refuses_a_foreign_bundle_and_ambiguous_targets(
+    mcp_session, make_token, make_case, make_proc, make_batch, alice, bob
+):
+    make_case("A-1", alice.id)
+    proc = make_proc("A-1")
+    foreign = make_batch(bob)
+    s = mcp_session(make_token(alice, access=RW))
+    error, msg = s.call(
+        "file_under_proceeding", proceeding_id=proc.id, batch_id=foreign.id
+    )
+    assert error and msg.endswith(NOT_FOUND)
+    error, msg = s.call("file_under_proceeding", proceeding_id=proc.id)
+    assert error and "exactly one" in msg
+
+
+def test_file_one_document_leaves_a_member_the_user_filed(
+    mcp_session,
+    make_token,
+    make_case,
+    make_proc,
+    make_batch,
+    make_doc,
+    alice,
+    db_session,
+):
+    make_case("A-1", alice.id)
+    mine = make_proc("A-1", az=OTHER_AZ)
+    proc = make_proc("A-1")
+    batch = make_batch(alice)
+    lead = make_doc(alice, batch, "Letter")
+    chosen = make_doc(
+        alice,
+        batch,
+        "Chosen",
+        parent_id=lead.id,
+        proceeding_id=mine.id,
+        extraction_confidence={"proceeding_id": "user_set"},
+    )
+    s = mcp_session(make_token(alice, access=RW))
+    error, out = s.call(
+        "file_under_proceeding", proceeding_id=proc.id, document_id=lead.id
+    )
+    assert not error, out
+    assert out["document_ids"] == [lead.id]
+    db_session.expire_all()
+    assert chosen.proceeding_id == mine.id
+    assert chosen.extraction_confidence["proceeding_id"] == "user_set"

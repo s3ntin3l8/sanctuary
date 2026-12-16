@@ -1,9 +1,12 @@
-"""Ingest tools: upload a file, file a triage item into a case, retry processing,
-suggest where a PDF should be split.
+"""Ingest tools: upload a file, file a triage item into a case, file a filed
+document under a proceeding, retry processing, suggest where a PDF should be
+split.
 
 All need a read-write token. ``upload_document`` is the programmatic twin of
 ``POST /api/v1/upload`` for one file; ``assign_to_case`` moves the owner's own
-triage items into a case. File contents are never logged or audited.
+triage items into a case; ``file_under_proceeding`` picks the court level of
+documents that have a case, without moving them to another one. File contents
+are never logged or audited.
 """
 
 from __future__ import annotations
@@ -25,9 +28,16 @@ from app.core.async_utils import run_async
 from app.mcp.db import run
 from app.mcp.principal import NOT_FOUND, READ_ONLY, McpPrincipal
 from app.models.database import Document, IngestBatch, Proceeding
-from app.models.enums import AuditEventType, PipelineStage
+from app.models.enums import AuditEventType, DocumentStatus, PipelineStage
 from app.schemas.slicing import SuggestedCut
-from app.services import audit_service, slicing_service, triage_routing_service
+from app.services import (
+    audit_service,
+    family_context,
+    slicing_service,
+    triage_confirmation,
+    triage_routing_service,
+)
+from app.services.document_proceeding import proceeding_user_set
 from app.services.ingestion.converters import ALLOWED_EXTENSIONS
 from app.services.stage_retry import (
     RetryRefused,
@@ -51,6 +61,16 @@ class UploadResult(BaseModel):
 class AssignResult(BaseModel):
     case_id: str
     proceeding_id: int | None
+    document_ids: list[int]
+
+
+class FileProceedingResult(BaseModel):
+    proceeding_id: int
+    # A bundle call only: how the pick came out across its live documents.
+    filed: int | None
+    kept_own: int | None
+    total: int | None
+    # The documents concerned by the call that are now in the proceeding.
     document_ids: list[int]
 
 
@@ -224,16 +244,149 @@ def assign_to_case(
     )
 
 
+def _require_all_writable(db: Session, p: McpPrincipal, docs: list[Document]) -> None:
+    for d in docs:
+        try:
+            p.require_document(db, d.id, write=True)
+        except ToolError:
+            # One document out of reach refuses the whole call, with no hint of
+            # what else travels with it.
+            raise ToolError(NOT_FOUND) from None
+
+
+def file_under_proceeding(
+    db: Session,
+    p: McpPrincipal,
+    proceeding_id: int,
+    document_id: int | None = None,
+    batch_id: int | None = None,
+) -> FileProceedingResult:
+    _require_write(p)
+    if (document_id is None) == (batch_id is None):
+        raise ToolError("Give exactly one of document_id or batch_id.")
+
+    # Every check runs before the first write. The rows are locked so that a
+    # choice the user makes meanwhile is not overwritten.
+    if batch_id is not None:
+        batch = db.get(IngestBatch, batch_id)
+        if batch is None or batch.owner_id != p.user.id:
+            raise ToolError(NOT_FOUND)
+        docs = (
+            db.query(Document)
+            .filter(
+                Document.ingest_batch_id == batch_id,
+                Document.status != DocumentStatus.DISMISSED,
+            )
+            .order_by(Document.id)
+            .with_for_update()
+            .populate_existing()
+            .all()
+        )
+        if not docs:
+            raise ToolError(NOT_FOUND)
+        hand_filed = docs
+    else:
+        assert document_id is not None  # exactly one of the two ids is set
+        doc = p.require_document(db, document_id, write=True)
+        family_context.lock_family(db, doc)
+        docs = family_context.members_in_reach(db, doc)
+        # A member filed by hand does not follow, so only the named document's
+        # own choice could be replaced.
+        hand_filed = [doc]
+    _require_all_writable(db, p, docs)
+
+    in_triage = [d.id for d in docs if not family_context.has_case(d)]
+    if in_triage:
+        raise ToolError(
+            f"Document(s) {_ids(in_triage)} are still in the triage inbox; file them "
+            "with assign_to_case, which also takes a proceeding_id. Nothing was "
+            "changed."
+        )
+    case_ids = {d.case_id for d in docs if d.case_id}
+    try:
+        for case_id in case_ids:
+            triage_routing_service.check_proceeding(db, proceeding_id, case_id)
+    except triage_routing_service.RoutingError as exc:
+        raise ToolError(
+            "That proceeding does not belong to the case of every document "
+            "concerned. This tool never moves a document to another case; "
+            "nothing was changed."
+        ) from exc
+    chosen = [d.id for d in hand_filed if proceeding_user_set(d)]
+    if chosen:
+        raise ToolError(
+            f"The proceeding of document(s) {_ids(chosen)} was chosen by hand (an "
+            "earlier filing with this tool counts too); the user can change it in "
+            "the app. Nothing was changed."
+        )
+
+    concerned = [d.id for d in docs]
+    (case_id,) = case_ids
+    filed = kept_own = total = None
+    if batch_id is not None:
+        if (
+            triage_confirmation.confirm_bundle(
+                db, batch_id, case_id, proceeding_id, finalize=False
+            )
+            is None
+        ):
+            raise ToolError(NOT_FOUND)
+        filed, total, kept_own = triage_confirmation.proceeding_outcome(
+            db, batch_id, proceeding_id
+        )
+    else:
+        assert document_id is not None  # exactly one of the two ids is set
+        if (
+            triage_confirmation.file_document_under_proceeding(
+                db, document_id, proceeding_id
+            )
+            is None
+        ):
+            raise ToolError(NOT_FOUND)
+
+    now_in = [
+        i
+        for (i,) in db.query(Document.id)
+        .filter(Document.id.in_(concerned), Document.proceeding_id == proceeding_id)
+        .order_by(Document.id)
+    ]
+    audit_service.record(
+        db,
+        AuditEventType.MCP_WRITE,
+        target_type="batch" if batch_id is not None else "document",
+        target_id=str(batch_id if batch_id is not None else document_id),
+        payload={
+            "tool": "file_under_proceeding",
+            "api_token_id": p.token_id,
+            "case_id": case_id,
+            "proceeding_id": proceeding_id,
+            "document_ids": now_in,
+        },
+        actor_user_id=p.user.id,
+        actor_label=p.audit_label,
+    )
+    return FileProceedingResult(
+        proceeding_id=proceeding_id,
+        filed=filed,
+        kept_own=kept_own,
+        total=total,
+        document_ids=now_in,
+    )
+
+
 class RetryResult(BaseModel):
     document_ids: list[int]
     stages: list[str]
     hint: str
 
 
+def _ids(ids: list[int]) -> str:
+    return ", ".join(str(i) for i in ids)
+
+
 def _held_refusal(held: list[int]) -> ToolError:
-    ids = ", ".join(str(i) for i in held)
     return ToolError(
-        f"Document(s) {ids} wait for the user to split them or keep them as one. "
+        f"Document(s) {_ids(held)} wait for the user to split them or keep them as one. "
         "Only the user can decide that, in the app (suggest_split can propose the "
         "cuts); nothing was reset."
     )
@@ -407,6 +560,34 @@ def register(mcp: MCPServer) -> None:
             ctx,
             lambda db, p: assign_to_case(
                 db, p, case_id, document_id, batch_id, proceeding_id, finalize
+            ),
+        )
+
+    @mcp.tool(name="file_under_proceeding")
+    async def _file_under_proceeding(
+        ctx: Context,
+        proceeding_id: int,
+        document_id: int | None = None,
+        batch_id: int | None = None,
+    ) -> FileProceedingResult:
+        """File documents that already have a case under one of its proceedings.
+
+        Use it for the gap check_case and list_document_status
+        (filter="no_proceeding") report; get_case lists the proceedings. Give
+        exactly one of document_id or batch_id (from get_document). With
+        document_id the document is filed whatever court file number it prints,
+        and family members without one follow; the choice is kept, so only the
+        user can change it afterwards. With batch_id the whole bundle is filed,
+        but a document printing another court file number keeps its own
+        proceeding (kept_own counts those in another one). The case never
+        changes: triage items need assign_to_case. Refused where the user chose
+        a proceeding by hand. Nothing is confirmed as reviewed. Needs a
+        read-write token that may edit every document concerned.
+        """
+        return await run(
+            ctx,
+            lambda db, p: file_under_proceeding(
+                db, p, proceeding_id, document_id, batch_id
             ),
         )
 
