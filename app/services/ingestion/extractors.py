@@ -151,7 +151,7 @@ _GERMAN_MONTHS = (
 # OCR engines wrap labels in ("**Datum**  \n23.09.2026", "## Datum: ...").
 _ANCHOR_GAP = r"[\s:*#_|]*"
 
-# A date of birth in any form ``date_in_text`` reads: numeric, ISO, written month.
+# A date of birth in any form ``date_presence`` reads: numeric, ISO, written month.
 _BIRTH_DATE = (
     r"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[.-]\d{1,2}[.-]\d{2,4}"
     rf"|\d{{1,2}}\.?\s*(?:{'|'.join(_GERMAN_MONTHS)})\s+\d{{4}})(?!\d)"
@@ -190,11 +190,9 @@ def _blank_labelled_birthdate(match: re.Match[str]) -> str:
         # "Datum: 03.02.2026 Geburtsdatum ..." says whose the date in front is.
         # With no value after the birth label the date may as well be its own
         # ("Datum:\n06.09.1981 Geburtsdatum"), so then only on the same line.
-        label = _field_label(text, start)
-        if (
-            label is not None
-            and _DOCUMENT_DATE_LABEL_RE.search(label)
-            and (after or "\n" not in text[label_end:start])
+        label = re.split(r"[\n|:]", text[:label_end])[-1]
+        if _DOCUMENT_DATE_LABEL_RE.search(label) and (
+            after or "\n" not in text[label_end:start]
         ):
             return before + " "
     # "Label: <date>" says which date is meant; a date in front of it is another
@@ -240,20 +238,15 @@ def _strip_birthdates(content: str) -> str:
     return _PARTY_BIRTHDATE_RE.sub(_blank, content)
 
 
-def date_in_text(day: datetime, content: str) -> bool:
-    """Whether ``day`` is written anywhere in ``content`` (numeric, ISO or
-    "23. September 2026"). Used to tell a date the model read from one it made up.
+def date_presence(day: datetime, content: str) -> DatePresence:
+    """How ``content`` writes ``day`` (numeric, ISO or "23. September 2026"):
+    "text", only as somebody's date of birth ("birthdate"), or not at all
+    ("absent"). Used to tell a date the model read from one it made up.
 
     Numeric forms must stand alone: ``9.12.2026`` is not found inside
     ``29.12.2026``. A party's date of birth does not count, as in
     ``extract_issued_date``.
     """
-    return _date_written(day, _strip_birthdates(content))
-
-
-def date_presence(day: datetime, content: str) -> DatePresence:
-    """How ``content`` writes ``day``: as ``date_in_text`` accepts it ("text"),
-    only as somebody's date of birth ("birthdate"), or not at all ("absent")."""
     if _date_written(day, _strip_birthdates(content)):
         return "text"
     return "birthdate" if _date_written(day, content or "") else "absent"
@@ -377,6 +370,8 @@ _DOCUMENT_DATE_LABEL_RE = re.compile(
     r"|^[\s#*_>-]*date)[\s*_]*$",
     re.IGNORECASE,
 )
+# The "|---|:--:|" line under a table's header row.
+_TABLE_RULE_RE = re.compile(r"^[\s|:-]*-[\s|:-]*$")
 # What may stand between a label and its value.
 _LABEL_SEPARATORS = " \t\r\n\xa0:*#_|"
 
@@ -399,11 +394,28 @@ def _field_label(text: str, start: int) -> str | None:
     return label if any(char.isalpha() for char in label) else None
 
 
+def _column_header(text: str, start: int) -> str:
+    """The header cell of the markdown table column that ``start`` is in, or ""."""
+    lines = text[:start].split("\n")
+    column = lines[-1].count("|") - 1
+    first = len(lines) - 1
+    while first and lines[first - 1].lstrip().startswith("|"):
+        first -= 1
+    table = lines[first:-1]
+    if column < 0 or len(table) < 2 or not _TABLE_RULE_RE.match(table[1]):
+        return ""
+    cells = table[0].strip().strip("|").split("|")
+    return cells[column] if column < len(cells) else ""
+
+
 def _is_other_field_value(text: str, start: int) -> bool:
     """Whether the date at ``start`` belongs to a field that does not date the
     document ("Beginn der Beschäftigung: 01.03.2015")."""
     label = _field_label(text, start)
-    return label is not None and not _DOCUMENT_DATE_LABEL_RE.search(label)
+    if label is None or _DOCUMENT_DATE_LABEL_RE.search(label):
+        return False
+    # "| Ort | Datum |" over its values: the column says what the date is.
+    return not _DOCUMENT_DATE_LABEL_RE.search(_column_header(text, start))
 
 
 def _filename_date(filename: str) -> datetime | None:

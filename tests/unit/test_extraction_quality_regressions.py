@@ -8,12 +8,15 @@ import pytest
 from app.models.database import Case
 from app.services.ai_summary import enrich_document_with_ai
 from app.services.ingestion.extractors import (
-    date_in_text,
     date_presence,
     extract_issued_date,
     extract_sender,
     normalize_internal_id,
 )
+
+
+def date_in_text(day, content):
+    return date_presence(day, content) == "text"
 
 
 @pytest.mark.unit
@@ -699,6 +702,9 @@ def test_document_date_survives_a_birth_date_below(content):
         "Datum: 03.02.2026\nGeburtsdatum: 12/09/1980",
         "| Datum | 03.02.2026 | Geburtsdatum |",
         "**Datum:** 03.02.2026\nGeburtsdatum: siehe Akte",
+        "Datum 03.02.2026 Geburtsdatum 12.09.1980",
+        "**Datum** 03.02.2026 Geburtsdatum 12.09.1980",
+        "**Datum** 03.02.2026\nGeburtsdatum",
     ],
 )
 def test_anchored_date_in_front_of_a_birth_label_is_kept(content):
@@ -714,6 +720,7 @@ def test_anchored_date_in_front_of_a_birth_label_is_kept(content):
         "Name: 06.09.1981 Geburtsdatum",
         "| Geburtsdatum | 12.09.1980 |\n| Beginn der Beschäftigung | 01.03.2015 |",
         "| **Eintritt** | **01.03.2015** |",
+        "| Name | Eintritt |\n|---|---|\n| Muster | 01.03.2015 |",
     ],
 )
 def test_unlabelled_or_table_field_dates_are_not_picked(content):
@@ -727,6 +734,8 @@ def test_unlabelled_or_table_field_dates_are_not_picked(content):
         "| Stand | 03.02.2026 |",
         "| Date | 03.02.2026 |",
         "| 03.02.2026 | Betrag |",
+        "| Ort | Datum |\n|---|---|\n| Berlin | 03.02.2026 |",
+        "| Zeichen | Datum |\n| :--- | ---: |\n| Mü | 03.02.2026 |",
     ],
 )
 def test_table_cell_date_still_picked(content):
