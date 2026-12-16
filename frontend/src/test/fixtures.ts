@@ -265,6 +265,7 @@ export const triageBundle: Schemas['TriageBundle'] = {
       reference_inherited: false,
       exhibit_label: null,
       held_for_split: false,
+      proceeding_id: null,
     },
     {
       id: 2211,
@@ -283,6 +284,7 @@ export const triageBundle: Schemas['TriageBundle'] = {
       reference_inherited: false,
       exhibit_label: null,
       held_for_split: false,
+      proceeding_id: null,
     },
     {
       id: 2212,
@@ -301,6 +303,7 @@ export const triageBundle: Schemas['TriageBundle'] = {
       reference_inherited: false,
       exhibit_label: 'B 1',
       held_for_split: false,
+      proceeding_id: null,
     },
   ],
   sub_groups: [

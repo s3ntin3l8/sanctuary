@@ -744,3 +744,30 @@ def test_viewer_share_can_read_but_not_pin(auth_enabled, db_session, two_users):
     assert client.delete(f"/api/v1/pins/{pin.id}").status_code == 404
     db_session.expire_all()
     assert db_session.get(DocumentPin, pin.id).note == "a's"
+
+
+def test_remove_and_restore_cost_refused_without_edit_access(
+    auth_enabled, db_session, two_users
+):
+    a, b = two_users
+    case_a = _make_case(db_session, "PR5-COST-RM", a.id)
+    db_session.add(
+        CaseShare(case_id=case_a.id, user_id=b.id, permission=CaseAccessLevel.VIEWER)
+    )
+    cost = LegalCost(
+        case_id=case_a.id,
+        category=CostCategory.GERICHTSKOSTEN,
+        title="Shared cost",
+        amount_net=100.0,
+        amount_gross=100.0,
+        status=CostStatus.OFFEN,
+        auto_created=True,
+    )
+    db_session.add(cost)
+    db_session.commit()
+
+    viewer = _login("b@example.com")
+    assert viewer.delete(f"/api/v1/costs/{cost.id}").status_code == 404
+    assert viewer.post(f"/api/v1/costs/{cost.id}/restore").status_code == 404
+    db_session.refresh(cost)
+    assert cost.dismissed_at is None

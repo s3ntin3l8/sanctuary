@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.models.enums import (
     ActionItemStatus,
     ActionItemType,
+    AdvanceFor,
     CaseAccessLevel,
     CaseStatus,
     CaseType,
@@ -74,6 +75,19 @@ class BriefView(BaseModel):
     prompt_version: str | None = None
 
 
+class ResolutionHint(BaseModel):
+    """What has happened since an overdue item's date. Information only: the
+    item stays open until the user closes it."""
+
+    kind: Literal["answered", "event_passed"]
+    # The reply, for `answered`.
+    document_id: int | None = None
+    document_title: str | None = None
+    document_date: datetime | None = None
+    # The reply is dated after the due date.
+    late: bool = False
+
+
 class CaseActionItem(BaseModel):
     id: int
     title: str
@@ -87,6 +101,7 @@ class CaseActionItem(BaseModel):
     source_document_id: int | None
     is_overdue: bool
     agent_token_name: str | None = None
+    resolution_hint: ResolutionHint | None = None
 
 
 class CaseDocument(BaseModel):
@@ -426,6 +441,8 @@ class CostRow(BaseModel):
     notes: str | None
     auto_created: bool
     source_document_id: int | None
+    # The fee line whose amount already includes this advance.
+    counted_in: AdvanceFor | None = None
 
 
 class InstanceExposure(BaseModel):
@@ -451,6 +468,10 @@ class InstanceExposure(BaseModel):
     invoices_court: list[CostRow]
     invoices_opposing: list[CostRow]
     invoices_other: list[CostRow]
+    # What "other" adds to the subtotal: advances counted in a fee line are
+    # listed in ``invoices_other`` (with ``counted_in``) but not summed here.
+    # 0 without a Streitwert, where nothing is in the subtotal.
+    other_gross: float
 
 
 class CostSignalDoc(BaseModel):

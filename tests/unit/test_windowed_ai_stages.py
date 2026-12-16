@@ -31,9 +31,12 @@ class _FakeResponse:
         return False
 
     def iter_lines(self):
+        # ENRICH refuses an answer naming neither tier nor type; the other
+        # stages' schemas ignore the field.
+        answer = json.dumps({"document_type": "correspondence"})
         # One line per wire format: the parser of the other provider ignores it.
-        yield json.dumps({"response": "{}", "done": False})
-        yield "data: " + json.dumps({"choices": [{"delta": {"content": "{}"}}]})
+        yield json.dumps({"response": answer, "done": False})
+        yield "data: " + json.dumps({"choices": [{"delta": {"content": answer}}]})
         yield json.dumps({"response": "", "done": True})
         yield "data: [DONE]"
 

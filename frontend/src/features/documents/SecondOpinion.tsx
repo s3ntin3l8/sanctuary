@@ -6,6 +6,7 @@ import {
   useVerifierStatus,
   useVerify,
 } from '../../api/reviewFindings'
+import { formatEurExact } from '../../format'
 import { formatShortDate } from '../../time'
 import { AgentBadge } from '../../ui/AgentBadge'
 import { Badge, type Tone } from '../../ui/Badge'
@@ -70,6 +71,60 @@ export function FindingValue({ value, isEnum = false }: { value: unknown; isEnum
   return <span className="font-mono text-[10.5px]">{JSON.stringify(value)}</span>
 }
 
+type CostSnapshot = {
+  title?: string
+  amount_net?: number
+  vat_rate?: number
+  amount_gross?: number
+}
+
+/** One side of a finding on a booked cost: the row as booked (`ai`) or as proposed. */
+function CostValue({ finding, side }: { finding: ReviewFinding; side: 'ai' | 'proposed' }) {
+  const value = (side === 'ai' ? finding.ai_value : finding.proposed_value) as unknown
+  if (finding.field === 'amounts' && value) {
+    const a = value as CostSnapshot
+    return (
+      <span>
+        {formatEurExact(a.amount_gross ?? 0)}{' '}
+        <span className="text-muted">
+          (net {formatEurExact(a.amount_net ?? 0)}, VAT {Math.round((a.vat_rate ?? 0) * 1000) / 10}
+          %)
+        </span>
+      </span>
+    )
+  }
+  if (finding.field === 'existence') {
+    if (side === 'ai') {
+      const row = (value ?? {}) as CostSnapshot
+      return (
+        <span>
+          {row.title} · {formatEurExact(row.amount_gross ?? 0)}
+        </span>
+      )
+    }
+    if (!value) return <span>Remove: not a cost</span>
+    const id = (value as { duplicate_of: number }).duplicate_of
+    return (
+      <span>
+        Remove: duplicate of{' '}
+        {finding.duplicate_of_title ? `“${finding.duplicate_of_title}”` : `cost #${id} (removed)`}
+      </span>
+    )
+  }
+  if (finding.field === 'due_at' && !value) return <span>no due date</span>
+  return <FindingValue value={value} isEnum={finding.field === 'category'} />
+}
+
+function SideValue({ finding, side }: { finding: ReviewFinding; side: 'ai' | 'proposed' }) {
+  if (finding.target_kind === 'legal_cost') return <CostValue finding={finding} side={side} />
+  return (
+    <FindingValue
+      value={side === 'ai' ? finding.ai_value : finding.proposed_value}
+      isEnum={ENUM_FIELDS.has(finding.field ?? '')}
+    />
+  )
+}
+
 function ReviewerBadge({ finding }: { finding: ReviewFinding }) {
   if (finding.reviewer_kind === 'verifier') {
     return (
@@ -103,7 +158,6 @@ function FindingRow({
   const [verdictTone, verdictLabel] = VERDICT[finding.verdict]
   const status = STATUS[finding.status]
   const pending = finding.status === 'pending'
-  const isEnum = ENUM_FIELDS.has(finding.field ?? '')
   const act = (decision: 'confirm' | 'dismiss') =>
     decide.mutate(
       { id: finding.id, decision },
@@ -143,7 +197,7 @@ function FindingRow({
       <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-ink2">
         <dt className="text-[10px] font-bold tracking-[.08em] text-muted uppercase">AI</dt>
         <dd className="min-w-0 break-words">
-          <FindingValue value={finding.ai_value} isEnum={isEnum} />
+          <SideValue finding={finding} side="ai" />
         </dd>
         {finding.verdict === 'disagree' && (
           <>
@@ -151,7 +205,7 @@ function FindingRow({
               Proposed
             </dt>
             <dd className="min-w-0 break-words">
-              <FindingValue value={finding.proposed_value} isEnum={isEnum} />
+              <SideValue finding={finding} side="proposed" />
             </dd>
           </>
         )}

@@ -4,7 +4,7 @@ import re
 
 # Bump when any prompt in this module changes.
 # Used to correlate AI debug log entries to prompt versions.
-PROMPT_VERSION = "2026-12-15.3"
+PROMPT_VERSION = "2026-12-16.4"
 # Bumping convention: every commit that edits a system prompt or user-suffix
 # string in this file bumps PROMPT_VERSION in the same commit. Format
 # `YYYY-MM-DD.N` (N starts at 1 each day, increments within the day). The
@@ -306,7 +306,7 @@ Extract these fields:
   * At least one (ideally all) passages MUST be taken from the **Lead Document**.
   * Do NOT compute or include character offsets — the system locates passages by matching the text.
 - cost_delta: if the document introduces a cost-relevant signal, object with:
-  {"kind": "...", "amount": float_or_null, "direction": "incoming|outgoing|ruling|none", "description": "...", "due_date": "YYYY-MM-DD or null"}
+  {"kind": "...", "amount": float_or_null, "direction": "incoming|outgoing|ruling|none", "description": "...", "due_date": "YYYY-MM-DD or null", "payer": "user|opposing|other|null"}
 
   kind must be exactly one of:
   - "streitwert"       — document EXPLICITLY sets a Verfahrenswert / Streitwert via a court Streitwertfestsetzung or Streitwertbeschluss. Typical phrasing: "Der Streitwert wird auf X EUR festgesetzt", "Der Verfahrenswert beträgt X EUR", "Verfahrenswert: X EUR". amount = the fixed EUR value. Do NOT emit `kind="streitwert"` for:
@@ -323,17 +323,19 @@ Extract these fields:
   - "invoice_lawyer"   — lawyer Kostennote / RVG-Rechnung. amount = the final payable invoice total in EUR (the figure to pay, VAT included). direction = "outgoing". vat_included: true whenever VAT is already part of amount (the normal case); false only when amount is a net figure and the document prints no total with VAT.
   - "invoice_court"    — court Gerichtskostenrechnung. amount = invoice total in EUR. direction = "outgoing". No VAT on court fees.
   - "vorschuss_lawyer" — advance payment requested by lawyer. amount = the final payable total in EUR. direction = "outgoing". vat_included: true whenever VAT is already part of amount.
-  - "vorschuss_court"  — Gerichtskostenvorschuss (court advance). amount = EUR. direction = "outgoing".
+  - "vorschuss_court"  — Gerichtskostenvorschuss (court advance) the court demands or orders a party to pay. amount = EUR. direction = "outgoing".
   - "pkh_grant"        — Prozesskostenhilfe granted. amount = null (or monthly rate if stated). direction = "incoming".
   - "pkh_denied"       — Prozesskostenhilfe denied. amount = null.
 
   Rules:
   - Set to null if no cost-relevant signal is present.
   - Only one cost_delta per document. Pick the most important signal.
+  - invoice_lawyer, invoice_court, vorschuss_lawyer and vorschuss_court are ONLY for a document that itself demands the payment: a bill, a payment request, or a court order to pay. A motion, application or draft that only mentions, announces or authorises a fee ("die Gerichtsgebühr von 600 EUR kann eingezogen werden") gets no such signal.
+  - payer: only for invoice_lawyer, invoice_court, vorschuss_lawyer and vorschuss_court: who this document asks to pay. "user" = the user or the user's side (including a lawyer's request to their client, and a court bill sent to the user's lawyer), "opposing" = the opposing party, "other" = anyone else (e.g. a third party or an insurer). Resolve role labels ("die Antragsgegnerin hat … einzuzahlen") with the Party perspective rules below. null when the document does not make it clear.
   - Do NOT use "streitwert" for actual invoice amounts — a Streitwert drives fee calculations, it is not itself a payment.
   - For invoice_lawyer, if you see a prior Vorschuss mentioned, set offsets_signal_id to the doc.id of that Vorschuss document if you know it; otherwise omit.
   - due_date: only for invoice_lawyer, invoice_court, vorschuss_lawyer and vorschuss_court: the date by which the amount must be paid ("zahlbar bis", "fällig am", "bitte überweisen Sie bis zum"), as YYYY-MM-DD. Null when the document names no payment date; do not compute one from a period such as "binnen 14 Tagen" unless the document gives the start date it counts from.
-  - direction: "incoming" = money owed to us / received, "outgoing" = money we must pay, "ruling" = allocation decision, "none" = no direction.
+  - direction: "incoming" = money owed to us / received, "outgoing" = a payment to be made (payer says by whom), "ruling" = allocation decision, "none" = no direction.
 - management_summary: three-bullet executive summary:
   {"legal_significance": "1-2 sentences on legal meaning", "required_action": "what needs to be done and by when", "financial_impact": "direct financial implications or 'None'"}
   For a relay (document_type "relay": a court transmitting someone else's filing) write ONLY required_action, one line stating the court's instruction ("zur Kenntnisnahme", "Stellungnahme binnen 2 Wochen", "Verfügung vom ..."), and set legal_significance and financial_impact to null — the forwarded filing carries the substance.
@@ -411,18 +413,21 @@ RELATIONSHIP_DETECTOR_SYSTEM = """You are a legal document analyst. Your task: i
 
 You will be given:
 1. The new document's title, summary, and key passage
-2. A numbered list of candidate prior documents (each with ID, title, date, Aktenzeichen (AZ), author, key passage, and `Via`: the signal that surfaced it)
+2. Inside <document> tags, the sentences of the new document that can cite another document
+3. A numbered list of candidate prior documents (each with ID, title, date, Aktenzeichen (AZ), author, key passage, and `Via`: the signal that surfaced it)
 
 If a value is unknown, use null.
 
 Response shape:
 {
   "relationships": [
-    {"to_document_id": <integer ID from candidate list>, "relationship_type": "replies_to|references|supersedes|attaches_as_proof", "confidence": "high|medium|low", "notes": "brief explanation"}
+    {"to_document_id": <integer ID from candidate list>, "relationship_type": "replies_to|references|supersedes|attaches_as_proof", "confidence": "high|medium|low", "quote": "text copied from the new document that names the target", "notes": "brief explanation"}
   ]
 }
 
 Rules:
+- quote: copy it character for character from the new document; it must name the target (by its date, file number, kind of letter or Anlage number). Never paraphrase, translate or shorten it with "...". Required for references and attaches_as_proof; for replies_to and supersedes give it when there is one, else null
+- Same case, same topic or the next date in the file is no reference: without words in the new document that name the target, there is no references or attaches_as_proof relationship
 - Only include document IDs from the provided candidate list — never invent IDs
 - relationship_type must be exactly one of: replies_to, references, supersedes, attaches_as_proof
 - replies_to: this document directly responds to the target — only valid when the new document is dated AFTER the target; never use for a document that predates the target
@@ -458,7 +463,7 @@ B) Identify if this document takes a stance on any of the listed existing claims
 Response shape:
 {
   "new_claims": [
-    {"claim_text": "one atomic assertion", "claim_type": "factual|legal|procedural", "excerpt": "the exact sentence or passage that makes this assertion"}
+    {"claim_text": "one atomic assertion", "claim_type": "factual|legal|procedural", "excerpt": "the exact sentence or passage that makes this assertion", "asserted_by": "author|user|opposing|third_party"}
   ],
   "evidence_links": [
     {"claim_id": <integer from the provided list>, "role": "supports|contests|refutes|cites_as_proof|reports", "excerpt": "the specific passage that supports this stance"}
@@ -488,6 +493,18 @@ When this document takes a stance on a listed existing claim, choose one role:
 
 Decision test: would a neutral reader say "this proves the other claim wrong"?
 If yes → refutes. If only "this party disagrees" → contests.
+
+# WHOSE STATEMENT IS IT (asserted_by)
+
+Every new claim says who makes the assertion:
+- **author** — the writer of the document itself. For a court: its own finding, ruling or legal view.
+- **user** / **opposing** / **third_party** — a statement the document only REPORTS: what the user's side, the opposing side, or anyone else (a child, a witness, an authority, an expert) said or argued. When you cannot tell which side the speaker is on, use third_party.
+
+Reported statements are marked by wording such as "gibt an", "erklärt", "trägt vor", "nach Auffassung des Antragstellers", indirect speech, or "states / submits / according to". They appear in hearing records, notes on a child's hearing and the facts section of a decision. They stay reported even though a court wrote the document.
+
+What decides is who asserts it, not whether the sentence names a party. A finding ABOUT a party, or a party's account the court adopts as its own finding, is author.
+- "The respondent states that she sends 300 EUR a month to her parents." → opposing or user (reported)
+- "The respondent sends 300 EUR a month to her parents, as her bank statements show." (the court's own finding) → author
 
 # THE CONTESTABILITY TEST
 
@@ -772,7 +789,7 @@ proposed_value is the corrected value as a string."""
 
 VERIFIER_SUMMARY = """Section "summary" (target_kind "summary", target_id null): the management summary has three bullets, each its own item with field legal_significance, required_action or financial_impact. A bullet is wrong when it misstates the document, invents a deadline or amount, or misses the one thing that matters. proposed_value is the corrected bullet text (German or English as the item is written)."""
 
-VERIFIER_RELATIONSHIPS = """Section "relationships" (target_kind "relationship", field null): each item is a link the local model drew from this document to an earlier one (replies_to, references, supersedes, attaches_as_proof, cited_by, encloses). Disagree when the text gives no basis for the link or it has the wrong type. proposed_value is always null: confirming a disagreement removes the link."""
+VERIFIER_RELATIONSHIPS = """Section "relationships" (target_kind "relationship", field null): each item is a link the local model drew from this document to an earlier one (replies_to, references, supersedes, attaches_as_proof, cited_by). Disagree when the text gives no basis for the link or it has the wrong type. proposed_value is always null: confirming a disagreement removes the link."""
 
 VERIFIER_CLAIMS = """Section "claims" (target_kind "claim"): each claim is an assertion the document makes, with field "text" (the wording) or "status" (one of the values listed with the item). For text, disagree when the document does not assert it or it is misstated; proposed_value is the corrected wording, or null when the claim should not exist. For status, proposed_value is the correct status value."""
 

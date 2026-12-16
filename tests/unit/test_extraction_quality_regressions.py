@@ -8,11 +8,15 @@ import pytest
 from app.models.database import Case
 from app.services.ai_summary import enrich_document_with_ai
 from app.services.ingestion.extractors import (
-    date_in_text,
+    date_presence,
     extract_issued_date,
     extract_sender,
     normalize_internal_id,
 )
+
+
+def date_in_text(day, content):
+    return date_presence(day, content) == "text"
 
 
 @pytest.mark.unit
@@ -574,3 +578,193 @@ def test_recent_date_in_a_party_line_is_not_blanked():
     # A date from the last 18 years is not a birth date: the party-line rule leaves it.
     text = "Antragstellerin: Lena Muster, 12.03.2023, Musterweg 1"
     assert date_in_text(_day(2023, 3, 12), text)
+
+
+_PAYSLIP = (
+    "| Geburtsdatum: | 12.09.1980 |\n| Beginn der Beschäftigung: | 01.03.2015 |\n"
+)
+
+
+@pytest.mark.unit
+def test_payslip_table_has_no_issued_date():
+    assert extract_issued_date(_PAYSLIP, "scan.pdf")["value"] is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Geburtsdatum: 12.09.1980",
+        "**Geburtsdatum:** 12.09.1980",
+        "Geburtsdatum:\n12.09.1980",
+        "| Geburtsdatum: | 12.09.1980 |",
+        "Geburtstag: 12.09.1980",
+        "geb. Datum: 12.09.1980",
+        "Geb.-Datum: 12.09.1980",
+        "Geburtstag: 12. September 1980",
+        "Er wurde am 12. September 1980 geboren.",
+        "Er wurde am 12.09.1980 geboren.",
+    ],
+)
+def test_labelled_birth_date_is_not_a_document_date(content):
+    assert extract_issued_date(content, "scan.pdf")["value"] is None
+    assert not date_in_text(_day(1980, 9, 12), content)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Datum: 03.02.2026",
+        "__Datum__ 03.02.2026",
+        "Rechnungsdatum: 03.02.2026",
+        "Bescheiddatum: 03.02.2026",
+        "Ausstellungsdatum: 03.02.2026",
+        "| Druckdatum: | 03.02.2026 |",
+        "Datum: 03.02.2026\nGeburtsdatum: 12.09.1980",
+        "Geburtsdatum: 12.09.1980\n\nDatum: 03.02.2026",
+        "| Datum: | 03.02.2026 | Geburtsdatum: | 12.09.1980 |",
+        "Eintrittsdatum: 01.03.2015\nDatum: 03.02.2026",
+        "Beginn: 01.03.2015\nDate: 03.02.2026",
+        "Beginn: 01.03.2015\nStand: 03.02.2026",
+    ],
+)
+def test_document_date_beside_other_labelled_dates(content):
+    assert extract_issued_date(content, "x.pdf")["value"] == _day(2026, 2, 3)
+    assert date_in_text(_day(2026, 2, 3), content)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Eintrittsdatum: 01.03.2015",
+        "Eintritts-Datum: 01.03.2015",
+        "Familienstand: 01.03.2015",
+        "Start date: 01.03.2015",
+    ],
+)
+def test_other_labelled_date_is_not_picked(content):
+    assert extract_issued_date(content, "scan.pdf")["value"] is None
+
+
+@pytest.mark.unit
+def test_model_birth_date_is_not_stored_without_an_extracted_date(
+    db_session, sample_document
+):
+    doc = _enrich(
+        db_session,
+        sample_document,
+        {"issued_date": "2010-09-28"},
+        content="Betreff: für Erika Muster, geb. 28.09.2010",
+        issued=None,
+    )
+    assert doc.issued_date is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Geburtsdatum des Kindes: 28.09.2010",
+        "Geburtsdatum (Kind): 28.09.2010",
+        "| geb. am | 28.09.2010 |",
+        "geb.: 28.09.2010",
+        "geboren am: 28.09.2010",
+    ],
+)
+def test_qualified_birth_labels(content):
+    assert extract_issued_date(content, "scan.pdf")["value"] is None
+    assert not date_in_text(_day(2010, 9, 28), content)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Datum: 03.02.2026\nGeburtsdatum des Kindes: 28.09.2010",
+        "| Datum | 03.02.2026 |\n| Geburtsdatum | 28.09.2010 |",
+        "__Stand:__ 03.02.2026",
+    ],
+)
+def test_document_date_survives_a_birth_date_below(content):
+    assert extract_issued_date(content, "scan.pdf")["value"] == _day(2026, 2, 3)
+    assert date_in_text(_day(2026, 2, 3), content)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Datum: 03.02.2026 Geburtsdatum 12.09.1980",
+        "Rechnungsdatum: 03.02.2026 Geburtsdatum 12.09.1980",
+        "Datum: 03.02.2026\nGeburtsdatum:",
+        "Datum: 03.02.2026\nGeburtsdatum: 12/09/1980",
+        "| Datum | 03.02.2026 | Geburtsdatum |",
+        "**Datum:** 03.02.2026\nGeburtsdatum: siehe Akte",
+        "Datum 03.02.2026 Geburtsdatum 12.09.1980",
+        "**Datum** 03.02.2026 Geburtsdatum 12.09.1980",
+        "**Datum** 03.02.2026\nGeburtsdatum",
+    ],
+)
+def test_anchored_date_in_front_of_a_birth_label_is_kept(content):
+    assert extract_issued_date(content, "x.pdf")["value"] == _day(2026, 2, 3)
+    assert date_in_text(_day(2026, 2, 3), content)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Datum:\n06.09.1981 Geburtsdatum",
+        "Name: 06.09.1981 Geburtsdatum",
+        "| Geburtsdatum | 12.09.1980 |\n| Beginn der Beschäftigung | 01.03.2015 |",
+        "| **Eintritt** | **01.03.2015** |",
+        "| Name | Eintritt |\n|---|---|\n| Muster | 01.03.2015 |",
+        "| Name | Geburtsdatum | Eintritt |\n|---|---|---|\n| Muster | 12.09.1980 | 01.03.2015 |",
+        "| Eintritt | Ort |\n|---|---|\n| 01.03.2015 | Berlin |",
+        "| Name | Eintritt |\n|---|---|\n| 5 | 01.03.2015 |",
+    ],
+)
+def test_unlabelled_or_table_field_dates_are_not_picked(content):
+    assert extract_issued_date(content, "scan.pdf")["value"] is None
+
+
+@pytest.mark.unit
+def test_date_under_a_qualified_column_header_is_skipped():
+    content = "| Ort | Datum (Eintritt) |\n|---|---|\n| Berlin | 03.02.2026 |"
+    assert extract_issued_date(content, "x.pdf")["value"] is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        "| Stand | 03.02.2026 |",
+        "| Date | 03.02.2026 |",
+        "| 03.02.2026 | Betrag |",
+        "| Datum | Ort |\n|---|---|\n| 03.02.2026 | Berlin |",
+        "| Nr | Datum |\n|---|---|\n| 5 | 03.02.2026 |",
+        "| A | B |\n|---|---|\n| x | y |\nBerlin | 03.02.2026",
+        "| Ort | Datum |\n|---|---|\n| Berlin | 03.02.2026 |",
+        "| Zeichen | Datum |\n| :--- | ---: |\n| Mü | 03.02.2026 |",
+        "| Ort | Datum: |\n|---|---|\n| Berlin | 03.02.2026 |",
+        "| Ort | **Datum:** |\n|---|---|\n| Berlin | 03.02.2026 |",
+        "| Ort | **Datum**: |\n|---|---|\n| Berlin | 03.02.2026 |",
+        "| Ort | Datum (TT.MM.JJJJ) |\n|---|---|\n| Berlin | 03.02.2026 |",
+        "| Ort | **Rechnungsdatum (TT.MM.JJJJ):** |\n|---|---|\n| Berlin | 03.02.2026 |",
+        "| Datum (TT.MM.JJJJ) | 03.02.2026 |",
+        "| Datum (TT.MM.JJJJ): | 03.02.2026 |",
+        "Datum (TT.MM.JJJJ): 03.02.2026",
+    ],
+)
+def test_table_cell_date_still_picked(content):
+    assert extract_issued_date(content, "x.pdf")["value"] == _day(2026, 2, 3)
+
+
+@pytest.mark.unit
+def test_date_presence():
+    text = "Geburtsdatum: 12.09.1980\nDatum: 03.02.2026"
+    assert date_presence(_day(2026, 2, 3), text) == "text"
+    assert date_presence(_day(1980, 9, 12), text) == "birthdate"
+    assert date_presence(_day(2001, 1, 1), text) == "absent"

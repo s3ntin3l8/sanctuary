@@ -15,6 +15,7 @@ from app.models.database import Case
 from app.repositories.action_item import ActionItemRepository
 from app.repositories.document import DocumentRepository
 from app.services import case_overview_service
+from app.version import app_version_label
 
 
 class CaseSummary(BaseModel):
@@ -87,10 +88,18 @@ _OVERVIEW_EXCLUDE = {
 def get_case(db: Session, p: McpPrincipal, case_id: str) -> dict[str, Any]:
     case = p.require_case(db, case_id)
     detail = case_overview_service.build_case_detail(
-        db, p.user, case, active_proceeding_id=None, last_visit=None
+        db,
+        p.user,
+        case,
+        active_proceeding_id=None,
+        last_visit=None,
+        can_read=lambda owner_id, case_id: p.can_read_object(
+            db, owner_id=owner_id, case_id=case_id
+        ),
     )
     out = detail.model_dump(mode="json", exclude=_OVERVIEW_EXCLUDE)
     out["case_id"] = out.pop("id")
+    out["app_version"] = app_version_label()
     for view, item in zip(detail.action_items, out["action_items"], strict=True):
         item["due_date"] = iso_date(view.due_date)
     return out

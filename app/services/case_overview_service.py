@@ -21,7 +21,7 @@ from app.models.database import (
     Proceeding,
     User,
 )
-from app.models.enums import ActionItemStatus, BriefState, ClaimStatus, CostStatus
+from app.models.enums import AdvanceFor, BriefState, ClaimStatus, CostStatus
 from app.repositories.claim import ClaimRepository
 from app.schemas.case_detail import (
     BriefStatus,
@@ -36,8 +36,9 @@ from app.schemas.case_detail import (
     InstanceExposure,
     PartyView,
     ProceedingView,
+    ResolutionHint,
 )
-from app.services import access_service, api_token_service
+from app.services import access_service, action_item_service, api_token_service
 from app.services.case_dashboard_service import _PARTY_ROLE_ORDER
 from app.services.case_service import (
     _compute_dormancy_alert,
@@ -45,7 +46,6 @@ from app.services.case_service import (
     build_proceeding_exposure,
 )
 from app.services.intelligence.brief_inputs import brief_inputs_hash
-from app.services.timezone_service import local_day, local_today
 from app.services.triage_bundles import (
     actionable_review_reasons,
     summary_awaits_approval,
@@ -90,7 +90,11 @@ def proceeding_views(db: Session, case_id: str) -> list[ProceedingView]:
 
 
 def case_financial_summary(case: Case, db: Session) -> FinancialsSummary:
-    costs = db.query(LegalCost).filter(LegalCost.case_id == case.id).all()
+    costs = (
+        db.query(LegalCost)
+        .filter(LegalCost.case_id == case.id, LegalCost.dismissed_at.is_(None))
+        .all()
+    )
     return summary_of(costs, case.total_cost_exposure or 0)
 
 
@@ -106,7 +110,9 @@ def summary_of(costs: list[LegalCost], exposure_cents: int) -> FinancialsSummary
 
 
 def action_item_view(
-    a: ActionItem, names: dict[int | None, str] | None = None
+    a: ActionItem,
+    names: dict[int | None, str] | None = None,
+    hints: dict[int, ResolutionHint] | None = None,
 ) -> CaseActionItem:
     return CaseActionItem(
         id=a.id,
@@ -119,10 +125,23 @@ def action_item_view(
         addressee=a.addressee,
         proceeding_id=a.proceeding_id,
         source_document_id=a.source_document_id,
-        is_overdue=a.status == ActionItemStatus.OPEN
-        and a.due_date is not None
-        and local_day(a.due_date) < local_today(),
+        is_overdue=action_item_service.is_past_due(a),
         agent_token_name=(names or {}).get(a.agent_token_id),
+        resolution_hint=(hints or {}).get(a.id),
+    )
+
+
+def hints_for_user(
+    db: Session, user: User, items: list[ActionItem]
+) -> dict[int, ResolutionHint]:
+    """Resolution hints naming only documents ``user`` may see."""
+    visible = access_service.visible_case_ids(db, user)
+    return action_item_service.resolution_hints(
+        db,
+        items,
+        can_read=lambda owner_id, case_id: access_service.can_see_object(
+            user, visible, owner_id=owner_id, case_id=case_id
+        ),
     )
 
 
@@ -179,10 +198,13 @@ def build_case_detail(
     active_proceeding_id: int | None,
     last_visit: datetime | None,
     proceedings: list[ProceedingView] | None = None,
+    can_read: action_item_service.CanRead | None = None,
 ) -> CaseDetail:
     """The case overview scoped to ``active_proceeding_id`` (None = all proceedings).
 
     ``proceedings`` may be passed when the caller already loaded them.
+    ``can_read`` limits the documents a resolution hint may name; a caller
+    narrower than ``user`` (a scoped MCP token) must pass its own.
     """
     procs = proceedings if proceedings is not None else proceeding_views(db, case.id)
     active = active_proceeding_id
@@ -227,6 +249,11 @@ def build_case_detail(
         )
     )
     action_names = api_token_service.token_names(db, (a.agent_token_id for a in items))
+    hints = (
+        hints_for_user(db, user, items)
+        if can_read is None
+        else action_item_service.resolution_hints(db, items, can_read=can_read)
+    )
     detail = CaseDetail(
         id=case.id,
         title=case.title,
@@ -246,7 +273,7 @@ def build_case_detail(
         documents=documents,
         new_doc_count=sum(1 for d in documents if d.is_new),
         last_visit=last_visit,
-        action_items=[action_item_view(a, action_names) for a in items],
+        action_items=[action_item_view(a, action_names, hints) for a in items],
         parties=[
             PartyView(
                 name=str(p.get("name", "")),
@@ -267,8 +294,9 @@ def build_case_detail(
     return detail
 
 
-def cost_row(c: LegalCost) -> CostRow:
+def cost_row(c: LegalCost, counted_in: AdvanceFor | None = None) -> CostRow:
     return CostRow(
+        counted_in=counted_in,
         id=c.id,
         case_id=c.case_id,
         proceeding_id=c.proceeding_id,
@@ -320,7 +348,11 @@ def build_financials(db: Session, case: Case) -> FinancialsView:
                 invoices_own=[cost_row(c) for c in row["invoices_own"]],
                 invoices_court=[cost_row(c) for c in row["invoices_court"]],
                 invoices_opposing=[cost_row(c) for c in row["invoices_opposing"]],
-                invoices_other=[cost_row(c) for c in row["invoices_other"]],
+                invoices_other=[
+                    cost_row(c, row["counted_in"].get(c.id))
+                    for c in row["invoices_other"]
+                ],
+                other_gross=row["other_gross"],
             )
         )
     signals = (

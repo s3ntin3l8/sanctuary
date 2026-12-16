@@ -12,7 +12,7 @@ emitted to the model uses these as its `enum` constraint.
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.enums import (
     CaseStatus,
@@ -57,6 +57,7 @@ _CostDeltaKind = Literal[
     "pkh_denied",
 ]
 _CostDirection = Literal["incoming", "outgoing", "ruling", "none"]
+_CostPayer = Literal["user", "opposing", "other"]
 
 
 class CutJudgment(BaseModel):
@@ -109,6 +110,8 @@ class _NewClaim(BaseModel):
     claim_text: str
     claim_type: ClaimType
     excerpt: str | None = None
+    # Whose statement it is: the document's writer, or one the document reports.
+    asserted_by: Literal["author", "user", "opposing", "third_party"] = "author"
 
 
 class _EvidenceLink(BaseModel):
@@ -175,6 +178,14 @@ class _CostDelta(BaseModel):
     vat_included: bool | None = None
     offsets_signal_id: int | None = None
     due_date: str | None = None
+    payer: _CostPayer | None = None
+
+    @field_validator("payer", mode="before")
+    @classmethod
+    def _known_payer(cls, value: object) -> str | None:
+        """An unreadable payer is "unknown", never a rejected enrichment."""
+        value = value.strip().lower() if isinstance(value, str) else None
+        return value if value in ("user", "opposing", "other") else None
 
 
 class _ManagementSummary(BaseModel):
@@ -259,6 +270,9 @@ class _Relationship(BaseModel):
     relationship_type: _RelationshipType
     confidence: _ConfidenceLevel | None = None
     notes: str | None = None
+    # Optional here so one missing quote does not fail the whole answer; the
+    # detector requires it for ``references`` and ``attaches_as_proof``.
+    quote: str | None = None
 
 
 class RelationshipDetection(BaseModel):

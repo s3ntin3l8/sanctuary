@@ -514,6 +514,15 @@
         "title": "AdminUsersView",
         "type": "object"
       },
+      "AdvanceFor": {
+        "description": "Which fee a ``CostCategory.VORSCHUSS`` row is a part payment of.",
+        "enum": [
+          "lawyer",
+          "court"
+        ],
+        "title": "AdvanceFor",
+        "type": "string"
+      },
       "AgentAccessView": {
         "properties": {
           "mcp_enabled": {
@@ -1743,6 +1752,16 @@
             ],
             "title": "Proceeding Id"
           },
+          "resolution_hint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResolutionHint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_document_id": {
             "anyOf": [
               {
@@ -2678,6 +2697,56 @@
         "title": "ConfirmedCase",
         "type": "object"
       },
+      "ConfirmedProceeding": {
+        "description": "How a proceeding pick came out, for the toast.",
+        "properties": {
+          "az_court": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Az Court"
+          },
+          "filed": {
+            "title": "Filed",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kept_own": {
+            "title": "Kept Own",
+            "type": "integer"
+          },
+          "scope": {
+            "enum": [
+              "document",
+              "bundle"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "az_court",
+          "scope",
+          "filed",
+          "kept_own",
+          "total"
+        ],
+        "title": "ConfirmedProceeding",
+        "type": "object"
+      },
       "ContactCase": {
         "properties": {
           "id": {
@@ -3445,6 +3514,16 @@
           },
           "category": {
             "$ref": "#/components/schemas/CostCategory"
+          },
+          "counted_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdvanceFor"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "due_at": {
             "anyOf": [
@@ -7827,6 +7906,10 @@
             "title": "Opposing Theoretical",
             "type": "number"
           },
+          "other_gross": {
+            "title": "Other Gross",
+            "type": "number"
+          },
           "own_lawyer_gross": {
             "title": "Own Lawyer Gross",
             "type": "number"
@@ -7881,7 +7964,8 @@
           "invoices_own",
           "invoices_court",
           "invoices_opposing",
-          "invoices_other"
+          "invoices_other",
+          "other_gross"
         ],
         "title": "InstanceExposure",
         "type": "object"
@@ -9873,6 +9957,63 @@
         "title": "RelationshipView",
         "type": "object"
       },
+      "ResolutionHint": {
+        "description": "What has happened since an overdue item's date. Information only: the\nitem stays open until the user closes it.",
+        "properties": {
+          "document_date": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Date"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "document_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Title"
+          },
+          "kind": {
+            "enum": [
+              "answered",
+              "event_passed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "late": {
+            "default": false,
+            "title": "Late",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ResolutionHint",
+        "type": "object"
+      },
       "ResolvedReference": {
         "description": "What the document's family supplies on top of what its page says.",
         "properties": {
@@ -10045,6 +10186,17 @@
             ],
             "title": "Document Title"
           },
+          "duplicate_of_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Of Title"
+          },
           "field": {
             "anyOf": [
               {
@@ -10143,6 +10295,7 @@
           "verdict",
           "ai_value",
           "proposed_value",
+          "duplicate_of_title",
           "rationale",
           "cited_excerpt",
           "reviewed_model",
@@ -10168,7 +10321,8 @@
           "cost_signal",
           "entity",
           "ocr_text",
-          "case_brief"
+          "case_brief",
+          "legal_cost"
         ],
         "title": "ReviewTargetKind",
         "type": "string"
@@ -11805,6 +11959,17 @@
             ],
             "title": "Doc Id"
           },
+          "document_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
           "new_case_id": {
             "anyOf": [
               {
@@ -11858,6 +12023,16 @@
           },
           "case": {
             "$ref": "#/components/schemas/ConfirmedCase"
+          },
+          "proceeding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmedProceeding"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -11909,6 +12084,17 @@
           },
           "pipeline_state": {
             "$ref": "#/components/schemas/PipelineState"
+          },
+          "proceeding_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proceeding Id"
           },
           "reference_inherited": {
             "title": "Reference Inherited",
@@ -11970,7 +12156,8 @@
           "sub_group_id",
           "reference_inherited",
           "exhibit_label",
-          "held_for_split"
+          "held_for_split",
+          "proceeding_id"
         ],
         "title": "TriageDocument",
         "type": "object"
@@ -15416,6 +15603,40 @@
       }
     },
     "/api/v1/costs/{cost_id}": {
+      "delete": {
+        "description": "Remove a row from the ledger. An automatic row is only dismissed (so\nre-enrichment does not book it again; ``POST .../restore`` undoes it), a\nmanual one is deleted.",
+        "operationId": "v1_delete_cost_api_v1_costs__cost_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cost_id",
+            "required": true,
+            "schema": {
+              "title": "Cost Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "V1 Delete Cost",
+        "tags": [
+          "costs"
+        ]
+      },
       "patch": {
         "operationId": "v1_update_cost_api_v1_costs__cost_id__patch",
         "parameters": [
@@ -15564,6 +15785,48 @@
           }
         },
         "summary": "V1 Mark Reimbursed",
+        "tags": [
+          "costs"
+        ]
+      }
+    },
+    "/api/v1/costs/{cost_id}/restore": {
+      "post": {
+        "operationId": "v1_restore_removed_cost_api_v1_costs__cost_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cost_id",
+            "required": true,
+            "schema": {
+              "title": "Cost Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "V1 Restore Removed Cost",
         "tags": [
           "costs"
         ]

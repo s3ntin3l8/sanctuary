@@ -15,10 +15,14 @@ from app.models.enums import OriginatorType, ProceedingCourtLevel, ProceedingSta
 from app.services import family_context
 from app.services.ai_config import get_chat_config
 from app.services.content_text import condense_image_descriptions
-from app.services.document_proceeding import set_proceeding, sync_derived_case
+from app.services.document_proceeding import (
+    proceeding_user_set,
+    set_proceeding,
+    sync_derived_case,
+)
 from app.services.ingestion.extractors import (
     EMAIL_HEADER_CONFIDENCE,
-    date_in_text,
+    date_presence,
     extract_internal_id,
     infer_court_level,
     issued_date_is_weak,
@@ -361,6 +365,11 @@ def _apply_proceeding_extraction(
     except ValueError:
         extracted_level = None
 
+    if proceeding_user_set(doc):
+        # A person filed (or cleared) this document's proceeding: neither
+        # match, create, fork nor rename one for it.
+        return "proceeding set by user"
+
     if not doc.proceeding_id:
         existing = None
         if extracted_az:
@@ -432,7 +441,6 @@ def _apply_proceeding_extraction(
     )
     if not current_proc:
         return "proceeding not found"
-
     # A new instance needs a different Aktenzeichen. The court level alone never
     # forks one: the same AZ is the same proceeding, and a level the model
     # misreads (or "other") must not close it and strand its documents.
@@ -611,10 +619,16 @@ def enrich_document_with_ai(doc: Document, summary_data: dict, db: Session) -> N
                 parsed_date = datetime.fromisoformat(raw_date)
             except ValueError:
                 pass
-        if parsed_date is not None:
+        # The model can pick a birth date off a subject line: never stored.
+        presence = (
+            date_presence(parsed_date, doc.content or "")
+            if parsed_date is not None
+            else None
+        )
+        if parsed_date is not None and presence != "birthdate":
             # A date already read from the text outranks one the model cannot
-            # show in it (it can slip a year, or pick a birth date).
-            unverifiable = not date_in_text(parsed_date, doc.content or "")
+            # show in it (it can slip a year).
+            unverifiable = presence == "absent"
             if doc.issued_date is None or not unverifiable:
                 doc.issued_date = parsed_date.replace(tzinfo=UTC)
             else:

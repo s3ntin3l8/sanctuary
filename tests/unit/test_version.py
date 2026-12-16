@@ -50,3 +50,11 @@ def test_blank_env_is_ignored(monkeypatch):
     monkeypatch.setenv("SANCTUARY_VERSION", "")
     monkeypatch.setattr(version, "_manifest_version", lambda: "0.0.0")
     assert version.get_build_info().version == "0.0.0"
+
+
+def test_app_version_label_truncates_full_sha(monkeypatch):
+    # A docker image carries the full 40-char sha, a checkout the short one:
+    # stored and running labels must stay comparable.
+    monkeypatch.setenv("SANCTUARY_VERSION", "1.2.3")
+    monkeypatch.setenv("SANCTUARY_GIT_SHA", "abcdefghi" + "x" * 31)
+    assert version.app_version_label() == "1.2.3+abcdefghi"

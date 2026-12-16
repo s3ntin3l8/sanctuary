@@ -377,6 +377,9 @@ class DocumentPipelineStage(Base):
     model: Mapped[str | None] = mapped_column(String, nullable=True)
     provider: Mapped[str | None] = mapped_column(String, nullable=True)
     prompt_version: Mapped[str | None] = mapped_column(String, nullable=True)
+    # `<version>+<short git sha>` of the build that completed the stage (also for
+    # stages without an AI call). Null = before this was recorded, or unknown.
+    app_version: Mapped[str | None] = mapped_column(String, nullable=True)
 
     document: Mapped[Document] = relationship("Document", back_populates="stage_rows")
 
@@ -1776,6 +1779,10 @@ class LegalCost(Base):
         Float, default=0.0, nullable=True
     )  # Vom Gegner erstattet
 
+    # VORSCHUSS rows only: the fee it is a part payment of (``AdvanceFor``).
+    # NULL = unknown (manual rows), counted on top of the fees.
+    advance_for: Mapped[str | None] = mapped_column(String, nullable=True)
+
     # German-specific metadata
     streitwert: Mapped[float | None] = mapped_column(
         Float, nullable=True
@@ -1815,6 +1822,10 @@ class LegalCost(Base):
     # True once a user paid, reimbursed or edited the row: automatic dedup never
     # removes it (``auto_created`` stays, so it still counts as the invoice's row)
     user_edited: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Set when the user removed an automatic row: it stays as a tombstone so the
+    # next enrichment of its document does not book the invoice again, and every
+    # total, list and reminder leaves it out.
+    dismissed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     ingest_date: Mapped[datetime] = mapped_column(
         DateTime, default=_utcnow, nullable=False

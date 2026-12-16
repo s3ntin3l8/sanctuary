@@ -45,6 +45,7 @@ TargetKind = Literal[
     "entity",
     "ocr_text",
     "case_brief",
+    "legal_cost",
 ]
 
 
@@ -123,6 +124,11 @@ def _require_target(
         p.require_claim(db, row.existing_claim_id, write=True)
     elif kind == ReviewTargetKind.ACTION_ITEM:
         p.require_action_item(db, row.id, write=True)
+    elif kind == ReviewTargetKind.LEGAL_COST:
+        # The row belongs to its own case, wherever its source document sits.
+        p.require_case(db, row.case_id, write=True)
+        if target.document is not None:
+            p.require_document(db, target.document.id, write=True)
     elif target.document is not None:
         p.require_document(db, target.document.id, write=True)
     else:
@@ -277,7 +283,23 @@ def _question(db: Session, p: McpPrincipal, finding_id: int) -> str:
         f"AI value: {_short(finding.ai_value)}",
     ]
     if finding.verdict == ReviewVerdict.DISAGREE:
-        lines.append(f"Proposed: {_short(finding.proposed_value)}")
+        proposed = _short(finding.proposed_value)
+        if view.duplicate_of_title:
+            proposed = f"remove, a duplicate of {_short(view.duplicate_of_title)}"
+        elif finding.field == "existence":
+            # Only legal_cost has this field; say that confirming removes a row.
+            proposed = (
+                "remove from the ledger: not a cost"
+                if finding.proposed_value is None
+                else "remove from the ledger as a duplicate"
+            )
+        elif (
+            finding.target_kind == ReviewTargetKind.LEGAL_COST
+            and finding.field == "due_at"
+            and finding.proposed_value is None
+        ):
+            proposed = "clear the due date"
+        lines.append(f"Proposed: {proposed}")
     if _too_long(finding.ai_value) or _too_long(finding.proposed_value):
         where = (
             f"/document/{finding.document_id}"
@@ -386,6 +408,12 @@ def register(mcp: MCPServer) -> None:
           re-reads the document
         - case_brief (case_id, field: posture | next_move | detected_status):
           the corrected text or case status
+        - legal_cost (target_id = cost id, field: amounts | category | due_at |
+          existence): a booked ledger row the AI made and the user has not
+          edited. amounts: {amount_net, vat_rate} (vat_rate a fraction, 0.19);
+          category: a cost category; due_at: ISO date or null; existence:
+          {duplicate_of: <cost id of the same case>}, or null = not a cost
+          (confirming removes the row)
         Needs a read-write token."""
         return await run(
             ctx,

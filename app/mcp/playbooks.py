@@ -67,7 +67,8 @@ def review_document(document_id: str, document_label: str, hint: str) -> str:
         "Then check the AI's own output for this document the way the "
         "audit_case prompt describes (OCR, filing, originator, relay, tier, "
         "type, summary, relationships, claims, proposals, action items, "
-        "cost signals and booked costs, entities) and record one review_output per item you "
+        "cost signals (cost_signal) and booked costs (legal_cost, by cost_id), "
+        "entities) and record one review_output per item you "
         "checked, agree included, citing the passage.\n\n" + hint
     )
 
@@ -78,9 +79,15 @@ def audit_case(case_id: str, case_label: str, hint: str) -> str:
         "the documents and record your verdict with review_output, once per "
         "item you checked — agree included — so the user sees what was "
         "confirmed as well as what is disputed.\n\n"
-        f"Read sanctuary://case/{case_id}, its truthmap and timeline, and "
-        "open the documents (get_document, read_document_text). Walk the "
-        "pipeline in this order:\n"
+        f"Start with check_case(case_id='{case_id}'): the filing, processing "
+        "and cost problems visible from stored data, as hints to verify. Then "
+        f"call list_document_status(case_id='{case_id}'): one row per "
+        "document with its filing, role, processing state and review reasons "
+        "(follow next_cursor; filter narrows it to no_proceeding, failed, "
+        "unprocessed, held or unconfirmed). Read "
+        f"sanctuary://case/{case_id}, its truthmap and timeline, and open "
+        "single documents (get_document, read_document_text) only where the "
+        "rows or a step below need it. Walk the pipeline in this order:\n"
         "1. OCR flags: pages whose text looks misread (ocr_text).\n"
         "2. Filing, originator and relay: case assignment, sender, "
         "originator_type, court relays (case_assignment, document_field).\n"
@@ -93,7 +100,9 @@ def audit_case(case_id: str, case_label: str, hint: str) -> str:
         "7. Pending evidence and merge proposals "
         "(claim_evidence_proposal, claim_merge_proposal).\n"
         "8. Action items, cost signals and booked costs: an invoice shows its "
-        "ledger row in booked_costs, not as a signal (action_item, cost_signal).\n"
+        "ledger row in booked_costs, not as a signal (action_item, cost_signal; "
+        "for a booked row legal_cost: wrong amounts, category or due date, "
+        "booked twice or not a cost).\n"
         "9. Entities (entity).\n"
         "10. The case brief, including whether it is marked stale "
         "(case_brief).\n\n"
@@ -141,6 +150,15 @@ object; it has one or more proceedings (court levels AG → OLG → BGH), each w
 its own court file number (`az_court`). The case id is the identity; the court \
 file number is context.
 
+**Start with the checks, then the status list.** `check_case` returns the \
+filing, processing and cost problems visible from stored data, as hints to \
+verify. `list_document_status` returns one compact row per document of a case \
+(all tiers): proceeding and `proceeding_source`, \
+printed `az_court`, role, `batch_id`, `parent_id`, processing state, failed \
+stages, `held_for_split`, `confirmed` and `review_reasons`, without summaries \
+or text. Use it to see how a case is filed and processed, and open single \
+documents with `get_document` only where needed.
+
 **Documents are evidence.** Every document carries a significance tier \
 (`critical`, `significant`, `informational`, `administrative`); read the higher \
 tiers first. `list_documents` hides the lower tiers by default.
@@ -150,6 +168,17 @@ Such a relay (`court_relay: true`) names the true author in \
 `attributed_originator`; in every document reference `sender` is that author \
 and `routed_via` the court that delivered it. Exhibits are enclosures of a \
 party's filing and never create deadlines of their own.
+
+**Why a document is filed where it is.** `get_document` returns `family`: the \
+`parent`, the heading court `relay`, what it is an `exhibit_to`, the `members`, \
+and where the case (`case_source`, `case_inherited_from`) and the proceeding \
+(`proceeding_source`) come from. `proceeding_source` is `user` (the user chose \
+it: treat as decided), `own` (the document's printed file number names it), \
+`relay` (the court relay heading the family decided it), `inherited` (another \
+family member is in it) or `unknown` (nothing recorded explains it); it is null \
+without a proceeding, or when the document that explains it is outside this \
+token's scope. Use `family`, not `encloses` relationships, to see what belongs \
+together.
 
 **The Truth Map.** Claims are atomic factual assertions with a status \
 (`asserted`, `contested`, `needs_proof`, `established`, `refuted`) and \
@@ -166,8 +195,11 @@ app or through `resolve_review_finding`, which asks the user in a form.
 **Provenance.** `get_document` shows, per metadata field, the reader's own \
 `confidence` grade and the `source` that set it when recorded (`user_set`, \
 `email_header`, `inherited`, `bea_manifest`); each pipeline stage names the \
-`model` and `prompt_version` behind its output; `get_case` says whether the \
-case brief is `stale`. Treat user-set values as decided.
+`model` and `prompt_version` behind its output, when it ran (`started_at`, \
+`completed_at`) and the `app_version` (`<version>+<git sha>`) that produced it; \
+`get_case` returns the running build as `app_version` to compare with, and \
+says whether the case brief is `stale`. A null `app_version` means "before this \
+was recorded" (or the build was unknown). Treat user-set values as decided.
 
 **Rules.**
 - Cite every statement with the document id, title and date (every reference \

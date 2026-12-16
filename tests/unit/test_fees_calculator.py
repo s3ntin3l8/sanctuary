@@ -1,7 +1,7 @@
 """Tests for the RVG/GKG fee calculator.
 
-Golden values are derived from the statutory RVG Anlage 2 (2021) table and
-published Gebührentabellen. All EUR amounts.
+Expected table values follow § 13 RVG and § 34 GKG as amended by BGBl. 2025 I
+Nr. 109. All EUR amounts.
 """
 
 import pytest
@@ -13,10 +13,15 @@ from app.services.fees.calculator import (
     default_allocation,
     lawyer_fees,
 )
+from app.services.fees.gkg_table import (
+    FamilyMatter,
+    family_matter,
+    lookup_court_base_fee,
+)
 from app.services.fees.rvg_table import lookup_base_fee
 
 # ---------------------------------------------------------------------------
-# RVG table lookups
+# Fee table lookups
 # ---------------------------------------------------------------------------
 
 
@@ -24,15 +29,24 @@ from app.services.fees.rvg_table import lookup_base_fee
 @pytest.mark.parametrize(
     "streitwert,expected_base",
     [
-        (500, 49.00),
-        (499, 49.00),  # rounds up to first bracket
-        (1_000, 88.00),
-        (3_000, 222.00),
-        (10_000, 614.00),
-        (25_000, 1_004.00),
-        (50_000, 1_719.00),
-        (200_000, 4_299.00),
-        (500_000, 8_159.00),
+        (1, 51.50),
+        (500, 51.50),
+        (500.01, 93.00),  # one step started
+        (2_000, 176.00),
+        (2_001, 235.50),
+        (10_000, 652.00),
+        (10_001, 707.00),
+        (19_000, 817.00),
+        (25_000, 927.00),
+        (25_001, 1_013.00),
+        (50_000, 1_357.00),
+        (50_001, 1_456.50),
+        (200_000, 2_352.00),
+        (200_001, 2_492.00),
+        (500_000, 3_752.00),
+        (500_001, 3_927.00),
+        (550_000, 3_927.00),
+        (550_001, 4_102.00),
     ],
 )
 def test_rvg_table_lookup(streitwert, expected_base):
@@ -40,17 +54,39 @@ def test_rvg_table_lookup(streitwert, expected_base):
 
 
 @pytest.mark.unit
-def test_rvg_table_above_500k():
-    # 501_000: 1 commenced thousand above 500K → 8_159 + 4.15 = 8_163.15
-    assert lookup_base_fee(501_000) == pytest.approx(8_163.15, abs=0.01)
-    # 510_000: 10 commenced thousands → 8_159 + 10×4.15 = 8_200.50
-    assert lookup_base_fee(510_000) == pytest.approx(8_200.50, abs=0.01)
+@pytest.mark.parametrize(
+    "streitwert,expected_base",
+    [
+        (1, 40.00),
+        (500, 40.00),
+        (500.01, 61.00),
+        (2_000, 103.00),
+        (2_001, 125.50),
+        (10_000, 283.00),
+        (10_001, 313.50),
+        (19_000, 374.50),
+        (25_000, 435.50),
+        (25_001, 476.00),
+        (50_000, 638.00),
+        (50_001, 778.00),
+        (200_000, 2_038.00),
+        (200_001, 2_248.00),
+        (500_000, 4_138.00),
+        (500_001, 4_348.00),
+        (550_000, 4_348.00),
+        (550_001, 4_558.00),
+    ],
+)
+def test_court_table_lookup(streitwert, expected_base):
+    assert lookup_court_base_fee(streitwert) == expected_base
 
 
 @pytest.mark.unit
-def test_rvg_table_rejects_zero():
+@pytest.mark.parametrize("lookup", [lookup_base_fee, lookup_court_base_fee])
+@pytest.mark.parametrize("streitwert", [0, -1])
+def test_fee_tables_reject_non_positive(lookup, streitwert):
     with pytest.raises(ValueError):
-        lookup_base_fee(0)
+        lookup(streitwert)
 
 
 # ---------------------------------------------------------------------------
@@ -61,37 +97,36 @@ def test_rvg_table_rejects_zero():
 @pytest.mark.unit
 def test_lawyer_fees_ag_3000():
     # Streitwert €3 000, AG first instance
-    # base = 222.00; 1.3×222 = 288.60; 1.2×222 = 266.40; auslagen = 20.00
-    # net = 288.60 + 266.40 + 20.00 = 575.00; gross = 575.00 × 1.19 = 684.25
+    # base = 235.50; 1.3×235.50 = 306.15; 1.2×235.50 = 282.60; auslagen = 20.00
+    # net = 608.75; gross = 608.75 × 1.19 = 724.41
     result = lawyer_fees(3_000, ProceedingCourtLevel.AG)
-    assert result["net"] == pytest.approx(575.00, abs=0.01)
-    assert result["gross"] == pytest.approx(684.25, abs=0.01)
+    assert result["net"] == pytest.approx(608.75, abs=0.01)
+    assert result["gross"] == pytest.approx(724.41, abs=0.01)
 
 
 @pytest.mark.unit
 def test_lawyer_fees_ag_10000():
-    # base = 614.00; 1.3×614 = 798.20; 1.2×614 = 736.80; net = 1555.00
-    # gross = 1555.00 × 1.19 = 1850.45
+    # base = 652.00; 1.3×652 = 847.60; 1.2×652 = 782.40; net = 1650.00
+    # gross = 1650.00 × 1.19 = 1963.50
     result = lawyer_fees(10_000, ProceedingCourtLevel.AG)
-    assert result["net"] == pytest.approx(1_555.00, abs=0.01)
-    assert result["gross"] == pytest.approx(1_850.45, abs=0.01)
+    assert result["net"] == pytest.approx(1_650.00, abs=0.01)
+    assert result["gross"] == pytest.approx(1_963.50, abs=0.01)
 
 
 @pytest.mark.unit
 def test_lawyer_fees_olg_10000():
-    # OLG: Verfahren factor 1.6, Termin 1.2
-    # 1.6×614 = 982.40; 1.2×614 = 736.80; net = 982.40 + 736.80 + 20 = 1739.20
-    # gross = 1739.20 × 1.19 = 2069.65 (rounded)
+    # OLG: 1.6×652 = 1043.20; 1.2×652 = 782.40; net = 1845.60
+    # gross = 1845.60 × 1.19 = 2196.26 (rounded)
     result = lawyer_fees(10_000, ProceedingCourtLevel.OLG)
-    assert result["net"] == pytest.approx(1_739.20, abs=0.01)
-    assert result["gross"] == pytest.approx(2_069.65, abs=0.01)
+    assert result["net"] == pytest.approx(1_845.60, abs=0.01)
+    assert result["gross"] == pytest.approx(2_196.26, abs=0.01)
 
 
 @pytest.mark.unit
 def test_lawyer_fees_breakdown_keys():
     result = lawyer_fees(10_000, ProceedingCourtLevel.AG)
     bd = result["breakdown"]
-    assert bd["base_fee"] == 614.00
+    assert bd["base_fee"] == 652.00
     assert bd["verfahren_factor"] == 1.3
     assert bd["termin_factor"] == 1.2
     assert bd["auslagen"] == 20.0
@@ -103,41 +138,67 @@ def test_lawyer_fees_breakdown_keys():
 
 
 @pytest.mark.unit
-def test_court_fees_ag_3000():
-    # base 222.00 × 3.0 = 666.00
-    assert court_fees(3_000, ProceedingCourtLevel.AG) == pytest.approx(666.00, abs=0.01)
+@pytest.mark.parametrize(
+    "court_level,expected",
+    [
+        (ProceedingCourtLevel.AG, 849.00),  # 283 × 3.0
+        (ProceedingCourtLevel.LG, 849.00),
+        (ProceedingCourtLevel.OLG, 1_132.00),  # × 4.0
+        (ProceedingCourtLevel.BGH, 1_415.00),  # × 5.0
+    ],
+)
+def test_court_fees_civil(court_level, expected):
+    assert court_fees(10_000, court_level) == expected
 
 
 @pytest.mark.unit
-def test_court_fees_ag_10000():
-    # base 614.00 × 3.0 = 1842.00
-    assert court_fees(10_000, ProceedingCourtLevel.AG) == pytest.approx(
-        1_842.00, abs=0.01
-    )
+def test_court_fees_civil_ignores_subject_matter():
+    assert court_fees(10_000, ProceedingCourtLevel.AG, False, "Umgang") == 849.00
 
 
 @pytest.mark.unit
-def test_court_fees_olg_10000():
-    # base 614.00 × 4.0 = 2456.00
-    assert court_fees(10_000, ProceedingCourtLevel.OLG) == pytest.approx(
-        2_456.00, abs=0.01
-    )
+@pytest.mark.parametrize(
+    "subject_matter,first,appeal",
+    [
+        ("Ehescheidung", 2.0, 3.0),
+        ("Ehesache", 2.0, 3.0),
+        ("Kindesunterhalt", 3.0, 4.0),
+        ("Güterrecht", 3.0, 4.0),
+        ("Zugewinnausgleich", 3.0, 4.0),
+        ("§ 1671 BGB — Elterliche Sorge", 0.5, 1.0),
+        ("Umgangsrecht", 0.5, 1.0),
+        ("Kindschaftssache", 0.5, 1.0),
+        ("Gewaltschutz", 2.0, 3.0),
+        (None, 2.0, 3.0),
+    ],
+)
+def test_court_fees_family_factor_follows_matter(subject_matter, first, appeal):
+    base = 283.00  # court table at 10 000
+    for level, factor in (
+        (ProceedingCourtLevel.AG, first),
+        (ProceedingCourtLevel.OLG, appeal),
+        (ProceedingCourtLevel.BGH, 3.0),
+    ):
+        fee = court_fees(10_000, level, True, subject_matter)
+        assert fee == pytest.approx(base * factor), level
 
 
 @pytest.mark.unit
-def test_court_fees_bgh_10000():
-    # base 614.00 × 5.0 = 3070.00
-    assert court_fees(10_000, ProceedingCourtLevel.BGH) == pytest.approx(
-        3_070.00, abs=0.01
-    )
-
-
-@pytest.mark.unit
-def test_court_fees_family_ag():
-    # Family AG: factor 2.0 (FamGKG)
-    assert court_fees(3_000, ProceedingCourtLevel.AG, family_law=True) == pytest.approx(
-        444.00, abs=0.01
-    )
+@pytest.mark.parametrize(
+    "subject_matter,matter",
+    [
+        ("Scheidung", FamilyMatter.DIVORCE),
+        ("UNTERHALT", FamilyMatter.DISPUTE),
+        ("güterrechtliche Ansprüche", FamilyMatter.DISPUTE),
+        ("Sorgerechtsregelung", FamilyMatter.CHILD),
+        ("Kostenentscheidung", FamilyMatter.OTHER),
+        ("Vorsorgevollmacht", FamilyMatter.OTHER),
+        ("Versorgungsausgleich", FamilyMatter.OTHER),
+        ("", FamilyMatter.OTHER),
+    ],
+)
+def test_family_matter(subject_matter, matter):
+    assert family_matter(subject_matter) is matter
 
 
 # ---------------------------------------------------------------------------
@@ -184,7 +245,7 @@ def test_allocation_from_ruling_shared():
         {"own": 0.75, "opposing": 0.25, "client_role": "shared"}
     )
     assert alloc["own_court_share"] == pytest.approx(0.75)
-    assert alloc["own_opposing_share"] == pytest.approx(0.25)
+    assert alloc["own_opposing_share"] == pytest.approx(0.75)
     assert alloc["source"] == "ruling_shared"
 
 
@@ -192,8 +253,22 @@ def test_allocation_from_ruling_shared():
 def test_allocation_from_ruling_split_legacy():
     alloc = allocation_from_ruling({"own": 0.75, "opposing": 0.25})
     assert alloc["own_court_share"] == pytest.approx(0.75)
-    assert alloc["own_opposing_share"] == pytest.approx(0.25)
+    assert alloc["own_opposing_share"] == pytest.approx(0.75)
     assert alloc["source"] == "ruling_split"
+
+
+@pytest.mark.unit
+def test_allocation_from_ruling_split_only_opposing():
+    alloc = allocation_from_ruling({"opposing": 0.8})
+    assert alloc["own_court_share"] == pytest.approx(0.2)
+    assert alloc["own_opposing_share"] == pytest.approx(0.2)
+
+
+@pytest.mark.unit
+def test_allocation_from_ruling_role_without_fractions():
+    alloc = allocation_from_ruling({"client_role": "winner"})
+    assert alloc["own_court_share"] == 0.5
+    assert alloc["own_opposing_share"] == 0.0
 
 
 @pytest.mark.unit

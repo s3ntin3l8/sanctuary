@@ -10,6 +10,7 @@ from app.core.db_locks import COSTS_NS, advisory_xact_lock
 from app.core.timezone import ensure_utc, now_utc
 from app.models.database import CostSignal, Document, LegalCost
 from app.models.enums import (
+    AdvanceFor,
     CostCategory,
     CostSignalType,
     CostStatus,
@@ -27,6 +28,11 @@ _KIND_TO_CATEGORY: dict[str, tuple[CostCategory, float]] = {
     "invoice_court": (CostCategory.GERICHTSKOSTEN, 0.0),
     "vorschuss_lawyer": (CostCategory.VORSCHUSS, 0.19),
     "vorschuss_court": (CostCategory.VORSCHUSS, 0.0),
+}
+
+_KIND_TO_ADVANCE_FOR: dict[str, AdvanceFor] = {
+    "vorschuss_lawyer": AdvanceFor.LAWYER,
+    "vorschuss_court": AdvanceFor.COURT,
 }
 
 # Non-cost metadata signals — promote to CostSignal rows (sibling table).
@@ -118,14 +124,30 @@ def materialize_cost_signal(
     """Dispatch a cost_delta dict to LegalCost (invoice/vorschuss) or CostSignal (others).
 
     The single materialisation entry point. Returns the created/updated row, or
-    None for unknown kinds. Idempotent per (source_document_id, kind).
+    None for unknown kinds, and for a payment the document asks of somebody
+    other than the user. Idempotent per (source_document_id, kind).
     """
     kind = cost_delta.get("kind", "")
     if kind in _KIND_TO_CATEGORY:
+        if cost_delta.get("payer") in ("opposing", "other"):
+            _remove_untouched_row(doc, db)
+            return None
         return _ensure_ledger_row(doc, cost_delta, db)
     if kind in _KIND_TO_SIGNAL_TYPE:
         return _ensure_cost_signal(doc, cost_delta, db)
     return None
+
+
+def _remove_untouched_row(doc: Document, db: Session) -> None:
+    """The user's side is not asked to pay: drop the row an earlier run booked
+    for this document, unless somebody has worked on it or removed it."""
+    _lock_family(doc, db)
+    for row in db.query(LegalCost).filter(LegalCost.source_document_id == doc.id):
+        if row.dismissed_at is None and _is_untouched_auto_row(row):
+            # Deleted, not dismissed: a later run may resolve the payer to the
+            # user. The FK clears offset links that pointed at it.
+            db.delete(row)
+    db.flush()
 
 
 def _amount_printed(text: str | None, amount: float) -> bool:
@@ -176,6 +198,7 @@ def _ensure_ledger_row(
         return None
 
     category, default_vat = _KIND_TO_CATEGORY[kind]
+    advance_for = _KIND_TO_ADVANCE_FOR.get(kind)
     amount = cost_delta.get("amount")
     if amount is None:
         return None
@@ -202,12 +225,16 @@ def _ensure_ledger_row(
     existing = (
         db.query(LegalCost).filter(LegalCost.source_document_id == doc.id).first()
     )
+    if existing and existing.dismissed_at is not None:
+        # The user removed this row: it stays removed, and no second one is booked.
+        return existing
     if existing:
         was_untouched = _is_untouched_auto_row(existing)
         existing.amount_net = amount_net
         existing.amount_gross = amount_gross
         existing.vat_rate = default_vat
         existing.category = category
+        existing.advance_for = advance_for
         # Only fill what is empty: a proceeding or date the user set stays.
         if existing.proceeding_id is None:
             existing.proceeding_id = doc.proceeding_id
@@ -229,18 +256,25 @@ def _ensure_ledger_row(
             _fold_cover_rows(doc, existing, db)
         return existing
 
+    probe = _Probe(
+        category=category, amount_gross=amount_gross, advance_for=advance_for
+    )
     if doc.role == DocumentRole.COVER_LETTER:
-        # The cover letter repeats what its enclosure already booked.
-        twin = _enclosure_row_twin(
-            doc, _Probe(category=category, amount_gross=amount_gross), db
-        )
+        # The cover letter repeats (part of) what its enclosure already booked.
+        twin = _enclosure_row_twin(doc, probe, db)
         if twin is not None:
             return twin
+
+    # A sibling's row for this invoice was removed: it stays removed.
+    tombstone = _family_tombstone(doc, probe, db)
+    if tombstone is not None:
+        return tombstone
 
     row = LegalCost(
         case_id=doc.case_id,
         proceeding_id=doc.proceeding_id,
         category=category,
+        advance_for=advance_for,
         title=cost_delta.get("description") or doc.title or f"{kind} (auto)",
         rvg_position=None,
         amount_net=amount_net,
@@ -278,10 +312,23 @@ def _ensure_ledger_row(
 class _Probe:
     category: CostCategory
     amount_gross: float
+    advance_for: AdvanceFor | None
 
 
 def _same_amount(a: float | None, b: float | None) -> bool:
     return round(a or 0.0, 2) == round(b or 0.0, 2)
+
+
+def _same_kind(a: LegalCost | _Probe, b: LegalCost | _Probe) -> bool:
+    """Same category; advances must also pay towards the same fee."""
+    return a.category == b.category and (
+        a.category != CostCategory.VORSCHUSS or a.advance_for == b.advance_for
+    )
+
+
+def _same_booking(a: LegalCost | _Probe, b: LegalCost | _Probe) -> bool:
+    """Same kind of cost and the same gross amount."""
+    return _same_kind(a, b) and _same_amount(a.amount_gross, b.amount_gross)
 
 
 def _is_untouched_auto_row(row: LegalCost) -> bool:
@@ -295,15 +342,19 @@ def _is_untouched_auto_row(row: LegalCost) -> bool:
     )
 
 
-def _family_rows(doc: Document, db: Session, *, cover: bool) -> list[LegalCost]:
-    """Automatic rows of the family's cover letters (cover=True) or of its
-    other documents (cover=False), excluding ``doc`` itself."""
+def _family_rows(
+    doc: Document, db: Session, *, cover: bool | None, dismissed: bool = False
+) -> list[LegalCost]:
+    """Live automatic rows (``dismissed=True``: removed ones) of the family's
+    cover letters (cover=True), of its other documents (cover=False) or of
+    both (cover=None), excluding ``doc`` itself."""
     from app.services.family_context import family_members
 
     ids = [
         m.id
         for m in family_members(db, doc)
-        if m.id != doc.id and (m.role == DocumentRole.COVER_LETTER) == cover
+        if m.id != doc.id
+        and (cover is None or (m.role == DocumentRole.COVER_LETTER) == cover)
     ]
     if not ids:
         return []
@@ -312,22 +363,53 @@ def _family_rows(doc: Document, db: Session, *, cover: bool) -> list[LegalCost]:
         .filter(
             LegalCost.source_document_id.in_(ids),
             LegalCost.auto_created.is_(True),
+            LegalCost.dismissed_at.is_not(None)
+            if dismissed
+            else LegalCost.dismissed_at.is_(None),
         )
         .order_by(LegalCost.id)
         .all()
     )
 
 
+def _repeats_bill(cover: Document, part: LegalCost | _Probe, bill: LegalCost) -> bool:
+    """True when ``part``, booked from the cover letter ``cover``, asks for what
+    ``bill`` already books: the same gross amount, or part of a higher one that
+    the cover letter prints."""
+    if not _same_kind(part, bill):
+        return False
+    if _same_amount(part.amount_gross, bill.amount_gross):
+        return True
+    return (bill.amount_gross or 0.0) > (part.amount_gross or 0.0) and _amount_printed(
+        cover.content, bill.amount_gross
+    )
+
+
+def _family_tombstone(
+    doc: Document, row: LegalCost | _Probe, db: Session
+) -> LegalCost | None:
+    """A removed automatic row of the family booking what ``row`` would: the
+    user took this invoice out of the ledger, so no sibling books it again, and
+    no cover letter books part of a removed enclosed bill (``_repeats_bill``)."""
+    for other in _family_rows(doc, db, cover=None, dismissed=True):
+        if _same_booking(other, row):
+            return other
+    if doc.role != DocumentRole.COVER_LETTER:
+        return None
+    enclosed = _family_rows(doc, db, cover=False, dismissed=True)
+    return next((o for o in enclosed if _repeats_bill(doc, row, o)), None)
+
+
 def _enclosure_row_twin(
     doc: Document, row: LegalCost | _Probe, db: Session
 ) -> LegalCost | None:
-    """An enclosure's automatic row with the cover letter's category and gross."""
-    for other in _family_rows(doc, db, cover=False):
-        if other.category == row.category and _same_amount(
-            other.amount_gross, row.amount_gross
-        ):
+    """The enclosure's automatic row that already books what the cover letter
+    ``doc`` asks for: an equal amount first, else a printed higher one."""
+    others = _family_rows(doc, db, cover=False)
+    for other in others:
+        if _same_booking(other, row):
             return other
-    return None
+    return next((o for o in others if _repeats_bill(doc, row, o)), None)
 
 
 def _lock_family(doc: Document, db: Session) -> None:
@@ -365,11 +447,10 @@ def _fold_cover_row(
 
 def _fold_cover_rows(doc: Document, kept: LegalCost, db: Session) -> None:
     """``kept`` belongs to an enclosure: drop the family's cover-letter rows
-    that book the same category and gross amount."""
+    that ask for all or part of it (see ``_repeats_bill``)."""
     for cover_row in _family_rows(doc, db, cover=True):
-        if cover_row.category == kept.category and _same_amount(
-            cover_row.amount_gross, kept.amount_gross
-        ):
+        cover = db.get(Document, cover_row.source_document_id)
+        if cover is not None and _repeats_bill(cover, cover_row, kept):
             _fold_cover_row(cover_row, kept, db)
 
 
@@ -460,6 +541,70 @@ def _ensure_cost_signal(
     db.add(row)
     db.flush()
     return row
+
+
+def gross_amount(amount_net: float | None, vat_rate: float | None) -> float:
+    return round((amount_net or 0) * (1 + (vat_rate or 0)), 2)
+
+
+def update_cost(db: Session, cost: LegalCost, data: dict) -> None:
+    """Apply a user's edit (``PATCH /costs/{id}``, or a confirmed second-opinion
+    finding) to a ledger row; the caller commits and recomputes the exposure.
+
+    ``None`` leaves a field alone, except on the nullable ones, where a present
+    key clears the value."""
+    # A user edit makes the row theirs: automatic dedup never removes it.
+    cost.user_edited = True
+    if (title := data.get("title")) is not None:
+        cost.title = title.strip() or cost.title
+    if (category := data.get("category")) is not None:
+        cost.category = category
+    if (amount_net := data.get("amount_net")) is not None:
+        cost.amount_net = amount_net
+    if (vat_rate := data.get("vat_rate")) is not None:
+        cost.vat_rate = vat_rate
+    if amount_net is not None or vat_rate is not None:
+        cost.amount_gross = gross_amount(cost.amount_net, cost.vat_rate)
+    if (amount_paid := data.get("amount_paid")) is not None:
+        cost.amount_paid = amount_paid
+    if (amount_reimbursed := data.get("amount_reimbursed")) is not None:
+        cost.amount_reimbursed = amount_reimbursed
+    if amount_paid is not None or amount_reimbursed is not None:
+        _derive_status(cost)
+    if (status := data.get("status")) is not None:
+        # An explicit status wins over the one derived from the amounts.
+        cost.status = status
+    if (is_reimbursable := data.get("is_reimbursable")) is not None:
+        cost.is_reimbursable = is_reimbursable
+    for field in ("streitwert", "gebuehren_faktor", "issued_at", "due_at", "notes"):
+        if field in data:
+            setattr(cost, field, data[field])
+    db.flush()
+
+
+def remove_cost(db: Session, cost: LegalCost) -> None:
+    """Take a row out of the ledger; the caller commits.
+
+    An automatic row is kept with ``dismissed_at`` so re-enrichment of its
+    document does not book it again; a manual row is deleted. Offset links that
+    point at the row are cleared either way."""
+    db.query(LegalCost).filter(LegalCost.offsets_cost_id == cost.id).update(
+        {LegalCost.offsets_cost_id: None}, synchronize_session="fetch"
+    )
+    if cost.auto_created:
+        cost.dismissed_at = now_utc()
+        db.flush()
+    else:
+        db.delete(cost)
+        db.flush()
+
+
+def restore_cost(db: Session, cost: LegalCost) -> None:
+    """Bring a removed automatic row back; the caller commits."""
+    cost.dismissed_at = None
+    # Restoring is a user decision: automatic dedup never removes the row.
+    cost.user_edited = True
+    db.flush()
 
 
 SETTLED_STATUSES = (CostStatus.BEZAHLT, CostStatus.ERSTATTET)
@@ -737,6 +882,16 @@ def needs_role_detection(allocation: dict | None) -> bool:
 
 
 _ROLE_SHAPE_KEYS = ("loser", "each_own", "own", "opposing")
+
+
+def has_single_winner(allocation: dict | None) -> bool:
+    """True for a ruling one side wins: it names a loser, or no shape at all (it
+    is empty, or only carries a role), as opposed to an explicit
+    ``own``/``opposing`` split or ``each_own``."""
+    alloc = allocation or {}
+    if alloc.get("each_own") or alloc.get("client_role") in ("shared", "each_own"):
+        return False
+    return "loser" in alloc or not any(key in alloc for key in _ROLE_SHAPE_KEYS)
 
 
 def _keep_role_decisions(old: dict | None, new: dict | None) -> dict | None:

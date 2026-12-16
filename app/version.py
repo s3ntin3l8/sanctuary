@@ -68,3 +68,15 @@ def get_build_info() -> BuildInfo:
         or _git("log", "-1", "--format=%cI")
         or UNKNOWN,
     )
+
+
+def app_version_label() -> str | None:
+    """``<version>+<short git sha>`` of the running build; an unknown part is left
+    out and None when both are unknown."""
+    info = get_build_info()
+    version = None if info.version == UNKNOWN else info.version
+    # The image carries the full sha, a checkout the short one: always 9 chars.
+    sha = None if info.git_sha == UNKNOWN else info.git_sha[:9]
+    if version and sha:
+        return f"{version}+{sha}"
+    return version or sha

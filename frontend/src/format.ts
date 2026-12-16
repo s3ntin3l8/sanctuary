@@ -5,6 +5,16 @@ export function formatEur(amount: number) {
   return `€${eur.format(amount)}`
 }
 
+const eurCents = new Intl.NumberFormat('en-GB', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
+/** "€18,450.00", where the cents matter. */
+export function formatEurExact(amount: number) {
+  return `€${eurCents.format(amount)}`
+}
+
 /** "€195.5k" for KPI tiles. */
 export function formatEurCompact(amount: number) {
   if (amount >= 1000) return `€${(amount / 1000).toFixed(1).replace(/\.0$/, '')}k`

@@ -30,6 +30,9 @@ class _TestSchema(BaseModel):
     appeal_deadline_days: int | None = None
 
 
+# Lifts a stub pass-1 text over the length below which pass 2 reads the document.
+_PAD = " and the reasoning goes on" * 10
+
 # Alias used throughout this file
 ProceedingExtraction = _TestSchema
 
@@ -112,11 +115,12 @@ def test_two_pass_makes_two_stream_calls_with_correct_schema_split(patched_provi
             }
         )
         if debug_label.endswith("-p1"):
-            return ("Analysis: this is a court letter from AG Hamburg.", "")
+            return ("Analysis: this is a court letter from AG Hamburg.", "", False)
         return (
             '{"is_court_document": true, "court_level": "ag", "court_name": null, '
             '"az_court": null, "subject_matter": null, "appeal_deadline_days": null}',
             "",
+            False,
         )
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
@@ -159,8 +163,8 @@ def test_two_pass_embeds_pass1_output_in_pass2_user_prompt(patched_provider):
     ):
         calls.append({"label": debug_label, "user_prompt": params["json"]["prompt"]})
         if debug_label.endswith("-p1"):
-            return ("DEEP_ANALYSIS_TOKEN", "")
-        return ('{"is_court_document": false}', "")
+            return ("DEEP_ANALYSIS_TOKEN" + _PAD, "", False)
+        return ('{"is_court_document": false}', "", False)
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
         _ai_call.call_json_ai(
@@ -200,8 +204,8 @@ def test_two_pass_promotes_pass1_thinking_when_response_empty(patched_provider):
     ):
         calls.append({"label": debug_label, "user_prompt": params["json"]["prompt"]})
         if debug_label.endswith("-p1"):
-            return ("", "REASONING_FROM_THINKING_CHANNEL")
-        return ('{"is_court_document": true}', "")
+            return ("", "REASONING_FROM_THINKING_CHANNEL" + _PAD, False)
+        return ('{"is_court_document": true}', "", False)
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
         _ai_call.call_json_ai(
@@ -237,8 +241,8 @@ def test_two_pass_skips_analysis_block_when_pass1_truly_empty(patched_provider):
     ):
         calls.append({"label": debug_label, "user_prompt": params["json"]["prompt"]})
         if debug_label.endswith("-p1"):
-            return ("", "")
-        return ('{"is_court_document": true}', "")
+            return ("", "", False)
+        return ('{"is_court_document": true}', "", False)
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
         _ai_call.call_json_ai(
@@ -276,12 +280,12 @@ def test_two_pass_pass2_empty_triggers_retry(patched_provider):
     ):
         if debug_label.endswith("-p1"):
             call_count["p1"] += 1
-            return ("Some analysis", "")
+            return ("Some analysis", "", False)
         # pass 2: first call returns empty; second (the retry) succeeds
         call_count["p2"] += 1
         if call_count["p2"] == 1:
-            return ("", "")
-        return (second_p2_response, "")
+            return ("", "", False)
+        return (second_p2_response, "", False)
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
         result = _ai_call.call_json_ai(
@@ -498,13 +502,13 @@ def test_two_pass_watchdog_drain_short_circuits_retry(patched_provider):
     ):
         if debug_label.endswith("-p1"):
             call_count["p1"] += 1
-            return ("Some analysis", "")
+            return ("Some analysis", "", False)
         # Pass 2: empty response, but massive thinking — the watchdog-drain
         # signature. Must NOT trigger the suppress_thinking retry.
         call_count["p2"] += 1
         # Long-thinking with NO json brace, so the channel-promotion at
         # _ai_call.py:769-782 doesn't kick in either.
-        return ("", "x" * (_ai_call._THINK_WATCHDOG_CHARS + 1000))
+        return ("", "x" * (_ai_call._THINK_WATCHDOG_CHARS + 1000), False)
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
         with pytest.raises(ValueError, match="Thinking-loop trap"):
@@ -541,7 +545,7 @@ def test_single_pass_unchanged(patched_provider):
         capture=False,
     ):
         calls.append(debug_label)
-        return ('{"is_court_document": true}', "")
+        return ('{"is_court_document": true}', "", False)
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
         result = _ai_call.call_json_ai(
@@ -583,8 +587,8 @@ def test_pass1_user_prompt_asks_for_final_json(patched_provider):
     ):
         seen_prompts[debug_label] = params["json"]["prompt"]
         if debug_label.endswith("-p1"):
-            return ("Analysis prose only.", "")
-        return ('{"is_court_document": true}', "")
+            return ("Analysis prose only.", "", False)
+        return ('{"is_court_document": true}', "", False)
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
         _ai_call.call_json_ai(
@@ -625,8 +629,8 @@ def test_pass1_inherits_caller_max_tokens_by_default(patched_provider):
     ):
         seen_max_tokens[debug_label] = params["json"]["options"].get("max_tokens")
         if debug_label.endswith("-p1"):
-            return ("Analysis", "")
-        return ('{"is_court_document": true}', "")
+            return ("Analysis", "", False)
+        return ('{"is_court_document": true}', "", False)
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
         _ai_call.call_json_ai(
@@ -663,8 +667,8 @@ def test_pass1_max_tokens_caps_max_tokens(patched_provider):
     ):
         seen_max_tokens[debug_label] = params["json"]["options"].get("max_tokens")
         if debug_label.endswith("-p1"):
-            return ("Analysis", "")
-        return ('{"is_court_document": true}', "")
+            return ("Analysis", "", False)
+        return ('{"is_court_document": true}', "", False)
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
         _ai_call.call_json_ai(
@@ -849,9 +853,10 @@ def test_pass1_json_promotion_skips_pass2(patched_provider):
                 '"court_name": "AG Hamburg", "az_court": null, '
                 '"subject_matter": null, "appeal_deadline_days": null}\n```',
                 "",
+                False,
             )
         # Pass-2 should never run; if it does, the test will detect it.
-        return ('{"is_court_document": false}', "")
+        return ('{"is_court_document": false}', "", False)
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
         result = _ai_call.call_json_ai(
@@ -896,8 +901,9 @@ def test_pass1_json_promotion_from_thinking_channel(patched_provider):
                 'Analysis is here.\n```json\n{"is_court_document": true, '
                 '"court_level": "ag", "court_name": null, "az_court": null, '
                 '"subject_matter": null, "appeal_deadline_days": null}\n```',
+                False,
             )
-        return ('{"is_court_document": false}', "")
+        return ('{"is_court_document": false}', "", False)
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
         result = _ai_call.call_json_ai(
@@ -932,11 +938,12 @@ def test_pass1_json_promotion_falls_through_on_malformed(patched_provider):
     ):
         calls.append(debug_label)
         if debug_label.endswith("-p1"):
-            return ("Analysis without any JSON block.", "")
+            return ("Analysis without any JSON block.", "", False)
         return (
             '{"is_court_document": true, "court_level": "ag", "court_name": null, '
             '"az_court": null, "subject_matter": null, "appeal_deadline_days": null}',
             "",
+            False,
         )
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
@@ -979,11 +986,13 @@ def test_pass1_json_promotion_falls_through_on_schema_mismatch(patched_provider)
                 '```json\n{"is_court_document": true, '
                 '"appeal_deadline_days": "not_a_number"}\n```',
                 "",
+                False,
             )
         return (
             '{"is_court_document": true, "court_level": "ag", "court_name": null, '
             '"az_court": null, "subject_matter": null, "appeal_deadline_days": null}',
             "",
+            False,
         )
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
@@ -1034,12 +1043,14 @@ def test_pass1_json_promotion_phase1_falls_through_when_originator_type_none(
             return (
                 '```json\n{"sender": "Some Lawyer", "is_court_document": false}\n```',
                 "",
+                False,
             )
         # Pass-2 returns the proper answer with originator_type set.
         return (
             '{"sender": "Some Lawyer", "is_court_document": false, '
             '"originator_type": "own"}',
             "",
+            False,
         )
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
@@ -1090,9 +1101,10 @@ def test_pass1_json_promotion_phase1_succeeds_when_originator_type_set(
                 '"is_court_document": false, '
                 '"originator_type": "own"}\n```',
                 "",
+                False,
             )
         # pass-2 should NOT run here
-        return ('{"originator_type": "opposing"}', "")
+        return ('{"originator_type": "opposing"}', "", False)
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
         result = _ai_call.call_json_ai(
@@ -1147,11 +1159,11 @@ def test_two_pass_empty_fence_pass2_promotes_thinking_channel(patched_provider):
             # emitted a JSON commitment in the response channel). Note: no
             # JSON in thinking either — analysis context only, so pass-1
             # promotion can't fire and pass-2 must run.
-            return ("", "thinking-only analysis text without JSON")
+            return ("", "thinking-only analysis text without JSON", False)
         # Pass 2: the bug-trigger. Empty fence in response, valid JSON in
         # thinking. The model "got there" but the grammar-constrained output
         # went to the wrong channel.
-        return ("```json\n\n```", json_in_thinking)
+        return ("```json\n\n```", json_in_thinking, False)
 
     with patch.object(_ai_call, "_stream_response", side_effect=fake_stream):
         result = _ai_call.call_json_ai(

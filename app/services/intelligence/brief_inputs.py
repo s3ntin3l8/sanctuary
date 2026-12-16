@@ -95,7 +95,7 @@ def brief_inputs_hash(db: Session, case: Case) -> str:
             LegalCost.amount_gross,
             LegalCost.amount_paid,
         )
-        .where(LegalCost.case_id == case.id)
+        .where(LegalCost.case_id == case.id, LegalCost.dismissed_at.is_(None))
         .order_by(LegalCost.id)
     ).all()
     reactions = db.execute(

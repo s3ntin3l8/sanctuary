@@ -51,7 +51,7 @@ def fake_ai():
         return {"url": "http://stub", "json": {"model": model}, "headers": {}}
 
     def fake_stream(**_kwargs):
-        return '{"ok": true}', ""
+        return '{"ok": true}', "", False
 
     with (
         patch.object(_ai_call, "get_chat_config", lambda _db: FakeCfg()),
@@ -447,3 +447,87 @@ def test_brief_hash_reads_every_summary_shape(db_session, sample_case, sample_do
     sample_document.ai_summary = "Plain text summary."
     db_session.commit()
     assert brief_inputs_hash(db_session, sample_case)
+
+
+def _app_version(db, doc_id: int, stage: PipelineStage):
+    return db.execute(
+        _sa_text(
+            "SELECT app_version FROM document_pipeline_stages "
+            "WHERE document_id = :d AND stage = :s"
+        ),
+        {"d": doc_id, "s": stage.value},
+    ).scalar()
+
+
+@pytest.mark.unit
+def test_stage_records_the_app_version_even_without_an_ai_call(
+    db_session, sample_document
+):
+    from app.version import BuildInfo
+
+    build = BuildInfo(version="1.2.3", git_sha="gitsha1", build_date="unknown")
+    with patch("app.version.get_build_info", return_value=build):
+        mark_started(sample_document.id, PipelineStage.EMBEDDINGS, db_session)
+        mark_completed(sample_document.id, PipelineStage.EMBEDDINGS, db_session)
+    assert (
+        _app_version(db_session, sample_document.id, PipelineStage.EMBEDDINGS)
+        == "1.2.3+gitsha1"
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("version", "sha", "expected"),
+    [
+        ("1.2.3", "unknown", "1.2.3"),
+        ("unknown", "gitsha1", "gitsha1"),
+        ("unknown", "unknown", None),
+    ],
+)
+def test_app_version_leaves_out_an_unknown_part(
+    db_session, sample_document, version, sha, expected
+):
+    from app.version import BuildInfo
+
+    build = BuildInfo(version=version, git_sha=sha, build_date="unknown")
+    with patch("app.version.get_build_info", return_value=build):
+        mark_started(sample_document.id, PipelineStage.ENRICH, db_session)
+        mark_completed(sample_document.id, PipelineStage.ENRICH, db_session)
+    assert (
+        _app_version(db_session, sample_document.id, PipelineStage.ENRICH) == expected
+    )
+
+
+@pytest.mark.unit
+def test_app_version_is_kept_by_a_redispatch_and_cleared_by_failure_skip_reset(
+    db_session, sample_document
+):
+    from app.services.pipeline_status import mark_skipped
+    from app.version import BuildInfo
+
+    old = BuildInfo(version="1.0.0", git_sha="sha-old", build_date="unknown")
+    new = BuildInfo(version="2.0.0", git_sha="sha-new", build_date="unknown")
+    doc, stage = sample_document.id, PipelineStage.ENRICH
+    with patch("app.version.get_build_info", return_value=old):
+        mark_started(doc, stage, db_session)
+        mark_completed(doc, stage, db_session)
+    # A completion outside a started scope must not relabel the old output.
+    with patch("app.version.get_build_info", return_value=new):
+        mark_completed(doc, stage, db_session)
+    assert _app_version(db_session, doc, stage) == "1.0.0+sha-old"
+
+    mark_failed(doc, stage, db_session, error="boom")
+    assert _app_version(db_session, doc, stage) is None
+
+    with patch("app.version.get_build_info", return_value=old):
+        mark_started(doc, stage, db_session)
+        mark_completed(doc, stage, db_session)
+    mark_skipped(doc, stage, db_session, reason="relay")
+    assert _app_version(db_session, doc, stage) is None
+
+    with patch("app.version.get_build_info", return_value=old):
+        mark_started(doc, stage, db_session)
+        mark_completed(doc, stage, db_session)
+    reset_stage(doc, stage, db_session)
+    db_session.commit()
+    assert _app_version(db_session, doc, stage) is None

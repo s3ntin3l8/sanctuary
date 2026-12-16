@@ -23,6 +23,7 @@ const base: ReviewFinding = {
   verdict: 'disagree',
   ai_value: 'informational',
   proposed_value: 'critical',
+  duplicate_of_title: null,
   rationale: 'The letter sets a two-week deadline.',
   cited_excerpt: 'binnen zwei Wochen',
   reviewed_model: 'qwen3:14b',
@@ -197,4 +198,43 @@ test('no verify button and no empty section while the verifier is unavailable', 
   expect(await screen.findByText('Vorwort.')).toBeVisible()
   expect(screen.queryByRole('button', { name: /Verify with/ })).not.toBeInTheDocument()
   expect(screen.queryByText('Second opinion')).not.toBeInTheDocument()
+})
+
+const costBase: ReviewFinding = {
+  ...base,
+  target_kind: 'legal_cost',
+  target_id: 3,
+  field: 'amounts',
+  target_label: 'Booked cost amounts: Rechnung Kanzlei',
+  ai_value: { amount_net: 100, vat_rate: 0.19, amount_gross: 119 },
+  proposed_value: { amount_net: 1000.4, vat_rate: 0.07, amount_gross: 1070.43 },
+}
+
+test('shows old and new amounts of a booked cost in EUR', async () => {
+  documentPage([costBase])
+  const row = await screen.findByRole('listitem', {
+    name: 'Booked cost amounts: Rechnung Kanzlei: disagrees',
+  })
+  expect(within(row).getByText('€119.00')).toBeVisible()
+  expect(within(row).getByText('(net €100.00, VAT 19%)')).toBeVisible()
+  expect(within(row).getByText('€1,070.43')).toBeVisible()
+  expect(within(row).getByText('(net €1,000.40, VAT 7%)')).toBeVisible()
+})
+
+test('names the other cost of a duplicate', async () => {
+  documentPage([
+    {
+      ...costBase,
+      field: 'existence',
+      target_label: 'Booked cost entry: Rechnung Kanzlei',
+      ai_value: { title: 'Rechnung Kanzlei', amount_gross: 119, source_document_id: 2211 },
+      proposed_value: { duplicate_of: 4 },
+      duplicate_of_title: 'Vorschussrechnung',
+    },
+  ])
+  const row = await screen.findByRole('listitem', {
+    name: 'Booked cost entry: Rechnung Kanzlei: disagrees',
+  })
+  expect(within(row).getByText('Rechnung Kanzlei · €119.00')).toBeVisible()
+  expect(within(row).getByText('Remove: duplicate of “Vorschussrechnung”')).toBeVisible()
 })

@@ -10,6 +10,7 @@ from app.constants import CASE_STATUS_META
 from app.core.timezone import now_utc
 from app.models.database import (
     ActionItem,
+    AppSettings,
     Case,
     CostSignal,
     Document,
@@ -19,6 +20,7 @@ from app.models.database import (
 from app.models.enums import (
     ActionItemStatus,
     ActionItemType,
+    AdvanceFor,
     AuditEventType,
     CaseStatus,
     CaseType,
@@ -49,6 +51,8 @@ from app.services.ingestion.service import apply_review_reasons
 logger = logging.getLogger(__name__)
 
 _TRIAGE = "_TRIAGE"
+_SPLIT_RECOMPUTED_KEY = "split_ruling_exposure_recomputed"
+UNPROJECTED_RECOMPUTED_KEY = "unprojected_cost_exposure_recomputed"
 
 
 def get_case_opposing_parties(case_id: str, db: Session) -> list[str]:
@@ -551,7 +555,11 @@ def _ledger_net_exposure(
       per-proceeding projection (rolled up in ``_build_per_instance_exposure``).
     """
     exclude = exclude_ids or set()
-    costs = db.query(LegalCost).filter(LegalCost.case_id == case_id).all()
+    costs = (
+        db.query(LegalCost)
+        .filter(LegalCost.case_id == case_id, LegalCost.dismissed_at.is_(None))
+        .all()
+    )
     total = 0.0
     for c in costs:
         if c.id in exclude:
@@ -585,11 +593,24 @@ def _costs_by_proceeding_and_category(
     the consolidated UI table can render both.
     """
     out: dict[int | None, dict[CostCategory, list[LegalCost]]] = {}
-    rows = db.query(LegalCost).filter(LegalCost.case_id == case_id).all()
+    rows = (
+        db.query(LegalCost)
+        .filter(LegalCost.case_id == case_id, LegalCost.dismissed_at.is_(None))
+        .all()
+    )
     for c in rows:
         per_proc = out.setdefault(c.proceeding_id, {})
         per_proc.setdefault(c.category, []).append(c)
     return out
+
+
+def _advances(rows: list[LegalCost], advance_for: AdvanceFor) -> list[LegalCost]:
+    """The advances among ``rows`` paid towards the ``advance_for`` fee."""
+    return [
+        c
+        for c in rows
+        if c.category == CostCategory.VORSCHUSS and c.advance_for == advance_for
+    ]
 
 
 def _build_per_instance_exposure(
@@ -684,11 +705,13 @@ def _build_per_instance_exposure(
                     "invoices_court": invoices_court,
                     "invoices_opposing": invoices_opposing,
                     "invoices_other": invoices_other,
+                    # Nothing is in the subtotal here, "other" included.
+                    "other_gross": 0.0,
+                    "counted_in": {},
                 }
             )
-            for rows in proc_costs.values():
-                for c in rows:
-                    consumed_ids.add(c.id)
+            # The rows stay out of consumed_ids: nothing in this subtotal
+            # represents them, so the ledger sum counts them.
             continue
 
         ruling_alloc = signals.get("ruling_allocation")
@@ -709,7 +732,9 @@ def _build_per_instance_exposure(
             alloc = default_allocation(case_type, proc.court_level)
 
         theo_own = lawyer_fees(streitwert, proc.court_level, is_family)
-        theo_court_raw = court_fees(streitwert, proc.court_level, is_family)
+        theo_court_raw = court_fees(
+            streitwert, proc.court_level, is_family, proc.subject_matter
+        )
 
         own_theoretical = theo_own["gross"]
         court_theoretical = theo_court_raw * alloc["own_court_share"]
@@ -750,9 +775,26 @@ def _build_per_instance_exposure(
             opp_charged = opposing_theoretical
             opp_source = "rvg"
 
+        # An advance is a part payment of an estimated fee, so it is not added
+        # on top: the line is the larger of the two. A final bill deducts its
+        # advances, so next to an invoice they keep counting in "other".
+        folded: dict[int, AdvanceFor] = {}
+        if own_source != "invoice":
+            advances = _advances(invoices_other, AdvanceFor.LAWYER)
+            own_gross = max(own_gross, sum(c.amount_gross or 0.0 for c in advances))
+            folded.update((c.id, AdvanceFor.LAWYER) for c in advances)
+        if court_source != "invoice":
+            advances = _advances(invoices_other, AdvanceFor.COURT)
+            court_charged = max(
+                court_charged, sum(c.amount_gross or 0.0 for c in advances)
+            )
+            folded.update((c.id, AdvanceFor.COURT) for c in advances)
+
         # "Other" bucket flows into the subtotal but never into the
         # theoretical projection.
-        other_gross = sum((c.amount_gross or 0.0) for c in invoices_other)
+        other_gross = sum(
+            (c.amount_gross or 0.0) for c in invoices_other if c.id not in folded
+        )
         consumed_ids.update(c.id for c in invoices_other)
 
         result.append(
@@ -778,6 +820,9 @@ def _build_per_instance_exposure(
                 "invoices_court": invoices_court,
                 "invoices_opposing": invoices_opposing,
                 "invoices_other": invoices_other,
+                # Less the advances already counted in a fee line.
+                "other_gross": other_gross,
+                "counted_in": folded,
             }
         )
 
@@ -798,6 +843,7 @@ def build_case_level_costs(case_id: str, db: Session) -> list[LegalCost]:
         .filter(
             LegalCost.case_id == case_id,
             LegalCost.proceeding_id.is_(None),
+            LegalCost.dismissed_at.is_(None),
         )
         .order_by(LegalCost.issued_at.asc().nullslast(), LegalCost.id.asc())
         .all()
@@ -810,10 +856,11 @@ def recompute_total_cost_exposure(
     """Recompute and persist Case.total_cost_exposure in cents.
 
     Total = sum of per-proceeding subtotals (RVG/GKG theoretical, or actual
-    invoice gross when one exists) + ledger exposure from non-projection
-    costs (Vorschuss, Auslagen, sonstige). Invoice rows already counted via
-    the proceeding breakdown are skipped to avoid the historical double-
-    count between theoretical and actual.
+    invoice gross when one exists) + net ledger exposure of every booked row
+    no subtotal represents (no proceeding, or a proceeding without a
+    Streitwert). Rows already counted via the proceeding breakdown are
+    skipped to avoid the historical double-count between theoretical and
+    actual.
     """
     if not case_id or case_id == "_TRIAGE":
         return 0
@@ -835,6 +882,122 @@ def recompute_total_cost_exposure(
     logger.info(f"Case {case_id}: total_cost_exposure updated to {total_cents} cents")
 
     return total_cents
+
+
+def recompute_split_ruling_exposures(db: Session) -> int:
+    """One-off: recompute stored totals of cases with a split cost ruling.
+
+    Totals saved before the fix charged the user the opponent's share of the
+    opponent's lawyer. Runs at startup until it has succeeded once (flag in
+    AppSettings) and returns the number of cases recomputed. Commits.
+    """
+    settings = db.query(AppSettings).first()
+    if settings and (settings.settings_json or {}).get(_SPLIT_RECOMPUTED_KEY):
+        return 0
+
+    rulings = (
+        db.query(CostSignal.case_id, CostSignal.allocation)
+        .filter(CostSignal.signal_type == CostSignalType.COST_RULING)
+        .all()
+    )
+    case_ids = sorted(
+        {
+            case_id
+            for case_id, allocation in rulings
+            if case_id
+            and case_id != _TRIAGE
+            and allocation
+            and "loser" not in allocation
+            and not allocation.get("each_own")
+            and ("own" in allocation or "opposing" in allocation)
+        }
+    )
+    for case_id in case_ids:
+        recompute_total_cost_exposure(case_id, db)
+
+    settings = db.query(AppSettings).first()
+    if settings is None:
+        settings = AppSettings(settings_json={})
+        db.add(settings)
+    settings.settings_json = {
+        **(settings.settings_json or {}),
+        _SPLIT_RECOMPUTED_KEY: True,
+    }
+    db.commit()
+    logger.info("Split-ruling exposure recompute covered %d cases", len(case_ids))
+    return len(case_ids)
+
+
+# Set in the app settings by the migration that shipped the corrected fee
+# tables, for a database that already had cases.
+FEE_TOTALS_STALE_KEY = "fee_totals_stale"
+
+
+def recompute_stale_fee_totals(db: Session) -> int:
+    """Recompute the stored totals of every case that is not closed, once.
+
+    Does nothing unless an upgrade flagged the totals as stale. The totals and
+    the cleared flag are committed together, so a failed run is repeated at the
+    next start. Returns the number of cases recomputed.
+    """
+    # The row the migration flags: the lowest id.
+    row = db.query(AppSettings).order_by(AppSettings.id).with_for_update().first()
+    settings = dict(row.settings_json or {}) if row else {}
+    if row is None or not settings.pop(FEE_TOTALS_STALE_KEY, False):
+        db.rollback()  # release the row lock
+        return 0
+
+    case_ids = [
+        case_id
+        for (case_id,) in db.query(Case.id).filter(
+            Case.id != "_TRIAGE", Case.status != CaseStatus.CLOSED
+        )
+    ]
+    for case_id in case_ids:
+        recompute_total_cost_exposure(case_id, db, commit=False)
+    row.settings_json = settings
+    db.commit()
+    return len(case_ids)
+
+
+def recompute_unprojected_cost_exposures(db: Session) -> int:
+    """One-off: recompute stored totals that miss booked costs of a proceeding
+    without a Streitwert.
+
+    Includes closed cases: their stored totals miss the booked costs too.
+    Runs at startup until it has succeeded once (flag in AppSettings) and
+    returns the number of cases recomputed. The totals and the flag are
+    committed together.
+    """
+    # Locked, lowest id: the same row on every run, one worker at a time.
+    row = db.query(AppSettings).order_by(AppSettings.id).with_for_update().first()
+    if row and (row.settings_json or {}).get(UNPROJECTED_RECOMPUTED_KEY):
+        db.rollback()  # release the row lock
+        return 0
+
+    booked = (
+        db.query(LegalCost.case_id)
+        .filter(LegalCost.proceeding_id.isnot(None), LegalCost.dismissed_at.is_(None))
+        .distinct()
+        .all()
+    )
+    case_ids = []
+    for case_id in sorted(c for (c,) in booked if c and c != _TRIAGE):
+        rows, _ = _build_per_instance_exposure(case_id, db)
+        if any(r["allocation_source"] == "no_projection" for r in rows):
+            recompute_total_cost_exposure(case_id, db, commit=False)
+            case_ids.append(case_id)
+
+    if row is None:
+        row = AppSettings(settings_json={})
+        db.add(row)
+    row.settings_json = {
+        **(row.settings_json or {}),
+        UNPROJECTED_RECOMPUTED_KEY: True,
+    }
+    db.commit()
+    logger.info("Unprojected-cost exposure recompute covered %d cases", len(case_ids))
+    return len(case_ids)
 
 
 def build_proceeding_exposure(case_id: str, db: Session) -> list[dict]:

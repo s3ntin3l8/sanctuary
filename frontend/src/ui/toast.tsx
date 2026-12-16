@@ -12,9 +12,11 @@ import {
 import { Icon } from './Icon'
 
 type Kind = 'success' | 'error'
-type Toast = { id: number; kind: Kind; message: string }
+type ToastAction = { label: string; onClick: () => void }
+type Toast = { id: number; kind: Kind; message: string; action?: ToastAction }
+type Push = (message: string, kind?: Kind, action?: ToastAction) => void
 
-const ToastContext = createContext<(message: string, kind?: Kind) => void>(() => {})
+const ToastContext = createContext<Push>(() => {})
 
 /** `const toast = useToast(); toast('Saved')` — transient bottom-right notices. */
 export function useToast() {
@@ -32,15 +34,25 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       pending.clear()
     }
   }, [])
-  const push = useCallback((message: string, kind: Kind = 'success') => {
-    const id = Date.now() + Math.random()
-    setToasts((t) => [...t, { id, kind, message }])
-    const timer = setTimeout(() => {
-      timers.current.delete(timer)
-      setToasts((t) => t.filter((x) => x.id !== id))
-    }, 4000)
-    timers.current.add(timer)
+  const dismiss = useCallback((id: number) => {
+    setToasts((t) => t.filter((x) => x.id !== id))
   }, [])
+  const push = useCallback<Push>(
+    (message, kind = 'success', action) => {
+      const id = Date.now() + Math.random()
+      setToasts((t) => [...t, { id, kind, message, action }])
+      // A toast that offers an action stays long enough to be used.
+      const timer = setTimeout(
+        () => {
+          timers.current.delete(timer)
+          dismiss(id)
+        },
+        action ? 8000 : 4000,
+      )
+      timers.current.add(timer)
+    },
+    [dismiss],
+  )
   const value = useMemo(() => push, [push])
   return (
     <ToastContext.Provider value={value}>
@@ -61,6 +73,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           >
             <Icon name={t.kind === 'error' ? 'error' : 'check_circle'} size={16} />
             {t.message}
+            {t.action && (
+              <button
+                type="button"
+                className="pointer-events-auto ml-1 font-semibold text-accent hover:underline"
+                onClick={() => {
+                  t.action?.onClick()
+                  dismiss(t.id)
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>

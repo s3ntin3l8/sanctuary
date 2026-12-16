@@ -110,6 +110,13 @@ class CostCategory(enum.StrEnum):
     SONSTIGES = "sonstiges"  # Other
 
 
+class AdvanceFor(enum.StrEnum):
+    """Which fee a ``CostCategory.VORSCHUSS`` row is a part payment of."""
+
+    LAWYER = "lawyer"
+    COURT = "court"
+
+
 class CostStatus(enum.StrEnum):
     """Payment/reimbursement status of a cost position."""
 
@@ -407,6 +414,7 @@ class ReviewTargetKind(enum.StrEnum):
     ENTITY = "entity"
     OCR_TEXT = "ocr_text"
     CASE_BRIEF = "case_brief"
+    LEGAL_COST = "legal_cost"
 
 
 class ReviewVerdict(enum.StrEnum):

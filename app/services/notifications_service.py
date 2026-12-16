@@ -95,7 +95,11 @@ def build_notifications(db: Session, user: User) -> NotificationsView:
     costs_q = (
         db.query(LegalCost)
         .options(joinedload(LegalCost.case))
-        .filter(LegalCost.status.notin_(SETTLED_STATUSES), LegalCost.due_at < now)
+        .filter(
+            LegalCost.status.notin_(SETTLED_STATUSES),
+            LegalCost.due_at < now,
+            LegalCost.dismissed_at.is_(None),
+        )
     )
     if visible is not None:
         costs_q = costs_q.filter(LegalCost.case_id.in_(visible))

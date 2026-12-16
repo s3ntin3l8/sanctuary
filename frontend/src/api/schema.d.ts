@@ -1059,7 +1059,13 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * V1 Delete Cost
+         * @description Remove a row from the ledger. An automatic row is only dismissed (so
+         *     re-enrichment does not book it again; ``POST .../restore`` undoes it), a
+         *     manual one is deleted.
+         */
+        delete: operations["v1_delete_cost_api_v1_costs__cost_id__delete"];
         options?: never;
         head?: never;
         /** V1 Update Cost */
@@ -1097,6 +1103,23 @@ export interface paths {
          * @description Book a reimbursement (§91 ZPO); the full gross unless an amount is given.
          */
         post: operations["v1_mark_reimbursed_api_v1_costs__cost_id__reimburse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/costs/{cost_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** V1 Restore Removed Cost */
+        post: operations["v1_restore_removed_cost_api_v1_costs__cost_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3566,6 +3589,12 @@ export interface components {
             /** Users */
             users: components["schemas"]["AdminUser"][];
         };
+        /**
+         * AdvanceFor
+         * @description Which fee a ``CostCategory.VORSCHUSS`` row is a part payment of.
+         * @enum {string}
+         */
+        AdvanceFor: "lawyer" | "court";
         /** AgentAccessView */
         AgentAccessView: {
             /** Mcp Enabled */
@@ -3972,6 +4001,7 @@ export interface components {
             location: string | null;
             /** Proceeding Id */
             proceeding_id: number | null;
+            resolution_hint?: components["schemas"]["ResolutionHint"] | null;
             /** Source Document Id */
             source_document_id: number | null;
             status: components["schemas"]["ActionItemStatus"];
@@ -4281,6 +4311,27 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * ConfirmedProceeding
+         * @description How a proceeding pick came out, for the toast.
+         */
+        ConfirmedProceeding: {
+            /** Az Court */
+            az_court: string | null;
+            /** Filed */
+            filed: number;
+            /** Id */
+            id: number;
+            /** Kept Own */
+            kept_own: number;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "document" | "bundle";
+            /** Total */
+            total: number;
+        };
         /** ContactCase */
         ContactCase: {
             /** Id */
@@ -4502,6 +4553,7 @@ export interface components {
             /** Case Id */
             case_id: string;
             category: components["schemas"]["CostCategory"];
+            counted_in?: components["schemas"]["AdvanceFor"] | null;
             /** Due At */
             due_at: string | null;
             /** Gebuehren Faktor */
@@ -5842,6 +5894,8 @@ export interface components {
             opposing_source: string;
             /** Opposing Theoretical */
             opposing_theoretical: number;
+            /** Other Gross */
+            other_gross: number;
             /** Own Lawyer Gross */
             own_lawyer_gross: number;
             /** Own Lawyer Source */
@@ -6465,6 +6519,29 @@ export interface components {
             title: string;
         };
         /**
+         * ResolutionHint
+         * @description What has happened since an overdue item's date. Information only: the
+         *     item stays open until the user closes it.
+         */
+        ResolutionHint: {
+            /** Document Date */
+            document_date?: string | null;
+            /** Document Id */
+            document_id?: number | null;
+            /** Document Title */
+            document_title?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "answered" | "event_passed";
+            /**
+             * Late
+             * @default false
+             */
+            late: boolean;
+        };
+        /**
          * ResolvedReference
          * @description What the document's family supplies on top of what its page says.
          */
@@ -6510,6 +6587,8 @@ export interface components {
             document_id: number | null;
             /** Document Title */
             document_title: string | null;
+            /** Duplicate Of Title */
+            duplicate_of_title: string | null;
             /** Field */
             field: string | null;
             /** Id */
@@ -6538,7 +6617,7 @@ export interface components {
          * @description Which AI output a second-opinion finding is about.
          * @enum {string}
          */
-        ReviewTargetKind: "document_field" | "summary" | "case_assignment" | "relationship" | "claim" | "claim_evidence_proposal" | "claim_merge_proposal" | "action_item" | "cost_signal" | "entity" | "ocr_text" | "case_brief";
+        ReviewTargetKind: "document_field" | "summary" | "case_assignment" | "relationship" | "claim" | "claim_evidence_proposal" | "claim_merge_proposal" | "action_item" | "cost_signal" | "entity" | "ocr_text" | "case_brief" | "legal_cost";
         /**
          * ReviewVerdict
          * @enum {string}
@@ -7065,6 +7144,8 @@ export interface components {
             case_id?: string | null;
             /** Doc Id */
             doc_id?: number | null;
+            /** Document Id */
+            document_id?: number | null;
             /** New Case Id */
             new_case_id?: string | null;
             /** New Case Title */
@@ -7076,6 +7157,7 @@ export interface components {
         TriageConfirmResult: {
             bundle: components["schemas"]["TriageBundle"] | null;
             case: components["schemas"]["ConfirmedCase"];
+            proceeding?: components["schemas"]["ConfirmedProceeding"] | null;
         };
         /** TriageDocument */
         TriageDocument: {
@@ -7095,6 +7177,8 @@ export interface components {
             /** Page Count */
             page_count: number;
             pipeline_state: components["schemas"]["PipelineState"];
+            /** Proceeding Id */
+            proceeding_id: number | null;
             /** Reference Inherited */
             reference_inherited: boolean;
             /** Review Reasons */
@@ -9327,6 +9411,35 @@ export interface operations {
             };
         };
     };
+    v1_delete_cost_api_v1_costs__cost_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cost_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     v1_update_cost_api_v1_costs__cost_id__patch: {
         parameters: {
             query?: never;
@@ -9407,6 +9520,37 @@ export interface operations {
                 "application/json": components["schemas"]["CostReimburse"] | null;
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostRow"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    v1_restore_removed_cost_api_v1_costs__cost_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cost_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

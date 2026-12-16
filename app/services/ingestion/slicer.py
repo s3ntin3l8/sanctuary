@@ -98,7 +98,14 @@ def _ocr_page_text(image: Image.Image) -> str:
 # ---------------------------------------------------------------------------
 
 _RE_PAGE_NUM = re.compile(r"\b(?:Seite\s+)?(\d+)\s*(?:/|von)\s*(\d+)\b", re.IGNORECASE)
-_RE_AZ = re.compile(r"\b\d+\s*[A-Za-z]+\s*\d+/\d{2,4}\b")
+# Number, register letters, running number, year. No boundary after the year: a
+# suffix may be glued to it ("26 UF 288/26e"). Dashes beside the register and
+# spaces around the slash are spellings normalize_az_court accepts too.
+_RE_AZ = re.compile(
+    r"\b(\d+)(?:\s*-)?\s*([A-Za-z]+)(?:\s*-)?\s*(\d+)\s*/\s*(\d{4}|\d{2})(?!\d)"
+)
+# OCR often glues a date to the file number behind it ("26.07.2024002 F 123/24").
+_RE_FULL_DATE = re.compile(r"(?<!\d)\d{1,2}\.\d{1,2}\.\d{4}")
 _RE_ENCLOSURE = re.compile(r"\b(?:Anlage|Annex|Anhang)\s*[A-Z0-9]*\b", re.IGNORECASE)
 _RE_TRANSMITTAL = re.compile(r"\b[ÜU]bertragungsnachweis\b", re.IGNORECASE)
 _RE_SALUTATION = re.compile(r"\b(?:Sehr geehrte|Dear|Hiermit|Betreff)\b", re.IGNORECASE)
@@ -120,9 +127,19 @@ def _signal_page_reset(prev_tail: str, curr_head: str) -> bool:
     return bool(m_prev and m_curr and int(m_curr.group(1)) <= 1)
 
 
+def _file_numbers(text: str) -> set[tuple[int, str, int, str]]:
+    """The file numbers printed in ``text``, however spacing and zeros spell them."""
+    return {
+        (int(number), register.upper(), int(running), year[-2:])
+        for number, register, running, year in _RE_AZ.findall(
+            _RE_FULL_DATE.sub(" ", text)
+        )
+    }
+
+
 def _signal_az_change(prev_head: str, curr_head: str) -> bool:
-    az_prev = set(_RE_AZ.findall(prev_head))
-    az_curr = set(_RE_AZ.findall(curr_head))
+    az_prev = _file_numbers(prev_head)
+    az_curr = _file_numbers(curr_head)
     return bool(az_prev and az_curr and not az_prev.intersection(az_curr))
 
 

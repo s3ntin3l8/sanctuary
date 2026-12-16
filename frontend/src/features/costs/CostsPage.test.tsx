@@ -138,3 +138,39 @@ test('the add-cost form only offers open cases the user may edit', async () => {
   const options = within(within(dialog).getByLabelText('Case')).getAllByRole('option')
   expect(options.map((o) => o.getAttribute('value')).filter(Boolean)).toEqual(['ADV-024-A'])
 })
+
+test('removing an automatic cost confirms first and offers Undo, which restores it', async () => {
+  const auto = { ...row, auto_created: true }
+  const fetch = stubApi({
+    'GET /api/v1/costs': {
+      body: { ...overview, overdue: [], cases: [{ ...overview.cases[0], costs: [auto] }] },
+    },
+    'DELETE /api/v1/costs/7': { status: 204, body: null },
+    'POST /api/v1/costs/7/restore': { body: auto },
+  })
+  renderAt('/costs', <CostsPage />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Remove Verfahrensgebühr' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Remove cost' })
+  expect(fetch.mock.calls.some(([r]) => r.method === 'DELETE')).toBe(false)
+  await user.click(within(dialog).getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(fetch.mock.calls.some(([r]) => r.method === 'DELETE')).toBe(true))
+  await user.click(await screen.findByRole('button', { name: 'Undo' }))
+  await waitFor(() =>
+    expect(fetch.mock.calls.some(([r]) => r.url.endsWith('/costs/7/restore'))).toBe(true),
+  )
+})
+
+test('a manual cost is removed without an Undo', async () => {
+  stubApi({
+    'GET /api/v1/costs': { body: overview },
+    'DELETE /api/v1/costs/7': { status: 204, body: null },
+  })
+  renderAt('/costs', <CostsPage />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Remove Verfahrensgebühr' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Remove cost' })
+  await user.click(within(dialog).getByRole('button', { name: 'Remove' }))
+  expect(await screen.findByText('Cost removed')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+})

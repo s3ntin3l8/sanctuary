@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import json
 from datetime import date, datetime, time, timedelta
 from typing import Any, Literal
 
@@ -17,7 +15,9 @@ from app.mcp.db import run
 from app.mcp.principal import McpPrincipal
 from app.mcp.serializers import (
     DocumentRef,
+    decode_cursor,
     document_ref,
+    encode_cursor,
     iso_date,
     iso_datetime,
     untrusted,
@@ -28,7 +28,9 @@ from app.services import (
     access_service,
     api_token_service,
     document_review_service,
+    document_status_service,
     embeddings,
+    family_context,
 )
 from app.services.case_dashboard_service import summary_bullets_from_ai_summary
 from app.services.search_service import SearchService
@@ -42,8 +44,10 @@ _TIER_ORDER = [
     SignificanceTier.ADMINISTRATIVE,
 ]
 MAX_LIST = 50
+MAX_STATUS_LIST = 200
 MAX_TEXT = 50_000
 MAX_PASSAGES = 25
+MAX_MEMBERS = 50
 _OVERFETCH = 10
 _OVERFETCH_CAP = 250
 
@@ -87,22 +91,6 @@ def _through_day(when: ColumnElement, day: date) -> ColumnElement[bool]:
         and_(printed, when < datetime.combine(day + timedelta(days=1), time.min)),
         and_(not_(printed), when < end),
     )
-
-
-def _encode_cursor(offset: int) -> str:
-    return base64.urlsafe_b64encode(json.dumps({"o": offset}).encode()).decode()
-
-
-def _decode_cursor(cursor: str | None) -> int:
-    if not cursor:
-        return 0
-    try:
-        offset = int(json.loads(base64.urlsafe_b64decode(cursor.encode()))["o"])
-    except ValueError, KeyError, TypeError:
-        raise ToolError("Invalid cursor.") from None
-    if offset < 0:
-        raise ToolError("Invalid cursor.")
-    return offset
 
 
 def _readable_documents_filter(db: Session, p: McpPrincipal):
@@ -185,7 +173,7 @@ def list_documents(
     if (last := _day(until, "until")) is not None:
         q = q.filter(_through_day(when, last))
     limit = max(1, min(limit, MAX_LIST))
-    offset = _decode_cursor(cursor)
+    offset = decode_cursor(cursor)
     docs = (
         q.order_by(Document.issued_date.desc().nullslast(), Document.id.desc())
         .offset(offset)
@@ -195,7 +183,50 @@ def list_documents(
     more = len(docs) > limit
     return DocumentPage(
         documents=[_row(d) for d in docs[:limit]],
-        next_cursor=_encode_cursor(offset + limit) if more else None,
+        next_cursor=encode_cursor(offset + limit) if more else None,
+    )
+
+
+# --- list_document_status ----------------------------------------------------
+
+
+class DocumentStatusPage(BaseModel):
+    documents: list[document_status_service.DocumentStatusRow]
+    total: int
+    next_cursor: str | None
+
+
+def list_document_status(
+    db: Session,
+    p: McpPrincipal,
+    case_id: str,
+    filter: str | None = None,
+    proceeding_id: int | None = None,
+    cursor: str | None = None,
+    limit: int = 100,
+) -> DocumentStatusPage:
+    case = p.require_case(db, case_id)
+    if filter is not None and filter not in document_status_service.FILTERS:
+        raise ToolError(
+            f"filter must be one of {list(document_status_service.FILTERS)}."
+        )
+    limit = max(1, min(limit, MAX_STATUS_LIST))
+    offset = decode_cursor(cursor)
+    rows, total = document_status_service.list_status(
+        db,
+        case.id,
+        status_filter=filter,
+        proceeding_id=proceeding_id,
+        offset=offset,
+        limit=limit,
+        readable=lambda d: p.can_read_object(
+            db, owner_id=d.owner_id, case_id=d.case_id
+        ),
+    )
+    return DocumentStatusPage(
+        documents=rows,
+        total=total,
+        next_cursor=encode_cursor(offset + limit) if offset + limit < total else None,
     )
 
 
@@ -218,6 +249,7 @@ def _stage_provenance(row) -> dict[str, str | None]:
         "model": row.model if row is not None else None,
         "provider": row.provider if row is not None else None,
         "prompt_version": row.prompt_version if row is not None else None,
+        "app_version": row.app_version if row is not None else None,
     }
 
 
@@ -227,6 +259,43 @@ def _claim_readable(db: Session, p: McpPrincipal, claim_id: int) -> bool:
     except ToolError:
         return False
     return True
+
+
+def _family(db: Session, p: McpPrincipal, doc: Document) -> dict[str, Any]:
+    """The document's family and where its case and proceeding come from.
+
+    A document the token cannot read is left out and not counted, and a source
+    that points to it is null.
+    """
+
+    def readable(d: Document | None) -> bool:
+        return d is not None and p.can_read_object(
+            db, owner_id=d.owner_id, case_id=d.case_id
+        )
+
+    def ref(d: Document | None) -> dict[str, Any] | None:
+        return document_ref(d).model_dump() if d and readable(d) else None
+
+    resolved = family_context.resolve(db, doc)
+    relay = family_context.relay_head(db, doc)
+    family = family_context.family_members(db, doc)
+    members = [m for m in family if readable(m)]
+    source = family_context.readable_proceeding_source(
+        doc, resolved.proceeding_source, family, readable
+    )
+    return {
+        "parent": ref(doc.parent),
+        "relay": ref(relay),
+        "exhibit_to": ref(resolved.exhibit_to),
+        "members": [
+            {**document_ref(m).model_dump(), "role": m.role.value}
+            for m in members[:MAX_MEMBERS]
+        ],
+        "member_count": len(members),
+        "case_source": resolved.case_source,
+        "case_inherited_from": ref(resolved.inherited_from),
+        "proceeding_source": source,
+    }
 
 
 def get_document(db: Session, p: McpPrincipal, document_id: int) -> dict[str, Any]:
@@ -267,12 +336,14 @@ def get_document(db: Session, p: McpPrincipal, document_id: int) -> dict[str, An
     pipeline = fields["pipeline"]
     return {
         "document": document_ref(doc).model_dump(),
+        "batch_id": doc.ingest_batch_id,
         "case_id": doc.case_id,
         "proceeding": (
             {"id": doc.proceeding.id, "az_court": doc.proceeding.az_court}
             if doc.proceeding
             else None
         ),
+        "family": _family(db, p, doc),
         "original_filename": doc.original_filename,
         "page_count": doc.page_count or 0,
         "significance_tier": doc.significance_tier.value
@@ -400,12 +471,23 @@ def get_document(db: Session, p: McpPrincipal, document_id: int) -> dict[str, An
         ],
         "processing": {
             "state": pipeline.state.value,
-            # model/provider/prompt_version: what produced the stage's output.
+            # started_at/completed_at/app_version: when and by which build; model/provider/
+            # prompt_version: what produced the stage's output.
             "stages": [
                 {
                     "stage": st.key.value,
                     "status": st.status.value if st.status else None,
                     "error": st.error,
+                    "started_at": iso_datetime(
+                        stage_rows[st.key.value].started_at
+                        if st.key.value in stage_rows
+                        else None
+                    ),
+                    "completed_at": iso_datetime(
+                        stage_rows[st.key.value].completed_at
+                        if st.key.value in stage_rows
+                        else None
+                    ),
                     **_stage_provenance(stage_rows.get(st.key.value)),
                 }
                 for st in pipeline.stages
@@ -667,13 +749,44 @@ def register(mcp: MCPServer) -> None:
             ),
         )
 
+    @mcp.tool(name="list_document_status")
+    async def _list_document_status(
+        ctx: Context,
+        case_id: str,
+        filter: str | None = None,
+        proceeding_id: int | None = None,
+        cursor: str | None = None,
+        limit: int = 100,
+    ) -> DocumentStatusPage:
+        """How every document of a case is filed and processed, oldest first:
+        proceeding and why it is in it, printed Aktenzeichen, role, bundle
+        (batch_id, parent_id), processing state, failed stages, split hold,
+        confirmation and review reasons. All significance tiers (dismissed
+        documents are left out), no summaries and no text: start here to check a case, then open single documents with
+        get_document only where needed.
+
+        filter is one of no_proceeding, failed (processing ended with a failed
+        stage), unprocessed (pending, running or partial), held (waiting for a
+        split decision) or unconfirmed (triage not confirmed). total counts the
+        documents matching filter and proceeding_id. Pass next_cursor back as
+        cursor for the next page (limit max 200); the cursor is an offset, so
+        documents ingested between two pages can shift them."""
+        return await run(
+            ctx,
+            lambda db, p: list_document_status(
+                db, p, case_id, filter, proceeding_id, cursor, limit
+            ),
+        )
+
     @mcp.tool(name="get_document")
     async def _get_document(ctx: Context, document_id: int) -> dict[str, Any]:
         """Everything known about one document except its full text: metadata,
-        AI summary, key passages (with stable passage_id values for pins), claims it
-        supports or contests, related documents, deadlines it raised, your own
-        reactions and pins, and processing status. Use read_document_text for the
-        text (agent_visible_text_chars says how long it is)."""
+        its family (parent, court relay, members) and why it is in its case and
+        proceeding, AI summary, key passages (with stable passage_id values for
+        pins), claims it supports or contests, related documents, deadlines it
+        raised, your own reactions and pins, and processing status. Use
+        read_document_text for the text (agent_visible_text_chars says how long
+        it is)."""
         return await run(ctx, lambda db, p: get_document(db, p, document_id))
 
     @mcp.tool(name="read_document_text")

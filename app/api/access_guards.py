@@ -409,6 +409,10 @@ def review_finding_access_allowed(
             return False
     elif not _check_case_id(db, user, finding.case_id, edit=edit):
         return False
+    if finding.target_kind == K.LEGAL_COST:
+        # The row belongs to its own case, wherever its source document sits.
+        cost = db.get(LegalCost, finding.target_id)
+        return cost is None or _check_case_id(db, user, cost.case_id, edit=edit)
     if not edit or finding.target_id is None:
         return True
     kind, tid = finding.target_kind, finding.target_id

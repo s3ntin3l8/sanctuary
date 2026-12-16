@@ -48,13 +48,14 @@ def record_run(
     completion_tokens: int | None = None,
     reasoning_tokens: int | None = None,
     watchdog: str | None = None,
+    stop_reason: str | None = None,
     started_at: str | None = None,
     external: bool = False,
 ) -> None:
     """Append one entry to runs.jsonl.
 
     Shared by chat, OCR, embed, and slice callers — chat-only fields
-    (``ttfb_ms``, ``thinking_len``, token counts, ``watchdog``) default to
+    (``ttfb_ms``, ``thinking_len``, token counts, ``watchdog``, ``stop_reason``) default to
     None/0 for non-chat callers so the schema stays uniform.
 
     ``doc_id``/``batch_id``/``case_id`` carry the same three-ID
@@ -63,6 +64,9 @@ def record_run(
 
     ``external`` marks a call whose prompt left this machine (the verifier on a
     public endpoint), so the egress is visible in the index.
+
+    ``stop_reason`` is file-only: it is in ``runs.jsonl`` but not part of
+    ``DebugLogRow`` or the Settings -> AI -> Logs page.
     """
     entry = {
         "ts": started_at or datetime.now(get_user_tz()).isoformat(timespec="seconds"),
@@ -85,6 +89,7 @@ def record_run(
         "status": status,
         "error": error,
         "watchdog": watchdog,
+        "stop_reason": stop_reason,
         "external": external,
     }
     line = json.dumps(entry, ensure_ascii=False) + "\n"

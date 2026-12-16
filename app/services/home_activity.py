@@ -119,7 +119,7 @@ def recent_activity(
 
     for c in (
         scoped(db.query(LegalCost), LegalCost.case_id)
-        .filter(LegalCost.paid_at.isnot(None))
+        .filter(LegalCost.paid_at.isnot(None), LegalCost.dismissed_at.is_(None))
         .order_by(LegalCost.paid_at.desc())
         .limit(limit)
     ):

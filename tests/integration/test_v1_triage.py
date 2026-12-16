@@ -724,7 +724,7 @@ def test_mutations_find_bundles_beyond_the_default_feed_window(db_session):
     old_batch, _ = _batch(db_session, admin.id, subject="Oldest", docs=1)
     for i in range(50):
         _batch(db_session, admin.id, subject=f"Newer {i}", docs=1)
-    with patch("app.api.v1.triage.dispatch_batch_retry"):
+    with patch("app.services.stage_retry.dispatch_batch_retry"):
         resp = client.post(f"/api/v1/triage/bundles/{old_batch.id}/retry")
     assert resp.status_code == 200, resp.text
     assert resp.json()["subject"] == "Oldest"
@@ -806,3 +806,199 @@ def test_confirm_keeps_a_non_relay_covers_exhibit_under_its_own_az(
     db_session.expire_all()
     assert db_session.get(Document, member.id).proceeding_id == other.id
     assert db_session.get(Document, plain.id).proceeding_id == live.id
+
+
+# --- One document of a bundle under a proceeding -------------------------------
+
+
+def _proceedings(db, case, *azs):
+    procs = [
+        Proceeding(
+            case_id=case.id,
+            court_name="Gericht",
+            court_level=ProceedingCourtLevel.AG,
+            az_court=az,
+            status=ProceedingStatus.ACTIVE,
+            is_draft=False,
+        )
+        for az in azs
+    ]
+    db.add_all(procs)
+    db.commit()
+    return procs
+
+
+def _pick(batch, case, proceeding, *, document=None):
+    body = {
+        "batch_id": batch.id,
+        "action": "assign_case",
+        "case_id": case.id,
+        "proceeding_id": proceeding.id,
+    }
+    if document is not None:
+        body["document_id"] = document.id
+    with patch("app.services.triage_routing_service.reset_and_reenrich"):
+        return client.post("/api/v1/triage/confirm", json=body)
+
+
+def test_single_pick_files_the_document_with_an_unmatched_az_and_not_its_siblings(
+    db_session, sample_case
+):
+    (proc,) = _proceedings(db_session, sample_case, "2 K 100/25")
+    batch, (typo, sibling) = _batch(db_session, _admin(db_session).id, docs=2)
+    typo.az_court = "2 K 1OO/25"
+    sibling.case_id = typo.case_id = sample_case.id
+    db_session.commit()
+
+    resp = _pick(batch, sample_case, proc, document=typo)
+    assert resp.status_code == 200, resp.text
+    result = resp.json()["proceeding"]
+    assert result["scope"] == "document"
+    assert result["az_court"] == "2 K 100/25"
+    assert (result["filed"], result["total"], result["kept_own"]) == (1, 2, 0)
+
+    db_session.expire_all()
+    typo = db_session.get(Document, typo.id)
+    assert typo.proceeding_id == proc.id
+    assert typo.az_court == "2 K 1OO/25"
+    assert typo.extraction_confidence["proceeding_id"] == "user_set"
+    assert db_session.get(Document, sibling.id).proceeding_id is None
+
+
+def test_single_pick_survives_propagation_and_a_bundle_retry(db_session, sample_case):
+    from app.services import family_context
+    from app.services.triage_retry import reset_batch_for_retry
+
+    p1, p2 = _proceedings(db_session, sample_case, "2 K 100/25", "3 F 1/26")
+    batch, (head, member) = _batch(db_session, _admin(db_session).id, docs=2)
+    head.az_court = "9 X 999/26"
+    member.parent_id = head.id
+    member.role = DocumentRole.ENCLOSURE
+    head.case_id = member.case_id = sample_case.id
+    db_session.commit()
+
+    assert _pick(batch, sample_case, p1, document=head).status_code == 200
+    db_session.expire_all()
+    head = db_session.get(Document, head.id)
+    member = db_session.get(Document, member.id)
+    # The family head took the pick; its member without an AZ follows.
+    assert (head.proceeding_id, member.proceeding_id) == (p1.id, p1.id)
+
+    # Automatic writers leave the choice alone, wherever the family points.
+    head.proceeding_id = p1.id
+    family_context.propagate(db_session, head)
+    family_context.propagate_batch(db_session, batch.id)
+    reset_batch_for_retry(db_session.get(type(batch), batch.id), db_session)
+    db_session.commit()
+    db_session.expire_all()
+    assert db_session.get(Document, head.id).proceeding_id == p1.id
+
+    # A later pick replaces it, and so does correcting the Aktenzeichen.
+    assert _pick(batch, sample_case, p2, document=head).status_code == 200
+    db_session.expire_all()
+    assert db_session.get(Document, head.id).proceeding_id == p2.id
+    from app.services.triage_confirmation import confirm_document
+
+    confirm_document(db_session, head.id, az_court="2 K 100/25")
+    db_session.expire_all()
+    fixed = db_session.get(Document, head.id)
+    assert fixed.proceeding_id == p1.id
+    assert "proceeding_id" not in fixed.extraction_confidence
+
+
+def test_single_pick_must_name_a_document_of_the_bundle(db_session, sample_case):
+    (proc,) = _proceedings(db_session, sample_case, "2 K 100/25")
+    batch, (doc,) = _batch(db_session, _admin(db_session).id, docs=1)
+    _, (stranger,) = _batch(db_session, _admin(db_session).id, docs=1)
+    doc.case_id = stranger.case_id = sample_case.id
+    db_session.commit()
+    resp = _pick(batch, sample_case, proc, document=stranger)
+    assert resp.status_code == 422
+
+
+def test_whole_bundle_pick_leaves_another_relays_enclosures_in_place(
+    db_session, sample_case
+):
+    p1, p2 = _proceedings(db_session, sample_case, "2 K 100/25", "3 F 1/26")
+    batch, docs = _batch(db_session, _admin(db_session).id, docs=4)
+    relay_a, encl_a, relay_b, encl_b = docs
+    for relay, az, enclosure in (
+        (relay_a, "2 K 100/25", encl_a),
+        (relay_b, "3 F 1/26", encl_b),
+    ):
+        relay.role = DocumentRole.COVER_LETTER
+        relay.court_relay = True
+        relay.az_court = az
+        enclosure.parent_id = relay.id
+        enclosure.role = DocumentRole.ENCLOSURE
+    relay_b.proceeding_id = encl_b.proceeding_id = p2.id
+    for d in docs:
+        d.case_id = sample_case.id
+    db_session.commit()
+
+    resp = _pick(batch, sample_case, p1)
+    assert resp.status_code == 200, resp.text
+    db_session.expire_all()
+    got = {d.id: db_session.get(Document, d.id).proceeding_id for d in docs}
+    assert got == {
+        relay_a.id: p1.id,
+        encl_a.id: p1.id,
+        relay_b.id: p2.id,
+        encl_b.id: p2.id,
+    }
+    result = resp.json()["proceeding"]
+    assert (result["scope"], result["filed"], result["kept_own"], result["total"]) == (
+        "bundle",
+        2,
+        2,
+        4,
+    )
+
+
+def test_whole_bundle_pick_overrides_a_document_the_user_filed_by_hand(
+    db_session, sample_case
+):
+    p1, p2 = _proceedings(db_session, sample_case, "2 K 100/25", "3 F 1/26")
+    batch, (a, b) = _batch(db_session, _admin(db_session).id, docs=2)
+    a.case_id = b.case_id = sample_case.id
+    db_session.commit()
+    assert _pick(batch, sample_case, p2, document=a).status_code == 200
+    assert _pick(batch, sample_case, p1).status_code == 200
+    db_session.expire_all()
+    a = db_session.get(Document, a.id)
+    assert a.proceeding_id == p1.id
+    assert "proceeding_id" not in a.extraction_confidence
+
+
+def test_whole_bundle_pick_replaces_a_hand_filed_document_with_an_unmatched_az(
+    db_session, sample_case
+):
+    p1, p2 = _proceedings(db_session, sample_case, "2 K 100/25", "3 F 1/26")
+    batch, (typo, other) = _batch(db_session, _admin(db_session).id, docs=2)
+    typo.az_court = "2 K 1OO/25"
+    typo.case_id = other.case_id = sample_case.id
+    db_session.commit()
+    assert _pick(batch, sample_case, p2, document=typo).status_code == 200
+    assert _pick(batch, sample_case, p1).status_code == 200
+    db_session.expire_all()
+    typo = db_session.get(Document, typo.id)
+    assert typo.proceeding_id == p1.id
+    assert "proceeding_id" not in typo.extraction_confidence
+
+
+def test_whole_bundle_pick_moves_a_hand_filed_enclosure_of_an_unresolved_relay(
+    db_session, sample_case
+):
+    p1, p2 = _proceedings(db_session, sample_case, "2 K 100/25", "3 F 1/26")
+    batch, (relay, encl) = _batch(db_session, _admin(db_session).id, docs=2)
+    relay.role = DocumentRole.COVER_LETTER
+    relay.court_relay = True
+    relay.az_court = "9 X 999/26"
+    encl.parent_id = relay.id
+    encl.role = DocumentRole.ENCLOSURE
+    relay.case_id = encl.case_id = sample_case.id
+    db_session.commit()
+    assert _pick(batch, sample_case, p2, document=encl).status_code == 200
+    assert _pick(batch, sample_case, p1).status_code == 200
+    db_session.expire_all()
+    assert db_session.get(Document, encl.id).proceeding_id == p1.id

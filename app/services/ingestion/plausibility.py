@@ -5,6 +5,7 @@ internally consistent; only the surrounding bundle shows it is off.
 """
 
 import re
+from collections.abc import Iterable
 from datetime import timedelta
 
 from sqlalchemy.orm import Session
@@ -109,11 +110,7 @@ def az_conflict(doc: Document, db: Session) -> bool:
     pool and can seed a second proceeding. A person who typed or confirmed
     either side has already looked at it, so neither document is flagged then.
     """
-    if (
-        not doc.az_court
-        or not doc.ingest_batch_id
-        or _az_confirmed(doc.extraction_confidence)
-    ):
+    if not _az_comparable(doc):
         return False
     siblings = (
         db.query(Document.az_court, Document.extraction_confidence)
@@ -124,7 +121,23 @@ def az_conflict(doc: Document, db: Session) -> bool:
         )
         .all()
     )
-    return any(
+    return az_conflicts_with(doc, siblings)
+
+
+def _az_comparable(doc: Document) -> bool:
+    return bool(
+        doc.az_court
+        and doc.ingest_batch_id
+        and not _az_confirmed(doc.extraction_confidence)
+    )
+
+
+def az_conflicts_with(
+    doc: Document, siblings: Iterable[tuple[str | None, dict | None]]
+) -> bool:
+    """:func:`az_conflict` for a caller that already has the bundle's other
+    documents, as ``(az_court, extraction_confidence)`` pairs."""
+    return _az_comparable(doc) and any(
         not _az_confirmed(conf) and az_department_variants(doc.az_court, az)
         for az, conf in siblings
     )
