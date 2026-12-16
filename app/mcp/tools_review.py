@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.mcp.db import run
 from app.mcp.principal import NOT_FOUND, McpPrincipal
-from app.mcp.serializers import untrusted
+from app.mcp.serializers import decode_cursor, encode_cursor, untrusted
 from app.models.database import AiReviewFinding
 from app.models.enums import (
     AuditEventType,
@@ -68,6 +68,15 @@ class FindingOut(BaseModel):
     reviewed_model: str | None
     reviewed_prompt_version: str | None
     created_at: str
+
+
+class FindingsPage(BaseModel):
+    findings: list[FindingOut]
+    # Matching the filters, across all pages.
+    total: int
+    next_cursor: str | None
+    # Pending findings of the whole case per target kind, whatever the filters.
+    pending_by_kind: dict[str, int]
 
 
 def _fenced_json(value: Any) -> str | None:
@@ -207,9 +216,42 @@ def list_review_findings(
     p: McpPrincipal,
     case_id: str,
     status: ReviewFindingStatus | None = None,
-) -> list[FindingOut]:
+    document_id: int | None = None,
+    target_kind: ReviewTargetKind | None = None,
+    field: str | None = None,
+    verdict: ReviewVerdict | None = None,
+    reviewer: ReviewerKind | None = None,
+    cursor: str | None = None,
+    limit: int = 30,
+) -> FindingsPage:
     case = p.require_case(db, case_id)
-    return _out(db, ai_review_service.for_case(db, case.id, status))
+    if document_id is not None and p.require_document(db, document_id).case_id != (
+        case.id
+    ):
+        raise ToolError(NOT_FOUND)
+    limit = max(1, min(limit, 100))
+    offset = decode_cursor(cursor)
+    findings, total = ai_review_service.page_for_case(
+        db,
+        case.id,
+        offset=offset,
+        limit=limit,
+        status=status,
+        document_id=document_id,
+        target_kind=target_kind,
+        field=field,
+        verdict=verdict,
+        reviewer_kind=reviewer,
+    )
+    return FindingsPage(
+        findings=_out(db, findings),
+        total=total,
+        next_cursor=encode_cursor(offset + limit) if offset + limit < total else None,
+        pending_by_kind={
+            kind.value: count
+            for kind, count in ai_review_service.pending_by_kind(db, case.id).items()
+        },
+    )
 
 
 # --- Resolving through the user ---------------------------------------------
@@ -458,17 +500,41 @@ def register(mcp: MCPServer) -> None:
         case_id: str,
         status: Literal["pending", "confirmed", "dismissed", "stale", "noted"]
         | None = None,
-    ) -> list[FindingOut]:
+        document_id: int | None = None,
+        target_kind: TargetKind | None = None,
+        field: str | None = None,
+        verdict: Literal["agree", "disagree", "uncertain"] | None = None,
+        reviewer: Literal["agent", "verifier"] | None = None,
+        cursor: str | None = None,
+        limit: int = 30,
+    ) -> FindingsPage:
         """Second opinions recorded on a case's AI output (yours, other agents'
-        and the verifier's), newest first; filter by `status` (`pending` = the
-        user has not decided, `stale` = the AI output changed since, `noted` =
-        an agreement)."""
+        and the verifier's), newest first, one page at a time.
+
+        Optional filters, combined with AND: `status` (`pending` = the user has
+        not decided, `stale` = the AI output changed since, `noted` = an
+        agreement), `document_id` (a document of this case), `target_kind`,
+        `field` (as in review_output), `verdict` and `reviewer` (`agent` or
+        `verifier`).
+
+        Returns `findings`, `total` (matching the filters) and `next_cursor`:
+        pass it as `cursor`, with the same filters, for the next page; null on
+        the last. `limit` defaults to 30, at most 100. `pending_by_kind` counts
+        the whole case's pending findings per target kind, ignoring filters and
+        page: use it to decide what to read first."""
         return await run(
             ctx,
             lambda db, p: list_review_findings(
                 db,
                 p,
                 case_id,
-                ReviewFindingStatus(status) if status else None,
+                status=ReviewFindingStatus(status) if status else None,
+                document_id=document_id,
+                target_kind=ReviewTargetKind(target_kind) if target_kind else None,
+                field=field,
+                verdict=ReviewVerdict(verdict) if verdict else None,
+                reviewer=ReviewerKind(reviewer) if reviewer else None,
+                cursor=cursor,
+                limit=limit,
             ),
         )
