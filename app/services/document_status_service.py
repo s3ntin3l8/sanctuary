@@ -10,15 +10,16 @@ The number of queries does not grow with the number of rows.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, func
+from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Session, defer, selectinload
 
 from app.models.database import Document, Proceeding
 from app.models.enums import DocumentStatus, PipelineState
 from app.services import family_context
-from app.services.timezone_service import local_date_str
+from app.services.timezone_service import local_date_str, local_day
 from app.services.worker_queue import failed_stages
 
 # Every filter is a SQL condition, so that paging and totals stay correct.
@@ -69,9 +70,9 @@ def list_status(
     offset: int = 0,
     limit: int = 100,
 ) -> tuple[list[DocumentStatusRow], int]:
-    """A page of the case's documents, oldest first (undated last), and the
-    number of documents matching ``status_filter`` (a key of :data:`FILTERS`)
-    and ``proceeding_id``."""
+    """A page of the case's documents, ordered by the printed date (undated
+    last), then id, and the number of documents matching ``status_filter`` (a
+    key of :data:`FILTERS`) and ``proceeding_id``."""
     q = db.query(Document).filter(
         Document.case_id == case_id, Document.status != DocumentStatus.DISMISSED
     )
@@ -79,9 +80,23 @@ def list_status(
         q = q.filter(FILTERS[status_filter])
     if proceeding_id is not None:
         q = q.filter(Document.proceeding_id == proceeding_id)
-    total = q.count()
-    docs = (
-        q.options(
+    # Sorted here, not in SQL: the order is that of the date a row prints, which
+    # depends on the reader's timezone (see ``local_date_str``).
+    keys = q.with_entities(
+        Document.id, Document.issued_date, Document.received_date
+    ).all()
+    ordered = sorted(
+        keys,
+        key=lambda k: (
+            local_day(when) if (when := k.issued_date or k.received_date) else date.max,
+            k.id,
+        ),
+    )
+    page = [k.id for k in ordered[offset : offset + limit]]
+    found = {
+        d.id: d
+        for d in db.query(Document)
+        .options(
             selectinload(Document.stage_rows),
             defer(Document.content),
             defer(Document.ai_summary),
@@ -89,16 +104,11 @@ def list_status(
             defer(Document.cost_candidates),
             defer(Document.meta),
         )
-        .order_by(
-            func.coalesce(Document.issued_date, Document.received_date)
-            .asc()
-            .nulls_last(),
-            Document.id,
-        )
-        .offset(offset)
-        .limit(limit)
-        .all()
-    )
+        .filter(Document.id.in_(page))
+    }
+    # A document deleted between the two reads is left out of the page.
+    docs = [found[i] for i in page if i in found]
+    total = len(keys)
     return _rows(db, docs, readable), total
 
 

@@ -22,6 +22,7 @@ from app.models.enums import (
     ProceedingCourtLevel,
     ProceedingStatus,
 )
+from app.services.timezone_service import invalidate, set_timezone
 
 _NOW = datetime(2026, 3, 20, 10, 0, tzinfo=UTC)
 
@@ -30,6 +31,13 @@ def _batch(owner, case_id="A-1"):
     return IngestBatch(
         owner_id=owner.id, case_id=case_id, source_type=IngestBatchSourceType.EMAIL
     )
+
+
+@pytest.fixture(autouse=True)
+def _fresh_timezone():
+    invalidate()
+    yield
+    invalidate()
 
 
 @pytest.fixture
@@ -228,6 +236,25 @@ def test_paging_is_stable_by_date_then_id(
     assert s.call("list_document_status", case_id="A-1", cursor="garbage")[0]
 
 
+def test_order_follows_the_printed_date_not_the_stored_instant(
+    db_session, mcp_session, make_token, make_case, make_doc, alice
+):
+    make_case("A-1", alice.id)
+    set_timezone("Europe/Berlin", db_session)
+    db_session.commit()
+    # A printed calendar date, and two instants that are already the next day
+    # (or still that day) in Berlin.
+    make_doc("printed", day=2)
+    make_doc("late evening", day=None, received_date=datetime(2026, 3, 1, 23, 30))
+    make_doc("day before", day=None, received_date=datetime(2026, 3, 1, 12, 0))
+    out = _ok(mcp_session(make_token(alice)))
+    assert [(d["title"], d["date"]) for d in out["documents"]] == [
+        ("day before", "2026-03-01"),
+        ("printed", "2026-03-02"),
+        ("late evening", "2026-03-02"),
+    ]
+
+
 def test_limit_is_capped_at_200(db_session, mcp_session, make_token, make_case, alice):
     make_case("A-1", alice.id)
     db_session.add_all(
@@ -382,7 +409,16 @@ def _seed_families(db_session, owner, case_id, count):
         child = add(f"child {n}", parent_id=relay.id)
         add(f"grandchild {n}", parent_id=child.id)
         add(f"grouped {n}", sub_group_id=group.id)
-        add(f"grouped too {n}", sub_group_id=group.id)
+        # A parent that is neither listed nor part of the sub-group.
+        gone = Document(
+            title=f"dismissed {n}",
+            owner_id=owner.id,
+            case_id=case_id,
+            status=DocumentStatus.DISMISSED,
+        )
+        db_session.add(gone)
+        db_session.flush()
+        add(f"orphan {n}", sub_group_id=group.id, parent_id=gone.id)
     db_session.commit()
 
 
