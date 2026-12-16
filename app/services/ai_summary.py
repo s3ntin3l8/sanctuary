@@ -22,7 +22,7 @@ from app.services.document_proceeding import (
 )
 from app.services.ingestion.extractors import (
     EMAIL_HEADER_CONFIDENCE,
-    date_in_text,
+    date_presence,
     extract_internal_id,
     infer_court_level,
     issued_date_is_weak,
@@ -619,10 +619,16 @@ def enrich_document_with_ai(doc: Document, summary_data: dict, db: Session) -> N
                 parsed_date = datetime.fromisoformat(raw_date)
             except ValueError:
                 pass
-        if parsed_date is not None:
+        # The model can pick a birth date off a subject line: never stored.
+        presence = (
+            date_presence(parsed_date, doc.content or "")
+            if parsed_date is not None
+            else None
+        )
+        if parsed_date is not None and presence != "birthdate":
             # A date already read from the text outranks one the model cannot
-            # show in it (it can slip a year, or pick a birth date).
-            unverifiable = not date_in_text(parsed_date, doc.content or "")
+            # show in it (it can slip a year).
+            unverifiable = presence == "absent"
             if doc.issued_date is None or not unverifiable:
                 doc.issued_date = parsed_date.replace(tzinfo=UTC)
             else:

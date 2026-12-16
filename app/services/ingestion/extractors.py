@@ -1,6 +1,6 @@
 import re
 from datetime import UTC, datetime
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 from app.models.enums import CaseType, ProceedingCourtLevel
 from app.services.content_text import strip_image_lines
@@ -42,6 +42,9 @@ FILENAME_CASE_ID_PATTERNS = [
     re.compile(r"\b(REF-\d{3,4}-\d{1,3})\b", re.IGNORECASE),
     re.compile(r"\b(\d{4}-CV-\d{4,6})\b", re.IGNORECASE),
 ]
+
+
+DatePresence = Literal["text", "birthdate", "absent"]
 
 
 class ExtractionResult(TypedDict):
@@ -127,14 +130,79 @@ def _parse_date_string(date_str: str) -> datetime | None:
     return None
 
 
+_DATE_NUM = r"\d{1,2}\.\d{1,2}\.\d{2,4}"
+
+_GERMAN_MONTHS = (
+    "januar",
+    "februar",
+    "märz",
+    "april",
+    "mai",
+    "juni",
+    "juli",
+    "august",
+    "september",
+    "oktober",
+    "november",
+    "dezember",
+)
+
+# Between an anchor word and its date: whitespace, colon and the markdown the
+# OCR engines wrap labels in ("**Datum**  \n23.09.2026", "## Datum: ...").
+_ANCHOR_GAP = r"[\s:*#_|]*"
+
+# A date of birth in any form ``date_presence`` reads: numeric, ISO, written month.
+_BIRTH_DATE = (
+    r"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[.-]\d{1,2}[.-]\d{2,4}"
+    rf"|\d{{1,2}}\.?\s*(?:{'|'.join(_GERMAN_MONTHS)})\s+\d{{4}})(?!\d)"
+)
+_BIRTH_LABEL = (
+    r"(?:geburts-?\s?datum|geburtstag|geb\.?[-\s]{0,2}datum"
+    r"|date\s+of\s+birth|birth\s?date)"
+    # "Geburtsdatum des Kindes", "Geburtsdatum (Kind)"
+    r"(?:[ \t]+de[sr][ \t]+\w+|[ \t]*\([^)\n]{0,20}\))?"
+)
+
 # A party's date of birth in the letter's parties block ("Hansen Björn, geboren am
-# 12.09.1986") is never the date of the letter. Blanked before any date scan. Forms
-# print the date first and the label after it ("06.09.1981 Geburtsdatum").
+# 12.09.1986") is never the date of the letter. Blanked before any date scan.
 _BIRTHDATE_RE = re.compile(
-    r"\b(?:geboren|geb\.?|born)\s+(?:am\s+|on\s+)?\d{1,2}\.\d{1,2}\.\d{2,4}"
-    r"|(?<![\d.])\d{1,2}\.\d{1,2}\.\d{2,4}[:|\s]*(?:geburtsdatum|geburtstag|geb\.?-?\s?datum)",
+    rf"\b(?:geboren|geb\.?|born)(?:{_ANCHOR_GAP}(?:am|on))?{_ANCHOR_GAP}{_BIRTH_DATE}"
+    rf"|\bam\s+{_BIRTH_DATE}\s+geboren\b",
     re.IGNORECASE,
 )
+# A labelled birth date: "Geburtsdatum: <date>", or on forms the date first and
+# the label after it ("06.09.1981 Geburtsdatum").
+_LABELLED_BIRTHDATE_RE = re.compile(
+    rf"(?P<before>(?<![\d.]){_BIRTH_DATE}[:|\s]*)?"
+    rf"(?P<label>{_BIRTH_LABEL})"
+    rf"(?P<after>{_ANCHOR_GAP}(?:am\s+)?{_BIRTH_DATE})?",
+    re.IGNORECASE,
+)
+
+
+def _blank_labelled_birthdate(match: re.Match[str]) -> str:
+    before, after = match.group("before"), match.group("after")
+    if before is None and after is None:
+        return match.group(0)
+    if before:
+        text, start = match.string, match.start()
+        label_end = len(text[:start].rstrip(_LABEL_SEPARATORS))
+        # "Datum: 03.02.2026 Geburtsdatum ..." says whose the date in front is.
+        # With no value after the birth label the date may as well be its own
+        # ("Datum:\n06.09.1981 Geburtsdatum"), so then only on the same line.
+        label = re.split(r"[\n|:]", text[:label_end])[-1]
+        if _DOCUMENT_DATE_LABEL_RE.search(_bare_label(label)) and (
+            after or "\n" not in text[label_end:start]
+        ):
+            return before + " "
+    # "Label: <date>" says which date is meant; a date in front of it is another
+    # one. Without a colon either side could be the birth date: blank both, no
+    # date is better than a wrong one. So does a line break between the date in
+    # front and a label on whose line the date follows.
+    if before and after and (":" in after or ("\n" in before and "\n" not in after)):
+        return before + " "
+    return " "
+
 
 # A party line prints the birth date between name and address without a label:
 # "Erika Muster, 06.09.1981, Musterweg 1". Two capitalised words, the date, then an
@@ -156,7 +224,8 @@ _PARTY_BIRTHDATE_RE = re.compile(
 
 def _strip_birthdates(content: str) -> str:
     """Blank the dates of birth in ``content`` (labelled or in a party line)."""
-    content = _BIRTHDATE_RE.sub(" ", content or "")
+    content = _LABELLED_BIRTHDATE_RE.sub(_blank_labelled_birthdate, content or "")
+    content = _BIRTHDATE_RE.sub(" ", content)
     # A party is an adult: "Bad Homburg, 20.02.2021, Raum 12" is a closing line, not
     # a party line, however old the letter.
     latest_birth_year = datetime.now(UTC).year - 18
@@ -169,37 +238,23 @@ def _strip_birthdates(content: str) -> str:
     return _PARTY_BIRTHDATE_RE.sub(_blank, content)
 
 
-# Between an anchor word and its date: whitespace, colon and the markdown the
-# OCR engines wrap labels in ("**Datum**  \n23.09.2026", "## Datum: ...").
-_ANCHOR_GAP = r"[\s:*#_|]*"
-
-
-_GERMAN_MONTHS = (
-    "januar",
-    "februar",
-    "märz",
-    "april",
-    "mai",
-    "juni",
-    "juli",
-    "august",
-    "september",
-    "oktober",
-    "november",
-    "dezember",
-)
-
-
-def date_in_text(day: datetime, content: str) -> bool:
-    """Whether ``day`` is written anywhere in ``content`` (numeric, ISO or
-    "23. September 2026"). Used to tell a date the model read from one it made up.
+def date_presence(day: datetime, content: str) -> DatePresence:
+    """How ``content`` writes ``day`` (numeric, ISO or "23. September 2026"):
+    "text", only as somebody's date of birth ("birthdate"), or not at all
+    ("absent"). Used to tell a date the model read from one it made up.
 
     Numeric forms must stand alone: ``9.12.2026`` is not found inside
     ``29.12.2026``. A party's date of birth does not count, as in
     ``extract_issued_date``.
     """
+    if _date_written(day, _strip_birthdates(content)):
+        return "text"
+    return "birthdate" if _date_written(day, content or "") else "absent"
+
+
+def _date_written(day: datetime, content: str) -> bool:
     d, m, y = day.day, day.month, day.year
-    text = _strip_birthdates(content).lower()
+    text = content.lower()
     numeric = (
         rf"(?<![\d.]){d:02d}\.{m:02d}\.{y}(?!\d)",
         rf"(?<![\d.]){d}\.{m}\.{y}(?!\d)",
@@ -213,8 +268,6 @@ def date_in_text(day: datetime, content: str) -> bool:
     text = re.sub(r"\s+", " ", text)
     return re.search(rf"\b{d}\.? ?{_GERMAN_MONTHS[m - 1]} {y}\b", text) is not None
 
-
-_DATE_NUM = r"\d{1,2}\.\d{1,2}\.\d{2,4}"
 
 # A decision or letter noun: "Beschluss", "Kostenfestsetzungsbeschluss", "Urteil", ...
 _DECISION_NOUN = (
@@ -233,7 +286,10 @@ _FILE_NUMBER_AFTER_RE = re.compile(
 
 _ANCHORED_DATE_PATTERNS = (
     rf"(?:eingegangen|eingereicht|erhalten|dated|received|received on){_ANCHOR_GAP}({_DATE_NUM})",
-    rf"Datum{_ANCHOR_GAP}({_DATE_NUM})",
+    # "Datum" as a word of its own, or a compound naming the document's date: not
+    # "Geburtsdatum" or "Eintrittsdatum".
+    rf"(?:(?<![^\W_])(?<!-)|Rechnungs|Bescheid|Ausstellungs|Druck)Datum"
+    rf"{_ANCHOR_GAP}({_DATE_NUM})",
 )
 # "hat das Amtsgericht … am 10.06.2026 folgenden ## Kostenfestsetzungsbeschluss":
 # the court names its own decision's date.
@@ -302,6 +358,79 @@ def _blank_cited_dates(line: str) -> str:
         return m.group(0)
 
     return re.sub(_DATE_NUM, _sub, line)
+
+
+# A date that is the value of a labelled field ("Label: <date>",
+# "| Label: | <date> |", "| Label | <date> |"): the label is the text of its line or
+# cell before the colon, or the table cell before it.
+_DOCUMENT_DATE_LABEL_RE = re.compile(
+    r"(?:(?<![^\W_])(?<!-)(?:datum|stand|(?:ausgestellt|erstellt|gedruckt|eingegangen"
+    r"|eingereicht|erhalten|received)(?:\s+(?:am|on))?|dated)"
+    r"|(?:rechnungs|bescheid|ausstellungs|druck)datum"
+    r"|^[\s#*_>-]*date)[\s*_]*$",
+    re.IGNORECASE,
+)
+# Markdown marks and a colon around a label, and a "(TT.MM.JJJJ)" format hint.
+_LABEL_MARKS = " \t\xa0*_#:"
+_FORMAT_HINT_RE = re.compile(r"\([TMJDY ./-]+\)$", re.IGNORECASE)
+
+
+def _bare_label(label: str) -> str:
+    return _FORMAT_HINT_RE.sub("", label.rstrip(_LABEL_MARKS)).rstrip(_LABEL_MARKS)
+
+
+# The "|---|:--:|" line under a table's header row.
+_TABLE_RULE_RE = re.compile(r"^[\s|:-]*-[\s|:-]*$")
+# What may stand between a label and its value.
+_LABEL_SEPARATORS = " \t\r\n\xa0:*#_|"
+
+
+def _field_label(text: str, start: int) -> str | None:
+    """The label of the field whose value begins at ``start``; ``None`` when the
+    date there is not written as a field's value."""
+    before = text[:start].rstrip(" \t\r\n\xa0*#_|")
+    if before.endswith(":"):
+        return re.split(r"[\n|:]", before[:-1])[-1]
+    # A markdown table row without colons: "| Label | <date> |", on one line.
+    cell_end = text[:start].rstrip(" \t\xa0*#_")
+    line = cell_end[cell_end.rfind("\n") + 1 :].lstrip()
+    if not (line.startswith("|") and line.endswith("|")):
+        return None
+    label = line[:-1].split("|")[-1]
+    # A cell with a number is a value of its own (a reference, "Az. 5 C 1/26").
+    if any(char.isdigit() for char in label):
+        return None
+    return label if any(char.isalpha() for char in label) else None
+
+
+def _column_header(text: str, start: int) -> str:
+    """The header cell of the markdown table column that ``start`` is in, or ""."""
+    lines = text[:start].split("\n")
+    if not lines[-1].lstrip().startswith("|"):
+        return ""
+    column = lines[-1].count("|") - 1
+    first = len(lines) - 1
+    while first and lines[first - 1].lstrip().startswith("|"):
+        first -= 1
+    table = lines[first:-1]
+    if column < 0 or len(table) < 2 or not _TABLE_RULE_RE.match(table[1]):
+        return ""
+    cells = table[0].strip().strip("|").split("|")
+    return cells[column] if column < len(cells) else ""
+
+
+def _is_other_field_value(text: str, start: int) -> bool:
+    """Whether the date at ``start`` belongs to a field that does not date the
+    document ("Beginn der Beschäftigung: 01.03.2015")."""
+    label = _field_label(text, start)
+    if label is not None and _DOCUMENT_DATE_LABEL_RE.search(_bare_label(label)):
+        return False
+    # "| Ort | Datum |" over its values: the column says what the date is, also for
+    # a first cell or one after a number, which have no label of their own.
+    header = _bare_label(_column_header(text, start))
+    if header:
+        return not _DOCUMENT_DATE_LABEL_RE.search(header)
+    return label is not None
 
 
 def _filename_date(filename: str) -> datetime | None:
@@ -414,7 +543,14 @@ def extract_issued_date(content: str, filename: str) -> DateExtractionResult:
     # A file name with a plausible date beats it: the first date of a letter is
     # often a cited decision.
     if not value:
-        first = re.search(rf"({_DATE_NUM})", masked)
+        first = next(
+            (
+                found
+                for found in re.finditer(rf"({_DATE_NUM})", masked)
+                if not _is_other_field_value(masked, found.start())
+            ),
+            None,
+        )
         if first:
             value = _utc_date(first.group(1))
             if value:
