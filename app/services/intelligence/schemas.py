@@ -110,6 +110,8 @@ class _NewClaim(BaseModel):
     claim_text: str
     claim_type: ClaimType
     excerpt: str | None = None
+    # Whose statement it is: the document's writer, or one the document reports.
+    asserted_by: Literal["author", "user", "opposing", "third_party"] = "author"
 
 
 class _EvidenceLink(BaseModel):

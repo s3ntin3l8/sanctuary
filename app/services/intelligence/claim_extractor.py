@@ -102,7 +102,7 @@ def _call_claim_extractor_sync(
     existing_text = _format_existing_claims(existing_claims)
     originator_value = doc.originator_type.value if doc.originator_type else "unknown"
     merged: dict = {"new_claims": [], "evidence_links": []}
-    seen: set[str] = set()
+    seen: dict[str, dict] = {}
     links: dict[tuple, dict] = {}
     for window in content_windows(doc):
         earlier = ""
@@ -140,9 +140,13 @@ def _call_claim_extractor_sync(
         part = result.model_dump()
         for claim in part["new_claims"]:
             key = " ".join(claim["claim_text"].lower().split())
-            if key not in seen:
-                seen.add(key)
+            first = seen.get(key)
+            if first is None:
+                seen[key] = claim
                 merged["new_claims"].append(claim)
+            elif first["asserted_by"] == "author":
+                # Reported in one place wins, so nothing is established by accident.
+                first["asserted_by"] = claim["asserted_by"]
         for link in part["evidence_links"]:
             link_key = (link["claim_id"], link["role"])
             kept = links.get(link_key)
@@ -217,12 +221,14 @@ def _apply_claims(
             )
             continue
 
-        # Court-originated claims arrive ESTABLISHED — they are the
-        # procedural reality. But a court RELAY (sender=court forwarding a
-        # party submission) carries the party's claims, not the court's;
-        # those stay ASSERTED. When attributed_originator names the true
-        # author, it overrides originator_type for this decision —
-        # same convention as case_graph_service._lane_for.
+        # A court's own findings arrive ESTABLISHED — they are the
+        # procedural reality. A statement the court's document only reports
+        # (asserted_by other than "author") stays ASSERTED. So does anything
+        # from a court RELAY (sender=court forwarding a party submission): it
+        # carries the party's claims, not the court's. When
+        # attributed_originator names the true author, it overrides
+        # originator_type for this decision — same convention as
+        # case_graph_service._lane_for.
         effective_ot = doc.originator_type
         if doc.attributed_originator:
             try:
@@ -232,8 +238,11 @@ def _apply_claims(
         is_court_origination = (
             effective_ot == OriginatorType.COURT and not doc.court_relay
         )
+        is_own_statement = (item.get("asserted_by") or "author") == "author"
         initial_status = (
-            ClaimStatus.ESTABLISHED if is_court_origination else ClaimStatus.ASSERTED
+            ClaimStatus.ESTABLISHED
+            if is_court_origination and is_own_statement
+            else ClaimStatus.ASSERTED
         )
 
         claim = claim_repo.create_claim(

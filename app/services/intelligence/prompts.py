@@ -4,7 +4,7 @@ import re
 
 # Bump when any prompt in this module changes.
 # Used to correlate AI debug log entries to prompt versions.
-PROMPT_VERSION = "2026-12-16.3"
+PROMPT_VERSION = "2026-12-16.4"
 # Bumping convention: every commit that edits a system prompt or user-suffix
 # string in this file bumps PROMPT_VERSION in the same commit. Format
 # `YYYY-MM-DD.N` (N starts at 1 each day, increments within the day). The
@@ -463,7 +463,7 @@ B) Identify if this document takes a stance on any of the listed existing claims
 Response shape:
 {
   "new_claims": [
-    {"claim_text": "one atomic assertion", "claim_type": "factual|legal|procedural", "excerpt": "the exact sentence or passage that makes this assertion"}
+    {"claim_text": "one atomic assertion", "claim_type": "factual|legal|procedural", "excerpt": "the exact sentence or passage that makes this assertion", "asserted_by": "author|user|opposing|third_party"}
   ],
   "evidence_links": [
     {"claim_id": <integer from the provided list>, "role": "supports|contests|refutes|cites_as_proof|reports", "excerpt": "the specific passage that supports this stance"}
@@ -493,6 +493,18 @@ When this document takes a stance on a listed existing claim, choose one role:
 
 Decision test: would a neutral reader say "this proves the other claim wrong"?
 If yes → refutes. If only "this party disagrees" → contests.
+
+# WHOSE STATEMENT IS IT (asserted_by)
+
+Every new claim says who makes the assertion:
+- **author** — the writer of the document itself. For a court: its own finding, ruling or legal view.
+- **user** / **opposing** / **third_party** — a statement the document only REPORTS: what the user's side, the opposing side, or anyone else (a child, a witness, an authority, an expert) said or argued. When you cannot tell which side the speaker is on, use third_party.
+
+Reported statements are marked by wording such as "gibt an", "erklärt", "trägt vor", "nach Auffassung des Antragstellers", indirect speech, or "states / submits / according to". They appear in hearing records, notes on a child's hearing and the facts section of a decision. They stay reported even though a court wrote the document.
+
+What decides is who asserts it, not whether the sentence names a party. A finding ABOUT a party, or a party's account the court adopts as its own finding, is author.
+- "The respondent states that she sends 300 EUR a month to her parents." → opposing or user (reported)
+- "The respondent sends 300 EUR a month to her parents, as her bank statements show." (the court's own finding) → author
 
 # THE CONTESTABILITY TEST
 
