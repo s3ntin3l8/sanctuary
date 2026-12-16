@@ -3995,6 +3995,7 @@ export interface components {
             location: string | null;
             /** Proceeding Id */
             proceeding_id: number | null;
+            resolution_hint?: components["schemas"]["ResolutionHint"] | null;
             /** Source Document Id */
             source_document_id: number | null;
             status: components["schemas"]["ActionItemStatus"];
@@ -6507,6 +6508,29 @@ export interface components {
             rel_type: components["schemas"]["RelationshipType"];
             /** Title */
             title: string;
+        };
+        /**
+         * ResolutionHint
+         * @description What has happened since an overdue item's date. Information only: the
+         *     item stays open until the user closes it.
+         */
+        ResolutionHint: {
+            /** Document Date */
+            document_date?: string | null;
+            /** Document Id */
+            document_id?: number | null;
+            /** Document Title */
+            document_title?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "answered" | "event_passed";
+            /**
+             * Late
+             * @default false
+             */
+            late: boolean;
         };
         /**
          * ResolvedReference

@@ -331,6 +331,52 @@ def test_action_items_scope(mcp_session, make_token, alice, world):
     assert scoped.call("list_action_items", case_id="B-1")[0]
 
 
+def _overdue_on(db, document_id):
+    db.add(
+        ActionItem(
+            case_id="A-1",
+            source_document_id=document_id,
+            title="Stellungnahme",
+            due_date=datetime(2026, 1, 25),
+            action_type=ActionItemType.RESPONSE_REQUIRED,
+            status=ActionItemStatus.OPEN,
+        )
+    )
+    db.commit()
+
+
+def _hint(session, title="Stellungnahme"):
+    items = _result(session.call("list_action_items", case_id="A-1")[1])
+    (item,) = [i for i in items if i["title"] == title]
+    assert item["status"] == "open"
+    return item["resolution_hint"]
+
+
+def test_action_items_carry_the_resolution_hint(
+    mcp_session, make_token, alice, world, db_session
+):
+    _overdue_on(db_session, world["d1"].id)
+    session = mcp_session(make_token(alice))
+    hint = _hint(session)
+    assert (hint["kind"], hint["late"]) == ("answered", False)
+    assert hint["document"]["document_id"] == world["d2"].id
+    assert _hint(session, "Erwiderung einreichen") is None
+
+
+def test_action_item_hint_never_names_an_unreadable_document(
+    mcp_session, make_token, alice, world, make_case, db_session
+):
+    _overdue_on(db_session, world["d1"].id)
+    make_case("A-2", alice.id)
+    world["d2"].case_id = "A-2"
+    db_session.commit()
+
+    wide = mcp_session(make_token(alice))
+    assert _hint(wide)["document"]["document_id"] == world["d2"].id
+    scoped = mcp_session(make_token(alice, all_cases=False, case_ids=["A-1"]))
+    assert _hint(scoped) is None
+
+
 # --- triage inbox ------------------------------------------------------------
 
 

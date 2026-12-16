@@ -71,6 +71,7 @@ from app.services.case_overview_service import (
     action_item_view,
     build_case_detail,
     build_financials,
+    hints_for_user,
     proceeding_views,
     request_brief_refresh,
     serialize_brief,
@@ -250,10 +251,11 @@ def set_action_item_status(
     body: ActionStatusUpdate,
     db: Session = Depends(get_db),
     item: ActionItem = Depends(require_action_item_access(edit=True)),
+    user: User = Depends(get_current_user),
 ):
     item = action_item_service.set_status(db, item, body.status)
     names = api_token_service.token_names(db, [item.agent_token_id])
-    return action_item_view(item, names)
+    return action_item_view(item, names, hints_for_user(db, user, [item]))
 
 
 # --- Brief -------------------------------------------------------------------

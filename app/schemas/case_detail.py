@@ -74,6 +74,19 @@ class BriefView(BaseModel):
     prompt_version: str | None = None
 
 
+class ResolutionHint(BaseModel):
+    """What has happened since an overdue item's date. Information only: the
+    item stays open until the user closes it."""
+
+    kind: Literal["answered", "event_passed"]
+    # The reply, for `answered`.
+    document_id: int | None = None
+    document_title: str | None = None
+    document_date: datetime | None = None
+    # The reply is dated after the due date.
+    late: bool = False
+
+
 class CaseActionItem(BaseModel):
     id: int
     title: str
@@ -87,6 +100,7 @@ class CaseActionItem(BaseModel):
     source_document_id: int | None
     is_overdue: bool
     agent_token_name: str | None = None
+    resolution_hint: ResolutionHint | None = None
 
 
 class CaseDocument(BaseModel):

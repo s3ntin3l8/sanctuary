@@ -17,6 +17,8 @@ import { Icon } from '../../../ui/Icon'
 import { useToast } from '../../../ui/toast'
 import { FindingList, useVerifierModel, VerifyButton } from '../../documents/SecondOpinion'
 
+const DEADLINE_LIMIT = 6
+
 const PARTY_TONE: Record<string, string> = {
   own: 'bg-success',
   opposing: 'bg-danger',
@@ -37,10 +39,16 @@ export function Rail({
   const refresh = useRefreshBrief(detail.id)
   const setStatus = useCaseActionStatus(detail.id)
   const [audience, setAudience] = useState<'mine' | 'all'>('mine')
-  const open = detail.action_items.filter(
-    (a) =>
-      a.status === 'open' && (audience === 'all' || a.addressee === null || a.addressee === 'user'),
-  )
+  const [showAll, setShowAll] = useState(false)
+  const open = detail.action_items
+    .filter(
+      (a) =>
+        a.status === 'open' &&
+        (audience === 'all' || a.addressee === null || a.addressee === 'user'),
+    )
+    // What still needs the user comes first; the sort keeps the date order within each.
+    .sort((a, b) => Number(Boolean(a.resolution_hint)) - Number(Boolean(b.resolution_hint)))
+  const shown = showAll ? open : open.slice(0, DEADLINE_LIMIT)
   const brief = detail.brief
   // The last good brief stays visible while a refresh runs or after it failed.
   const hasBrief = brief.posture !== null || brief.next_move !== null
@@ -130,68 +138,84 @@ export function Rail({
           </button>
         </h3>
         <ul className="space-y-1.5">
-          {open.slice(0, 6).map((a) => (
-            <li
-              key={a.id}
-              className={`rounded-lg border px-2.5 py-2 ${a.is_overdue ? 'border-danger/40 bg-danger/8' : 'border-line bg-card'}`}
-            >
-              <div className="flex items-center gap-2 font-mono text-[10.5px]">
-                <span className={a.is_overdue ? 'text-danger' : 'text-warning'}>
-                  {formatDueRelative(a.due_date)}
-                </span>
-                <span className="text-muted">{formatShortDate(a.due_date)}</span>
-                {a.addressee && a.addressee !== 'user' && (
-                  <span className="rounded border border-line px-1 text-[9px] text-muted">
-                    {a.addressee}
-                  </span>
+          {shown.map((a) => {
+            const hint = a.resolution_hint
+            const alarm = a.is_overdue && !hint
+            return (
+              <li
+                key={a.id}
+                className={`rounded-lg border px-2.5 py-2 ${alarm ? 'border-danger/40 bg-danger/8' : 'border-line bg-card'}`}
+              >
+                <div className="flex items-center gap-2 font-mono text-[10.5px]">
+                  {!hint && (
+                    <span className={alarm ? 'text-danger' : 'text-warning'}>
+                      {formatDueRelative(a.due_date)}
+                    </span>
+                  )}
+                  <span className="text-muted">{formatShortDate(a.due_date)}</span>
+                  {a.addressee && a.addressee !== 'user' && (
+                    <span className="rounded border border-line px-1 text-[9px] text-muted">
+                      {a.addressee}
+                    </span>
+                  )}
+                  {detail.can_edit && (
+                    <span className="ml-auto flex gap-1">
+                      <button
+                        type="button"
+                        aria-label={`Mark ${a.title} done`}
+                        onClick={() =>
+                          setStatus.mutate(
+                            { itemId: a.id, status: 'completed' },
+                            { onError: (e) => toast(e.message, 'error') },
+                          )
+                        }
+                        className="text-muted hover:text-success"
+                      >
+                        <Icon name="check_circle" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Dismiss ${a.title}`}
+                        onClick={() =>
+                          setStatus.mutate(
+                            { itemId: a.id, status: 'dismissed' },
+                            { onError: (e) => toast(e.message, 'error') },
+                          )
+                        }
+                        className="text-muted hover:text-danger"
+                      >
+                        <Icon name="close" size={14} />
+                      </button>
+                    </span>
+                  )}
+                </div>
+                {a.source_document_id !== null ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenDoc(a.source_document_id ?? 0)}
+                    className="mt-0.5 block text-left hover:underline"
+                  >
+                    {a.title}
+                  </button>
+                ) : (
+                  <p className="mt-0.5">{a.title}</p>
                 )}
-                {detail.can_edit && (
-                  <span className="ml-auto flex gap-1">
-                    <button
-                      type="button"
-                      aria-label={`Mark ${a.title} done`}
-                      onClick={() =>
-                        setStatus.mutate(
-                          { itemId: a.id, status: 'completed' },
-                          { onError: (e) => toast(e.message, 'error') },
-                        )
-                      }
-                      className="text-muted hover:text-success"
-                    >
-                      <Icon name="check_circle" size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Dismiss ${a.title}`}
-                      onClick={() =>
-                        setStatus.mutate(
-                          { itemId: a.id, status: 'dismissed' },
-                          { onError: (e) => toast(e.message, 'error') },
-                        )
-                      }
-                      className="text-muted hover:text-danger"
-                    >
-                      <Icon name="close" size={14} />
-                    </button>
-                  </span>
-                )}
-              </div>
-              {a.source_document_id !== null ? (
-                <button
-                  type="button"
-                  onClick={() => onOpenDoc(a.source_document_id ?? 0)}
-                  className="mt-0.5 block text-left hover:underline"
-                >
-                  {a.title}
-                </button>
-              ) : (
-                <p className="mt-0.5">{a.title}</p>
-              )}
-              <AgentBadge name={a.agent_token_name} />
-            </li>
-          ))}
+                {hint && <Resolution hint={hint} onOpenDoc={onOpenDoc} />}
+                <AgentBadge name={a.agent_token_name} />
+              </li>
+            )
+          })}
           {open.length === 0 && <li className="text-muted">No open deadlines.</li>}
         </ul>
+        {open.length > shown.length && (
+          <button
+            type="button"
+            onClick={() => setShowAll(true)}
+            className="mt-1.5 text-[11px] text-muted hover:text-ink"
+          >
+            {open.length - shown.length} more — show all
+          </button>
+        )}
       </section>
 
       <section className="rounded-xl border border-line bg-card p-3">
@@ -211,6 +235,32 @@ export function Rail({
 
       <Parties detail={detail} />
     </aside>
+  )
+}
+
+/** What happened since an overdue item's date. It does not close the item. */
+function Resolution({
+  hint,
+  onOpenDoc,
+}: {
+  hint: NonNullable<CaseDetail['action_items'][number]['resolution_hint']>
+  onOpenDoc: (id: number) => void
+}) {
+  if (hint.kind === 'event_passed') {
+    return <p className="mt-1 text-[11px] text-muted">Hearing has passed</p>
+  }
+  return (
+    <p className="mt-1 text-[11px] text-muted">
+      Answered by{' '}
+      <button
+        type="button"
+        onClick={() => onOpenDoc(hint.document_id ?? 0)}
+        className="text-left text-tealink hover:underline"
+      >
+        {hint.document_title}
+      </button>
+      {hint.late && ' (after the due date)'}
+    </p>
   )
 }
 

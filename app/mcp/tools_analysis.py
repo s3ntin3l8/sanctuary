@@ -24,6 +24,7 @@ from app.mcp.serializers import (
 from app.models.database import ActionItem, Document, Entity, Proceeding
 from app.models.enums import ActionItemStatus
 from app.services import (
+    action_item_service,
     api_token_service,
     case_overview_service,
     triage_bundles,
@@ -347,6 +348,16 @@ def get_financials(db: Session, p: McpPrincipal, case_id: str) -> dict[str, Any]
 # --- Action items ------------------------------------------------------------
 
 
+class ResolutionHintEntry(BaseModel):
+    """What has happened since an overdue item's date; the item stays open."""
+
+    kind: str
+    # The reply is dated after the due date.
+    late: bool
+    # The reply, for `answered`.
+    document: DocumentRef | None
+
+
 class ActionItemEntry(BaseModel):
     action_item_id: int
     title: str
@@ -360,6 +371,7 @@ class ActionItemEntry(BaseModel):
     proceeding_id: int | None
     source_document: DocumentRef | None
     agent_token_name: str | None = None
+    resolution_hint: ResolutionHintEntry | None = None
 
 
 def list_action_items(
@@ -372,11 +384,24 @@ def list_action_items(
     if not include_done:
         q = q.filter(ActionItem.status == ActionItemStatus.OPEN)
     items = q.order_by(ActionItem.due_date.asc().nullslast(), ActionItem.id.asc()).all()
-    refs = _refs(db, p, {i.source_document_id for i in items if i.source_document_id})
+    hints = action_item_service.resolution_hints(
+        db,
+        items,
+        can_read=lambda owner_id, case_id: p.can_read_object(
+            db, owner_id=owner_id, case_id=case_id
+        ),
+    )
+    refs = _refs(
+        db,
+        p,
+        {i.source_document_id for i in items if i.source_document_id}
+        | {h.document_id for h in hints.values() if h.document_id},
+    )
     names = api_token_service.token_names(db, (i.agent_token_id for i in items))
     out = []
     for i in items:
-        view = case_overview_service.action_item_view(i, names)
+        view = case_overview_service.action_item_view(i, names, hints)
+        hint = view.resolution_hint
         out.append(
             ActionItemEntry(
                 action_item_id=i.id,
@@ -393,6 +418,13 @@ def list_action_items(
                 if i.source_document_id
                 else None,
                 agent_token_name=view.agent_token_name,
+                resolution_hint=ResolutionHintEntry(
+                    kind=hint.kind,
+                    late=hint.late,
+                    document=refs.get(hint.document_id) if hint.document_id else None,
+                )
+                if hint
+                else None,
             )
         )
     return out
@@ -602,7 +634,11 @@ def register(mcp: MCPServer) -> None:
     ) -> list[ActionItemEntry]:
         """Deadlines, court dates and other action items of a case, soonest first,
         each with the document it was extracted from. Open items only unless
-        `include_done` is true."""
+        `include_done` is true. An overdue open item may carry a
+        resolution_hint: `answered` (a reply of the user's side is in the case,
+        with the reply document) or `event_passed` (a court date in the past).
+        It is a hint only: the item is still open and only the user closes it.
+        No hint means nothing shows it was dealt with."""
         return await run(
             ctx, lambda db, p: list_action_items(db, p, case_id, include_done)
         )

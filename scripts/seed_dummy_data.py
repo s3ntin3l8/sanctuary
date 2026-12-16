@@ -2829,6 +2829,27 @@ db.add_all(
             description="Frist 30.04.2026. Konto: Amtsgericht Hamburg.",
             due_date=datetime(2026, 4, 30),
             action_type=ActionItemType.DEADLINE,
+            status=ActionItemStatus.COMPLETED,
+        ),
+        # Still open although the Duplik answers it: the list says so.
+        ActionItem(
+            case_id="ADV-024-A",
+            proceeding_id=proc_a.id,
+            source_document_id=p8_klageerwiderung.id,
+            title="Erwiderung auf die Klageerwiderung",
+            description="Stellungnahme zu den bestrittenen Tatsachen.",
+            due_date=datetime(2026, 4, 20),
+            action_type=ActionItemType.RESPONSE_REQUIRED,
+            status=ActionItemStatus.OPEN,
+        ),
+        ActionItem(
+            case_id="ADV-024-A",
+            proceeding_id=proc_a.id,
+            source_document_id=p8_bestellung_vb.id,
+            title="Anhörungstermin AG Hamburg",
+            description="Persönliche Anhörung der Eltern, Saal 127.",
+            due_date=datetime(2026, 3, 12),
+            action_type=ActionItemType.COURT_DATE,
             status=ActionItemStatus.OPEN,
         ),
         ActionItem(

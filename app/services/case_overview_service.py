@@ -21,7 +21,7 @@ from app.models.database import (
     Proceeding,
     User,
 )
-from app.models.enums import ActionItemStatus, BriefState, ClaimStatus, CostStatus
+from app.models.enums import BriefState, ClaimStatus, CostStatus
 from app.repositories.claim import ClaimRepository
 from app.schemas.case_detail import (
     BriefStatus,
@@ -36,8 +36,9 @@ from app.schemas.case_detail import (
     InstanceExposure,
     PartyView,
     ProceedingView,
+    ResolutionHint,
 )
-from app.services import access_service, api_token_service
+from app.services import access_service, action_item_service, api_token_service
 from app.services.case_dashboard_service import _PARTY_ROLE_ORDER
 from app.services.case_service import (
     _compute_dormancy_alert,
@@ -45,7 +46,6 @@ from app.services.case_service import (
     build_proceeding_exposure,
 )
 from app.services.intelligence.brief_inputs import brief_inputs_hash
-from app.services.timezone_service import local_day, local_today
 from app.services.triage_bundles import (
     actionable_review_reasons,
     summary_awaits_approval,
@@ -110,7 +110,9 @@ def summary_of(costs: list[LegalCost], exposure_cents: int) -> FinancialsSummary
 
 
 def action_item_view(
-    a: ActionItem, names: dict[int | None, str] | None = None
+    a: ActionItem,
+    names: dict[int | None, str] | None = None,
+    hints: dict[int, ResolutionHint] | None = None,
 ) -> CaseActionItem:
     return CaseActionItem(
         id=a.id,
@@ -123,10 +125,23 @@ def action_item_view(
         addressee=a.addressee,
         proceeding_id=a.proceeding_id,
         source_document_id=a.source_document_id,
-        is_overdue=a.status == ActionItemStatus.OPEN
-        and a.due_date is not None
-        and local_day(a.due_date) < local_today(),
+        is_overdue=action_item_service.is_past_due(a),
         agent_token_name=(names or {}).get(a.agent_token_id),
+        resolution_hint=(hints or {}).get(a.id),
+    )
+
+
+def hints_for_user(
+    db: Session, user: User, items: list[ActionItem]
+) -> dict[int, ResolutionHint]:
+    """Resolution hints naming only documents ``user`` may see."""
+    visible = access_service.visible_case_ids(db, user)
+    return action_item_service.resolution_hints(
+        db,
+        items,
+        can_read=lambda owner_id, case_id: access_service.can_see_object(
+            user, visible, owner_id=owner_id, case_id=case_id
+        ),
     )
 
 
@@ -231,6 +246,7 @@ def build_case_detail(
         )
     )
     action_names = api_token_service.token_names(db, (a.agent_token_id for a in items))
+    hints = hints_for_user(db, user, items)
     detail = CaseDetail(
         id=case.id,
         title=case.title,
@@ -250,7 +266,7 @@ def build_case_detail(
         documents=documents,
         new_doc_count=sum(1 for d in documents if d.is_new),
         last_visit=last_visit,
-        action_items=[action_item_view(a, action_names) for a in items],
+        action_items=[action_item_view(a, action_names, hints) for a in items],
         parties=[
             PartyView(
                 name=str(p.get("name", "")),

@@ -1743,6 +1743,16 @@
             ],
             "title": "Proceeding Id"
           },
+          "resolution_hint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResolutionHint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_document_id": {
             "anyOf": [
               {
@@ -9921,6 +9931,63 @@
           "direction"
         ],
         "title": "RelationshipView",
+        "type": "object"
+      },
+      "ResolutionHint": {
+        "description": "What has happened since an overdue item's date. Information only: the\nitem stays open until the user closes it.",
+        "properties": {
+          "document_date": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Date"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "document_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Title"
+          },
+          "kind": {
+            "enum": [
+              "answered",
+              "event_passed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "late": {
+            "default": false,
+            "title": "Late",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ResolutionHint",
         "type": "object"
       },
       "ResolvedReference": {
