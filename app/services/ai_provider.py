@@ -663,6 +663,7 @@ class AIProvider:
                 "thinking": "",
                 "done": False,
                 "usage": {"completion_tokens": usage.get("output_tokens", 0)},
+                "stop_reason": (ev.get("delta") or {}).get("stop_reason"),
             }
         if kind == "message_stop":
             return {"done": True}
@@ -690,6 +691,8 @@ class AIProvider:
                     "thinking": data.get("thinking", ""),
                     "done": data.get("done", False),
                 }
+                if data.get("done_reason"):
+                    result["stop_reason"] = data["done_reason"]
                 # Ollama token usage
                 if "prompt_eval_count" in data or "eval_count" in data:
                     result["usage"] = {
@@ -728,12 +731,15 @@ class AIProvider:
                         delta.get("reasoning_content") or delta.get("reasoning") or ""
                     )
 
-                    return {
+                    result = {
                         "response": content,
                         "thinking": thinking,
                         "done": False,
                         "usage": usage,
                     }
+                    if choices[0].get("finish_reason"):
+                        result["stop_reason"] = choices[0]["finish_reason"]
+                    return result
                 except json.JSONDecodeError:
                     return None
         return None

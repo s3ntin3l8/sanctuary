@@ -51,7 +51,7 @@ def fake_ai():
         return {"url": "http://stub", "json": {"model": model}, "headers": {}}
 
     def fake_stream(**_kwargs):
-        return '{"ok": true}', ""
+        return '{"ok": true}', "", False
 
     with (
         patch.object(_ai_call, "get_chat_config", lambda _db: FakeCfg()),

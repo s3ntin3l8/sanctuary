@@ -328,7 +328,7 @@ def test_a_short_document_is_enriched_in_one_call():
 
     def fake(**kwargs):
         calls.append(kwargs)
-        return DocumentEnrichment(title="Beschluss")
+        return DocumentEnrichment(title="Beschluss", document_type="ruling")
 
     with patch.object(document_enricher, "call_json_ai", side_effect=fake):
         result = document_enricher._call_enricher_sync(doc)
@@ -415,3 +415,12 @@ def test_text_before_the_first_page_marker_stays_with_the_first_page():
     assert "".join(w.text for w in windows) == doc.content
     assert windows[0].text.startswith("OCR-Vorspann.")
     assert windows[0].first_page == 1
+
+
+def test_an_empty_first_part_rejects_the_whole_enrichment():
+    """Raised before the later parts are read. (An empty later part is fine: see
+    the third of ``_three_parts``.)"""
+    answers = [DocumentEnrichment(), *_three_parts()[1:]]
+
+    with pytest.raises(ValueError, match="neither a significance tier"):
+        _enrich(_doc(_pages(12)), answers)

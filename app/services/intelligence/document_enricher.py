@@ -161,7 +161,19 @@ def _call_enricher_sync(
             # proceedings"` because the preamble framed everything as custody.
             include_user_context=False,
         )
-        return result.model_dump()
+        part = result.model_dump()
+        # The text is usable (``enrich`` checked), so an answer naming neither
+        # tier nor type is no result. Raised before anything is written.
+        if (
+            window.index == 1
+            and not part.get("significance_tier")
+            and not part.get("document_type")
+        ):
+            raise ValueError(
+                "Enrichment returned neither a significance tier nor a document "
+                "type; nothing was written"
+            )
+        return part
 
     windows = content_windows(doc)
     parts = [enrich_window(w) for w in windows]
