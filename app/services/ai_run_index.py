@@ -64,6 +64,9 @@ def record_run(
 
     ``external`` marks a call whose prompt left this machine (the verifier on a
     public endpoint), so the egress is visible in the index.
+
+    ``stop_reason`` is file-only: it is in ``runs.jsonl`` but not part of
+    ``DebugLogRow`` or the Settings -> AI -> Logs page.
     """
     entry = {
         "ts": started_at or datetime.now(get_user_tz()).isoformat(timespec="seconds"),
