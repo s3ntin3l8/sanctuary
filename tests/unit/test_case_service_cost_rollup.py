@@ -556,14 +556,20 @@ def test_stale_fee_totals_are_recomputed_once(db_session):
     for case in (open_case, closed_case):
         case.total_cost_exposure = 12345
     db_session.query(AppSettings).delete()
-    db_session.add(AppSettings(settings_json={FEE_TOTALS_STALE_KEY: True, "x": 1}))
+    first = AppSettings(settings_json={})
+    db_session.add(first)
+    db_session.flush()
+    db_session.add(AppSettings(settings_json={}))
+    db_session.flush()
+    # Updating the lowest-id row moves it behind the second one on disk.
+    first.settings_json = {FEE_TOTALS_STALE_KEY: True, "x": 1}
     db_session.commit()
 
     assert recompute_stale_fee_totals(db_session) == 1
     db_session.expire_all()
     assert db_session.get(Case, "OPEN-1").total_cost_exposure == 0
     assert db_session.get(Case, "CLOSED-1").total_cost_exposure == 12345
-    assert db_session.query(AppSettings).one().settings_json == {"x": 1}
+    assert db_session.get(AppSettings, first.id).settings_json == {"x": 1}
 
     db_session.get(Case, "OPEN-1").total_cost_exposure = 999
     db_session.commit()

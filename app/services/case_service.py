@@ -906,7 +906,8 @@ def recompute_stale_fee_totals(db: Session) -> int:
     the cleared flag are committed together, so a failed run is repeated at the
     next start. Returns the number of cases recomputed.
     """
-    row = db.query(AppSettings).with_for_update().first()
+    # The row the migration flags: the lowest id.
+    row = db.query(AppSettings).order_by(AppSettings.id).with_for_update().first()
     settings = dict(row.settings_json or {}) if row else {}
     if row is None or not settings.pop(FEE_TOTALS_STALE_KEY, False):
         db.rollback()  # release the row lock
