@@ -4,20 +4,20 @@ from datetime import UTC, datetime
 
 import pytest
 
+from app.mcp.serializers import encode_cursor
 from app.models.database import AiReviewFinding, AuditLog, Document
 from app.models.enums import (
     ApiTokenAccess,
     AuditEventType,
+    ReviewerKind,
     ReviewFindingStatus,
+    ReviewTargetKind,
+    ReviewVerdict,
     SignificanceTier,
 )
 from app.services.ingestion.service import refresh_review_reasons
 
 RW = ApiTokenAccess.READ_WRITE
-
-
-def _result(payload):
-    return payload["result"] if isinstance(payload, dict) else payload
 
 
 @pytest.fixture
@@ -136,11 +136,133 @@ def test_list_review_findings(mcp_session, make_token, db_session, alice, letter
     session = mcp_session(make_token(alice, access=RW))
     _tier(session, letter.id)
     error, out = session.call("list_review_findings", case_id="A-1")
-    assert not error
-    rows = _result(out)
-    assert [r["target"] for r in rows] == ["Significance tier"]
-    _, pending = session.call("list_review_findings", case_id="A-1", status="noted")
-    assert _result(pending) == []
+    assert not error, out
+    assert [r["target"] for r in out["findings"]] == ["Significance tier"]
+    assert out["total"] == 1 and out["next_cursor"] is None
+    assert out["pending_by_kind"] == {"document_field": 1}
+    _, noted = session.call("list_review_findings", case_id="A-1", status="noted")
+    assert noted["findings"] == [] and noted["total"] == 0
+
+
+@pytest.fixture
+def findings(db_session, letter, alice):
+    """Five findings on two documents and the brief, plus one of another case."""
+    other = Document(title="Klage", owner_id=alice.id, case_id="A-1")
+    db_session.add(other)
+    db_session.commit()
+
+    def add(key, **kw):
+        row = {
+            "reviewer_kind": ReviewerKind.VERIFIER,
+            "target_kind": ReviewTargetKind.DOCUMENT_FIELD,
+            "document_id": letter.id,
+            "case_id": "A-1",
+            "field": "title",
+            "verdict": ReviewVerdict.DISAGREE,
+            "status": ReviewFindingStatus.PENDING,
+            "rationale": key,
+            # Equal timestamps: the order rests on the id tie-break.
+            "created_at": datetime(2026, 4, 1),
+        } | kw
+        db_session.add(AiReviewFinding(**row))
+        db_session.flush()
+
+    add("title")
+    add("tier", field="significance_tier", reviewer_kind=ReviewerKind.AGENT)
+    add(
+        "summary",
+        target_kind=ReviewTargetKind.SUMMARY,
+        field=None,
+        verdict=ReviewVerdict.UNCERTAIN,
+    )
+    add(
+        "other-doc",
+        document_id=other.id,
+        verdict=ReviewVerdict.AGREE,
+        status=ReviewFindingStatus.NOTED,
+    )
+    add(
+        "brief",
+        target_kind=ReviewTargetKind.CASE_BRIEF,
+        document_id=None,
+        field="legal_significance",
+    )
+    db_session.commit()
+    return other
+
+
+def _list(session, **args):
+    error, out = session.call("list_review_findings", case_id="A-1", **args)
+    assert not error, out
+    return out
+
+
+def _keys(out):
+    return [f["rationale"] for f in out["findings"]]
+
+
+def test_list_review_findings_pages(mcp_session, make_token, alice, findings):
+    session = mcp_session(make_token(alice))
+    first = _list(session, limit=3)
+    second = _list(session, limit=3, cursor=first["next_cursor"])
+    assert _keys(first) == ["brief", "other-doc", "summary"]
+    assert _keys(second) == ["tier", "title"]
+    assert first["total"] == second["total"] == 5
+    assert second["next_cursor"] is None
+
+
+@pytest.mark.parametrize(
+    ("filters", "expected"),
+    [
+        ({"status": "noted"}, ["other-doc"]),
+        ({"target_kind": "summary"}, ["summary"]),
+        ({"field": "title"}, ["other-doc", "title"]),
+        ({"verdict": "uncertain"}, ["summary"]),
+        ({"reviewer": "agent"}, ["tier"]),
+        ({"reviewer": "verifier"}, ["brief", "other-doc", "summary", "title"]),
+        ({"field": "title", "verdict": "disagree"}, ["title"]),
+    ],
+)
+def test_list_review_findings_filters(
+    mcp_session, make_token, alice, findings, filters, expected
+):
+    out = _list(mcp_session(make_token(alice)), **filters)
+    assert _keys(out) == expected
+    assert out["total"] == len(expected)
+    assert out["pending_by_kind"] == {
+        "document_field": 2,
+        "summary": 1,
+        "case_brief": 1,
+    }
+
+
+def test_list_review_findings_by_document(mcp_session, make_token, alice, findings):
+    session = mcp_session(make_token(alice))
+    assert _keys(_list(session, document_id=findings.id)) == ["other-doc"]
+    pending = _list(session, status="pending")
+    assert sum(pending["pending_by_kind"].values()) == pending["total"] == 4
+
+
+def test_list_review_findings_refuses_another_cases_document(
+    mcp_session, make_token, make_case, db_session, alice, findings
+):
+    make_case("A-2", alice.id)
+    findings.case_id = "A-2"
+    db_session.commit()
+    error, message = mcp_session(make_token(alice)).call(
+        "list_review_findings", case_id="A-1", document_id=findings.id
+    )
+    assert error and "Not found" in message
+
+
+def test_list_review_findings_cursor_edges(mcp_session, make_token, alice, findings):
+    session = mcp_session(make_token(alice))
+    error, message = session.call(
+        "list_review_findings", case_id="A-1", cursor="nonsense"
+    )
+    assert error and "Invalid cursor." in message
+    past = _list(session, cursor=encode_cursor(10**30))
+    assert past["findings"] == [] and past["next_cursor"] is None
 
 
 def test_no_confirm_or_dismiss_over_mcp(mcp_session, make_token, alice):

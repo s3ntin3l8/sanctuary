@@ -24,9 +24,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
 from app.core.timezone import now_utc
 from app.models.database import (
@@ -902,12 +902,10 @@ def for_document(db: Session, document_id: int) -> list[AiReviewFinding]:
     )
 
 
-def for_case(
-    db: Session, case_id: str, status: ReviewFindingStatus | None = None
-) -> list[AiReviewFinding]:
+def _case_findings(db: Session, case_id: str) -> Query[AiReviewFinding]:
     """The case's findings: on the case itself (the brief) and on the documents
     filed in it now."""
-    q = (
+    return (
         db.query(AiReviewFinding)
         .outerjoin(Document, Document.id == AiReviewFinding.document_id)
         .filter(
@@ -918,11 +916,62 @@ def for_case(
             )
         )
     )
+
+
+_NEWEST_FIRST = (AiReviewFinding.created_at.desc(), AiReviewFinding.id.desc())
+
+
+def for_case(
+    db: Session, case_id: str, status: ReviewFindingStatus | None = None
+) -> list[AiReviewFinding]:
+    q = _case_findings(db, case_id)
     if status is not None:
         q = q.filter(AiReviewFinding.status == status)
-    return q.order_by(
-        AiReviewFinding.created_at.desc(), AiReviewFinding.id.desc()
-    ).all()
+    return q.order_by(*_NEWEST_FIRST).all()
+
+
+def page_for_case(
+    db: Session,
+    case_id: str,
+    *,
+    offset: int,
+    limit: int,
+    status: ReviewFindingStatus | None = None,
+    document_id: int | None = None,
+    target_kind: ReviewTargetKind | None = None,
+    field: str | None = None,
+    verdict: ReviewVerdict | None = None,
+    reviewer_kind: ReviewerKind | None = None,
+) -> tuple[list[AiReviewFinding], int]:
+    """One page of :func:`for_case` under the given filters (combined with AND),
+    newest first, and how many findings match in total."""
+    q = _case_findings(db, case_id)
+    for column, value in (
+        (AiReviewFinding.status, status),
+        (AiReviewFinding.document_id, document_id),
+        (AiReviewFinding.target_kind, target_kind),
+        (AiReviewFinding.field, field),
+        (AiReviewFinding.verdict, verdict),
+        (AiReviewFinding.reviewer_kind, reviewer_kind),
+    ):
+        if value is not None:
+            q = q.filter(column == value)
+    total = q.count()
+    # Clamped: a forged cursor may carry an offset beyond what SQL accepts.
+    page = q.order_by(*_NEWEST_FIRST).offset(min(offset, total)).limit(limit).all()
+    return page, total
+
+
+def pending_by_kind(db: Session, case_id: str) -> dict[ReviewTargetKind, int]:
+    """How many of the case's findings are pending, per target kind."""
+    rows = (
+        _case_findings(db, case_id)
+        .filter(AiReviewFinding.status == ReviewFindingStatus.PENDING)
+        .with_entities(AiReviewFinding.target_kind, func.count(AiReviewFinding.id))
+        .group_by(AiReviewFinding.target_kind)
+        .all()
+    )
+    return {row[0]: row[1] for row in rows}
 
 
 def has_pending_disagreement(db: Session, document_id: int) -> bool:
