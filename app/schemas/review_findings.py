@@ -32,6 +32,8 @@ class ReviewFindingView(BaseModel):
     verdict: ReviewVerdict
     ai_value: Any
     proposed_value: Any
+    # For a booked cost said to be a duplicate: the title of the other cost.
+    duplicate_of_title: str | None
     rationale: str
     cited_excerpt: str | None
     reviewed_model: str | None

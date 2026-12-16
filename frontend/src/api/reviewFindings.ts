@@ -49,7 +49,7 @@ export function useFindingDecision() {
       )
     },
     onSettled: () => {
-      for (const key of [KEY, 'document', 'triage', 'case', 'shell']) {
+      for (const key of [KEY, 'document', 'triage', 'case', 'costs', 'shell']) {
         queryClient.invalidateQueries({ queryKey: [key] })
       }
     },

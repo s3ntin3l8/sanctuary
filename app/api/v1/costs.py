@@ -31,13 +31,13 @@ from app.services.case_overview_service import cost_row, summary_of
 from app.services.case_service import recompute_total_cost_exposure
 from app.services.cost_service import (
     CostService,
-    _derive_status,
     costs_due,
     remove_cost,
     restore_cost,
     save_detected_allocation,
 )
 from app.services.cost_service import set_client_role as set_signal_client_role
+from app.services.cost_service import update_cost as apply_cost_update
 
 router = APIRouter(tags=["costs"])
 
@@ -188,35 +188,7 @@ def update_cost(
     data = body.model_dump(exclude_unset=True)
     if not data:
         raise ApiError(422, "empty_update", "Nothing to update.")
-    # A user edit makes the row theirs: automatic dedup never removes it.
-    cost.user_edited = True
-    if (title := data.get("title")) is not None:
-        cost.title = title.strip() or cost.title
-    if (category := data.get("category")) is not None:
-        cost.category = category
-    if (amount_net := data.get("amount_net")) is not None:
-        cost.amount_net = amount_net
-    if (vat_rate := data.get("vat_rate")) is not None:
-        cost.vat_rate = vat_rate
-    if amount_net is not None or vat_rate is not None:
-        cost.amount_gross = round(
-            (cost.amount_net or 0) * (1 + (cost.vat_rate or 0)), 2
-        )
-    if (amount_paid := data.get("amount_paid")) is not None:
-        cost.amount_paid = amount_paid
-    if (amount_reimbursed := data.get("amount_reimbursed")) is not None:
-        cost.amount_reimbursed = amount_reimbursed
-    if amount_paid is not None or amount_reimbursed is not None:
-        _derive_status(cost)
-    if (status := data.get("status")) is not None:
-        # An explicit status wins over the one derived from the amounts.
-        cost.status = status
-    if (is_reimbursable := data.get("is_reimbursable")) is not None:
-        cost.is_reimbursable = is_reimbursable
-    # Nullable fields: an explicit null clears the value.
-    for field in ("streitwert", "gebuehren_faktor", "issued_at", "due_at", "notes"):
-        if field in data:
-            setattr(cost, field, data[field])
+    apply_cost_update(db, cost, data)
     return _refreshed(db, cost)
 
 

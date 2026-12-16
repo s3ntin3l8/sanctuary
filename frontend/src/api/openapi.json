@@ -10095,6 +10095,17 @@
             ],
             "title": "Document Title"
           },
+          "duplicate_of_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Of Title"
+          },
           "field": {
             "anyOf": [
               {
@@ -10193,6 +10204,7 @@
           "verdict",
           "ai_value",
           "proposed_value",
+          "duplicate_of_title",
           "rationale",
           "cited_excerpt",
           "reviewed_model",
@@ -10218,7 +10230,8 @@
           "cost_signal",
           "entity",
           "ocr_text",
-          "case_brief"
+          "case_brief",
+          "legal_cost"
         ],
         "title": "ReviewTargetKind",
         "type": "string"

@@ -214,11 +214,17 @@ export function Rail({
   )
 }
 
-/** Second opinions on the brief itself (its posture, next move or status). */
+/**
+ * Second opinions with no document page to live on: the brief itself (posture, next move or
+ * status) and booked costs whose source document is gone.
+ */
 function BriefFindings({ caseId, canResolve }: { caseId: string; canResolve: boolean }) {
   const query = useCaseFindings(caseId)
   const verifierModel = useVerifierModel({ caseId })
-  const findings = (query.data ?? []).filter((f) => f.target_kind === 'case_brief')
+  const findings = (query.data ?? []).filter(
+    (f) =>
+      f.target_kind === 'case_brief' || (f.target_kind === 'legal_cost' && f.document_id === null),
+  )
   if (findings.length === 0 && !verifierModel) return null
   return (
     <div className="mt-3 border-t border-line2 pt-2.5">
