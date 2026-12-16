@@ -54,6 +54,7 @@ from app.models.enums import (
     DocumentType,
     OriginatorType,
     RelationshipConfidence,
+    RelationshipType,
     ReviewerKind,
     ReviewTargetKind,
     ReviewVerdict,
@@ -68,6 +69,7 @@ from app.services.ai_config import (
 from app.services.ai_provider import AIProvider, ProviderType, is_external_endpoint
 from app.services.ai_run_index import record_run
 from app.services.ai_summary import content_windows
+from app.services.cost_service import has_single_winner
 from app.services.document_review_service import FIELD_SOURCE_MARKS
 from app.services.intelligence import prompts
 from app.services.intelligence._ai_call import _scope_file, _write_block
@@ -205,6 +207,10 @@ def _offer_document_fields(db: Session, doc: Document, offer: _Offer) -> None:
         offer.add(ReviewTargetKind.DOCUMENT_FIELD, None, fld, value, **extra)
 
 
+def _is_relay(doc: Document) -> bool:
+    return bool(doc.court_relay) or doc.document_type == DocumentType.RELAY
+
+
 def _offer_summary(doc: Document, offer: _Offer) -> None:
     if doc.ai_summary_approved_at is not None:
         return  # approved by the user
@@ -212,6 +218,9 @@ def _offer_summary(doc: Document, offer: _Offer) -> None:
     if not summary:
         return
     for key in ai_review_service.SUMMARY_KEYS:
+        # ENRICH writes a court relay one line and leaves the rest null.
+        if summary.get(key) is None and _is_relay(doc):
+            continue
         offer.add(ReviewTargetKind.SUMMARY, None, key, summary.get(key))
 
 
@@ -222,6 +231,8 @@ def _offer_relationships(db: Session, doc: Document, offer: _Offer) -> None:
         .filter(
             DocumentRelationship.from_document_id == doc.id,
             DocumentRelationship.confidence == RelationshipConfidence.AI_DETECTED,
+            # Read off the email bundle's layout, which the text cannot confirm.
+            DocumentRelationship.relationship_type != RelationshipType.ENCLOSES,
             # Only the case in scope: an edge into another case would send that
             # document's title and sender out with it.
             Document.case_id == doc.case_id,
@@ -307,6 +318,9 @@ def _offer_action_items(db: Session, doc: Document, offer: _Offer) -> None:
         .order_by(CostSignal.id)
         .all()
     ):
+        # A split between the sides has no winner or loser to check.
+        if not has_single_winner(signal.allocation):
+            continue
         offer.add(
             ReviewTargetKind.COST_SIGNAL,
             signal.id,
@@ -339,6 +353,45 @@ def _document_text(doc: Document) -> str:
     if len(parts) < len(windows):
         text += "\n\n[The rest of the document is not included.]"
     return text
+
+
+# --- Findings on what is no longer offered --------------------------------------
+
+
+def _disputes_null_bullet(finding: AiReviewFinding) -> bool:
+    """A summary finding covers the whole summary: whether it objects to a null
+    bullet shows in what it proposes, or in the bullet labels ``_record_all``
+    puts into the rationale."""
+    before = finding.ai_value or {}
+    proposed = finding.proposed_value or {}
+    return any(
+        before.get(key) is None
+        and (
+            proposed.get(key) is not None
+            or f"{key.replace('_', ' ')}: " in finding.rationale
+        )
+        for key in ai_review_service.SUMMARY_KEYS
+    )
+
+
+def _close_unofferable(db: Session, doc: Document) -> None:
+    """Close pending verifier findings on items it is no longer shown."""
+
+    def unofferable(finding: AiReviewFinding) -> bool:
+        if finding.target_kind == ReviewTargetKind.SUMMARY:
+            return _is_relay(doc) and _disputes_null_bullet(finding)
+        if finding.target_kind == ReviewTargetKind.RELATIONSHIP:
+            rel = db.get(DocumentRelationship, finding.target_id)
+            return (
+                rel is not None and rel.relationship_type == RelationshipType.ENCLOSES
+            )
+        if finding.target_kind == ReviewTargetKind.COST_SIGNAL:
+            signal = db.get(CostSignal, finding.target_id)
+            return signal is not None and not has_single_winner(signal.allocation)
+        return False
+
+    if ai_review_service.close_verifier_findings(db, doc, unofferable):
+        db.commit()
 
 
 # --- The call -------------------------------------------------------------------
@@ -672,6 +725,7 @@ def verify_document(db: Session, doc_id: int) -> VerifyResult:
     if gate is None or not (doc.content or "").strip():
         return VerifyResult(called=False)
     cfg, groups = gate
+    _close_unofferable(db, doc)
     offer = _Offer()
     for group in groups:
         _DOCUMENT_COLLECTORS[group](db, doc, offer)

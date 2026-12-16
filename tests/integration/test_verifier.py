@@ -29,9 +29,12 @@ from app.models.enums import (
     ClaimEvidenceRole,
     ClaimStatus,
     ClaimType,
+    CostSignalType,
+    DocumentType,
     Jurisdiction,
     OriginatorType,
     PipelineStage,
+    RelationshipType,
     ReviewerKind,
     ReviewFindingStatus,
     ReviewTargetKind,
@@ -904,3 +907,223 @@ def test_noop_summary_proposal_creates_no_pending_finding(
     result = verifier.verify_document(db_session, doc.id)
     assert result.recorded == 0 and result.dropped == 1
     assert _findings(db_session) == []
+
+
+# --- Output that is right by design is neither offered nor kept open (#621) -------
+
+
+def _offered(fake_api) -> list[dict]:
+    """The items of the latest request."""
+    body = json.loads(fake_api.messages()[-1].content)
+    prompt = body["messages"][0]["content"]
+    prompt = prompt if isinstance(prompt, str) else prompt[0]["text"]
+    return json.loads(prompt.split("<ai_extracted>")[1].split("</ai_extracted>")[0])
+
+
+def _relay(db, case_id: str) -> Document:
+    doc = _doc(db, case_id)
+    doc.court_relay = True
+    doc.ai_summary = {
+        "legal_significance": None,
+        "required_action": "Zur Kenntnisnahme.",
+        "financial_impact": None,
+    }
+    db.commit()
+    return doc
+
+
+def _edge(db, source: Document, target: Document, kind) -> int:
+    from app.models.database import DocumentRelationship
+    from app.models.enums import RelationshipConfidence
+
+    edge = DocumentRelationship(
+        from_document_id=source.id,
+        to_document_id=target.id,
+        relationship_type=kind,
+        confidence=RelationshipConfidence.AI_DETECTED,
+    )
+    db.add(edge)
+    db.commit()
+    return edge.id
+
+
+def _pending_finding(db, doc, kind, *, token_id=None, verdict="disagree", **target):
+    """A finding recorded before these items stopped being offered."""
+    from app.services import ai_review_service
+
+    proposed = target.pop("proposed", None)
+    rationale = target.pop("rationale", "The bullet is empty.")
+    finding = ai_review_service.record_finding(
+        db,
+        ai_review_service.resolve_target(db, kind, document_id=doc.id, **target),
+        reviewer_kind=ReviewerKind.AGENT if token_id else ReviewerKind.VERIFIER,
+        agent_token_id=token_id,
+        verdict=ReviewVerdict(verdict),
+        rationale=rationale,
+        proposed_value=proposed,
+        can_edit_case=lambda _case_id: False,
+    )
+    db.commit()
+    return finding
+
+
+def _agent_token(db) -> int:
+    from app.models.database import ApiToken
+    from app.models.enums import ApiTokenAccess
+
+    token = ApiToken(
+        user_id=_owner(db).id,
+        name="Agent",
+        token_hash="0" * 64,
+        prefix="snc_test",
+        access=ApiTokenAccess.READ_WRITE,
+        all_cases=True,
+    )
+    db.add(token)
+    db.commit()
+    return token.id
+
+
+@pytest.mark.parametrize("marked_by", ["court_relay", "document_type"])
+def test_relay_null_bullets_are_not_offered(
+    db_session, sample_case, fake_api, marked_by
+):
+    _configure(db_session, groups=("summary",))
+    doc = _relay(db_session, sample_case.id)
+    if marked_by == "document_type":
+        doc.court_relay = False
+        doc.document_type = DocumentType.RELAY
+        db_session.commit()
+    verifier.verify_document(db_session, doc.id)
+    assert [i["field"] for i in _offered(fake_api)] == ["required_action"]
+
+
+def test_null_bullet_on_a_normal_letter_is_offered(db_session, sample_case, fake_api):
+    _configure(db_session, groups=("summary",))
+    doc = _doc(db_session, sample_case.id)
+    doc.ai_summary = {**doc.ai_summary, "financial_impact": None}
+    db_session.commit()
+    verifier.verify_document(db_session, doc.id)
+    values = {i["field"]: i["value"] for i in _offered(fake_api)}
+    assert "financial_impact" in values and values["financial_impact"] is None
+
+
+def test_encloses_edges_are_not_offered(db_session, sample_case, fake_api):
+    _configure(db_session, groups=("relationships",))
+    doc = _doc(db_session, sample_case.id)
+    other = _doc(db_session, sample_case.id)
+    _edge(db_session, doc, other, RelationshipType.ENCLOSES)
+    reply = _edge(db_session, doc, other, RelationshipType.REPLIES_TO)
+    verifier.verify_document(db_session, doc.id)
+    assert [i["target_id"] for i in _offered(fake_api)] == [reply]
+    assert "encloses" not in _body(fake_api)
+
+
+@pytest.mark.parametrize(
+    ("allocation", "offered"),
+    [
+        ({"own": 0.2, "opposing": 0.8, "client_role": "shared"}, False),
+        ({"each_own": True, "client_role": "each_own"}, False),
+        ({"loser": 1.0, "client_role": "winner"}, True),
+        ({"client_role": "winner", "client_role_user_set": True}, True),
+        ({"client_role": "loser"}, True),
+        (None, True),
+    ],
+)
+def test_client_role_is_offered_only_with_a_single_winner(
+    db_session, sample_case, fake_api, allocation, offered
+):
+    _configure(db_session, groups=("action_items",))
+    doc = _doc(db_session, sample_case.id)
+    _cost_signal(db_session, doc, CostSignalType.COST_RULING, allocation)
+    assert verifier.verify_document(db_session, doc.id).called is offered
+    assert len(fake_api.messages()) == int(offered)
+
+
+def test_old_findings_on_unoffered_items_turn_stale(db_session, sample_case, fake_api):
+    _configure(db_session)
+    doc = _relay(db_session, sample_case.id)
+    other = _doc(db_session, sample_case.id)
+    encloses = _edge(db_session, doc, other, RelationshipType.ENCLOSES)
+    reply = _edge(db_session, doc, other, RelationshipType.REPLIES_TO)
+    split = _cost_signal(
+        db_session,
+        doc,
+        CostSignalType.COST_RULING,
+        {"own": 0.2, "opposing": 0.8, "client_role": "shared"},
+    )
+    summary = ReviewTargetKind.SUMMARY
+    edge_kind = ReviewTargetKind.RELATIONSHIP
+    empty = {**doc.ai_summary, "financial_impact": "Keine Angabe."}
+    closed = [
+        _pending_finding(db_session, doc, summary, proposed=empty),
+        _pending_finding(db_session, doc, edge_kind, target_id=encloses),
+        _pending_finding(
+            db_session,
+            doc,
+            ReviewTargetKind.COST_SIGNAL,
+            target_id=split.id,
+            field="client_role",
+            proposed="winner",
+        ),
+    ]
+    token_id = _agent_token(db_session)
+    kept = [
+        _pending_finding(db_session, doc, summary, proposed=empty, token_id=token_id),
+        _pending_finding(
+            db_session, doc, edge_kind, target_id=encloses, token_id=token_id
+        ),
+        _pending_finding(db_session, doc, edge_kind, target_id=reply),
+    ]
+    closed_ids, kept_ids = [f.id for f in closed], [f.id for f in kept]
+
+    assert verifier.verify_document(db_session, doc.id).called is True
+
+    offered = _offered(fake_api)
+    assert not [i for i in offered if i["target_kind"] == "cost_signal"]
+    edges = [i["target_id"] for i in offered if i["target_kind"] == "relationship"]
+    assert edges == [reply]
+    bullets = [i["field"] for i in offered if i["target_kind"] == "summary"]
+    assert bullets == ["required_action"]
+    status = {f.id: f.status for f in _findings(db_session)}
+    assert [status[i] for i in closed_ids] == [ReviewFindingStatus.STALE] * 3
+    assert [status[i] for i in kept_ids] == [ReviewFindingStatus.PENDING] * 3
+
+
+@pytest.mark.parametrize(
+    ("rationale", "expected"),
+    [
+        ("legal significance: The bullet is empty.", ReviewFindingStatus.STALE),
+        ("required action: The deadline is missing.", ReviewFindingStatus.PENDING),
+    ],
+)
+def test_relay_summary_doubt_is_closed_only_for_a_null_bullet(
+    db_session, sample_case, fake_api, rationale, expected
+):
+    _configure(db_session, groups=("summary",))
+    doc = _relay(db_session, sample_case.id)
+    _pending_finding(
+        db_session,
+        doc,
+        ReviewTargetKind.SUMMARY,
+        verdict="uncertain",
+        rationale=rationale,
+    )
+    verifier.verify_document(db_session, doc.id)
+    (finding,) = _findings(db_session)
+    assert finding.status == expected
+
+
+def test_findings_close_even_when_nothing_is_left_to_offer(
+    db_session, sample_case, fake_api
+):
+    _configure(db_session, groups=("relationships",))
+    doc = _doc(db_session, sample_case.id)
+    edge = _edge(
+        db_session, doc, _doc(db_session, sample_case.id), RelationshipType.ENCLOSES
+    )
+    _pending_finding(db_session, doc, ReviewTargetKind.RELATIONSHIP, target_id=edge)
+    assert verifier.verify_document(db_session, doc.id).called is False
+    (finding,) = _findings(db_session)
+    assert finding.status == ReviewFindingStatus.STALE
+    assert fake_api.messages() == []

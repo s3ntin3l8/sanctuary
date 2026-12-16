@@ -864,6 +864,16 @@ def needs_role_detection(allocation: dict | None) -> bool:
 _ROLE_SHAPE_KEYS = ("loser", "each_own", "own", "opposing")
 
 
+def has_single_winner(allocation: dict | None) -> bool:
+    """True for a ruling one side wins: it names a loser, or no shape at all (it
+    is empty, or only carries a role), as opposed to an explicit
+    ``own``/``opposing`` split or ``each_own``."""
+    alloc = allocation or {}
+    if alloc.get("each_own") or alloc.get("client_role") in ("shared", "each_own"):
+        return False
+    return "loser" in alloc or not any(key in alloc for key in _ROLE_SHAPE_KEYS)
+
+
 def _keep_role_decisions(old: dict | None, new: dict | None) -> dict | None:
     """Carry what was decided about a ruling's winning side over a re-enrichment.
 
