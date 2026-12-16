@@ -424,6 +424,11 @@ def test_triage_inbox_pages_without_overlap_and_counts_only_own_bundles(
     subjects = [b["subject"] for b in first["bundles"] + second["bundles"]]
     assert sorted(subjects) == ["Post 0", "Post 1", "Post 2"]
 
+    # "eyJvIjogMWU5OTl9" is {"o": 1e999}, which decodes to infinity.
+    for cursor in ("garbage", "eyJvIjogMWU5OTl9"):
+        error, msg = s.call("list_triage_inbox", cursor=cursor)
+        assert error and "Invalid cursor." in msg
+
 
 def test_triage_inbox_says_a_held_bundle_awaits_a_split_unless_stuck(
     mcp_session, make_token, alice, db_session
