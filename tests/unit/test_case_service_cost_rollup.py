@@ -1,5 +1,7 @@
 """Tests for Case.total_cost_exposure rollup (RVG/GKG calculator-based)."""
 
+from datetime import datetime
+
 import pytest
 
 from app.models.database import (
@@ -108,7 +110,7 @@ def test_recompute_no_proceedings(db_session, sample_case):
 
 @pytest.mark.unit
 def test_recompute_proceeding_without_streitwert(db_session):
-    """Proceedings with no streitwert signal contribute 0 to the rollup."""
+    """No streitwert signal and no booked costs: nothing to add to the rollup."""
     case = _make_case(db_session)
     proc = _make_proceeding(db_session, case.id)
     # Cost-ruling signal but NO streitwert → skip
@@ -405,6 +407,46 @@ def test_proceeding_without_streitwert_still_surfaces_when_it_has_costs(db_sessi
     assert rows[0]["streitwert"] is None
     assert rows[0]["allocation_source"] == "no_projection"
     assert len(rows[0]["invoices_other"]) == 1
+
+
+@pytest.mark.unit
+def test_costs_of_proceeding_without_streitwert_counted_once(db_session):
+    """No projection represents these rows, so the ledger sum has to."""
+    case = _make_case(db_session, worst_case=False)
+    projected = _make_proceeding(db_session, case.id, ProceedingCourtLevel.AG)
+    _add_signal(db_session, case.id, projected.id, "streitwert", amount=10_000)
+    unprojected = _make_proceeding(db_session, case.id, ProceedingCourtLevel.OLG)
+    booked = [
+        (CostCategory.ANWALTSKOSTEN, 1000.0, None),
+        (CostCategory.VORSCHUSS, 150.0, None),
+        (CostCategory.AUSLAGEN, 70.0, datetime(2026, 1, 1)),  # dismissed
+    ]
+    db_session.add_all(
+        LegalCost(
+            case_id=case.id,
+            proceeding_id=unprojected.id,
+            category=category,
+            title=category.value,
+            amount_net=gross,
+            vat_rate=0.0,
+            amount_gross=gross,
+            status=CostStatus.OFFEN,
+            dismissed_at=dismissed_at,
+        )
+        for category, gross, dismissed_at in booked
+    )
+    db_session.commit()
+
+    (projection,) = [
+        r["subtotal"]
+        for r in build_proceeding_exposure(case.id, db_session)
+        if r["proceeding"].id == projected.id
+    ]
+    assert projection > 0
+
+    result = recompute_total_cost_exposure(case.id, db_session)
+
+    assert result == int(round((projection + 1150.0) * 100))
 
 
 @pytest.mark.unit

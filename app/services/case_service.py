@@ -696,9 +696,8 @@ def _build_per_instance_exposure(
                     "invoices_other": invoices_other,
                 }
             )
-            for rows in proc_costs.values():
-                for c in rows:
-                    consumed_ids.add(c.id)
+            # The rows stay out of consumed_ids: nothing in this subtotal
+            # represents them, so the ledger sum counts them.
             continue
 
         ruling_alloc = signals.get("ruling_allocation")
@@ -823,10 +822,11 @@ def recompute_total_cost_exposure(
     """Recompute and persist Case.total_cost_exposure in cents.
 
     Total = sum of per-proceeding subtotals (RVG/GKG theoretical, or actual
-    invoice gross when one exists) + ledger exposure from non-projection
-    costs (Vorschuss, Auslagen, sonstige). Invoice rows already counted via
-    the proceeding breakdown are skipped to avoid the historical double-
-    count between theoretical and actual.
+    invoice gross when one exists) + net ledger exposure of every booked row
+    no subtotal represents (no proceeding, or a proceeding without a
+    Streitwert). Rows already counted via the proceeding breakdown are
+    skipped to avoid the historical double-count between theoretical and
+    actual.
     """
     if not case_id or case_id == "_TRIAGE":
         return 0
