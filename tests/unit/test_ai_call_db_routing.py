@@ -87,7 +87,7 @@ class TestCallJsonAiUsesDbProvider:
             captured_urls.append(params.get("url", ""))
             # Return a minimal valid (response, thinking) tuple so call_json_ai
             # can proceed without raising.
-            return json.dumps({"result": "ok"}), ""
+            return json.dumps({"result": "ok"}), "", False
 
         monkeypatch.setattr(module, "get_chat_config", fake_get_chat_config)
         monkeypatch.setattr(module.chat_provider, "reload_from_db", fake_reload_from_db)

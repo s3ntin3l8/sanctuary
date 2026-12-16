@@ -43,6 +43,16 @@ _THINK_WATCHDOG_SECS = 240.0
 # monologues for 30k+ characters in the response channel instead of thinking.
 _RESPONSE_WATCHDOG_CHARS = 25000
 
+# Stop reasons that mean the answer hit a length limit: Anthropic, then the
+# OpenAI-compatible ``finish_reason`` / Ollama ``done_reason``.
+_CUT_OFF_STOP_REASONS = frozenset(
+    {"max_tokens", "model_context_window_exceeded", "length"}
+)
+
+# A pass-1 text shorter than this (stripped) is an opening sentence, not an
+# analysis: pass 2 then reads the document itself.
+_MIN_ANALYSIS_CHARS = 200
+
 # Stop sequences that match the literal self-correction phrases observed in loops.
 _LOOP_STOP_SEQS = [
     "\nWait, actually",
@@ -308,8 +318,11 @@ def _stream_response(
     ingest_batch_id: int | None,
     doc_case_id: str | None = None,
     capture: bool = False,
-) -> tuple[str, str]:
-    """Stream one AI request, write its debug-log block, return (response, thinking).
+) -> tuple[str, str, bool]:
+    """Stream one AI request, write its debug-log block, return
+    (response, thinking, cut_off).
+
+    ``cut_off`` is True when the provider stopped the answer at a length limit.
 
     Owns: HTTP streaming, the thinking-loop watchdog, exception classification,
     debug-log write, runs.jsonl append. Does NOT parse JSON, validate schemas,
@@ -337,6 +350,7 @@ def _stream_response(
     full_response = ""
     final_usage: dict | None = None
     stream_error: str | None = None
+    stop_reason: str | None = None
     _drain_mode = False
     _drain_deadline: float | None = None
     # When the watchdog fires, this records WHICH watchdog ("think_drain" or
@@ -398,6 +412,11 @@ def _stream_response(
                             if chunk.get("usage"):
                                 # Anthropic reports usage in two partial events.
                                 final_usage = {**(final_usage or {}), **chunk["usage"]}
+
+                            # Before the ``done`` break: Ollama sends its reason
+                            # on the final chunk.
+                            if chunk.get("stop_reason"):
+                                stop_reason = str(chunk["stop_reason"])[:40]
 
                             if chunk.get("done"):
                                 break
@@ -556,9 +575,10 @@ def _stream_response(
             # call may still report status=ok if the drained thinking channel
             # held a usable schema-constrained answer (channel promotion).
             watchdog=watchdog_event,
+            stop_reason=stop_reason,
         )
 
-    return full_response, full_thinking
+    return full_response, full_thinking, stop_reason in _CUT_OFF_STOP_REASONS
 
 
 def _build_params(
@@ -738,6 +758,7 @@ def call_json_ai(
 
     # Pass 1: free-form analysis (only when two_pass=True).
     analysis = ""
+    p1_cut_off = False
     if two_pass:
         pass1_user_prompt = f"{user_prompt}\n\n{PASS1_USER_SUFFIX}"
         pass1_system_prompt = system_prompt
@@ -753,7 +774,7 @@ def call_json_ai(
             include_user_context=include_user_context,
         )
         try:
-            p1_response, p1_thinking = _stream_response(
+            p1_response, p1_thinking, p1_cut_off = _stream_response(
                 params=pass1_params,
                 ptype=ptype,
                 debug_label=pass1_label,
@@ -794,7 +815,9 @@ def call_json_ai(
         # the schema-constrained pass-2 entirely. This is the architectural fix
         # for the pass-2 flip pattern (model picks a low-probability token under
         # grammar constraint that contradicts its own pass-1 conclusion).
-        if schema is not None and analysis.strip():
+        # Never from a cut-off answer: the truncation repair would turn half an
+        # object into a valid, mostly empty one.
+        if schema is not None and analysis.strip() and not p1_cut_off:
             combined = f"{p1_response}\n{p1_thinking}".strip()
             try:
                 p1_parsed = parse_json_response(combined)
@@ -831,7 +854,9 @@ def call_json_ai(
                     return p1_validated
 
     # Pass 2 (or single-pass): schema-constrained formatting.
-    if two_pass and analysis.strip():
+    # A cut-off or too-short analysis is no basis for a format pass: that pass
+    # would answer without ever seeing the document.
+    if two_pass and not p1_cut_off and len(analysis.strip()) >= _MIN_ANALYSIS_CHARS:
         # Strip the original user_prompt (which carries the <document> fence):
         # pass-2 is the format fallback for cases where pass-1 didn't emit
         # parseable JSON. Re-exposing it to the document text invites it to
@@ -857,7 +882,7 @@ def call_json_ai(
         include_user_context=include_user_context,
     )
 
-    full_response, full_thinking = _stream_response(
+    full_response, full_thinking, _ = _stream_response(
         params=pass2_params,
         ptype=ptype,
         debug_label=pass2_label,

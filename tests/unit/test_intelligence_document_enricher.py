@@ -232,7 +232,7 @@ def test_call_enricher_sync_includes_cover_letter_context(db_session, doc_with_c
         from app.services.intelligence.schemas import DocumentEnrichment
 
         captured["user_prompt"] = kwargs.get("user_prompt", "")
-        return DocumentEnrichment.model_validate({})
+        return DocumentEnrichment(document_type="correspondence")
 
     with patch(
         "app.services.intelligence.document_enricher.call_json_ai",
@@ -261,7 +261,7 @@ def test_call_enricher_sync_includes_enclosure_context(db_session, doc_with_cont
         from app.services.intelligence.schemas import DocumentEnrichment
 
         captured["user_prompt"] = kwargs.get("user_prompt", "")
-        return DocumentEnrichment.model_validate({})
+        return DocumentEnrichment(document_type="correspondence")
 
     with patch(
         "app.services.intelligence.document_enricher.call_json_ai",
@@ -287,7 +287,7 @@ def test_call_enricher_sync_no_batch_context_for_standalone(
         from app.services.intelligence.schemas import DocumentEnrichment
 
         captured["user_prompt"] = kwargs.get("user_prompt", "")
-        return DocumentEnrichment.model_validate({})
+        return DocumentEnrichment(document_type="correspondence")
 
     with patch(
         "app.services.intelligence.document_enricher.call_json_ai",
@@ -377,7 +377,7 @@ def _capture_enricher_prompt(doc) -> str:
         from app.services.intelligence.schemas import DocumentEnrichment
 
         captured["user_prompt"] = kwargs.get("user_prompt", "")
-        return DocumentEnrichment.model_validate({})
+        return DocumentEnrichment(document_type="correspondence")
 
     with patch(
         "app.services.intelligence.document_enricher.call_json_ai",
@@ -521,7 +521,7 @@ def _prompt_for(doc, **kwargs):
         from app.services.intelligence.schemas import DocumentEnrichment
 
         captured["user_prompt"] = kw.get("user_prompt", "")
-        return DocumentEnrichment.model_validate({})
+        return DocumentEnrichment(document_type="correspondence")
 
     with patch(
         "app.services.intelligence.document_enricher.call_json_ai",
@@ -588,7 +588,7 @@ def test_call_enricher_sync_renders_dates_in_the_configured_timezone(
         from app.services.intelligence.schemas import DocumentEnrichment
 
         captured["user_prompt"] = kwargs.get("user_prompt", "")
-        return DocumentEnrichment.model_validate({})
+        return DocumentEnrichment(document_type="correspondence")
 
     with patch(
         "app.services.intelligence.document_enricher.call_json_ai",

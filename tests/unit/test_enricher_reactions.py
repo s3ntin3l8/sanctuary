@@ -52,7 +52,7 @@ def test_enricher_prompt_includes_user_reactions(db_session, sample_user):
         from app.services.intelligence.schemas import DocumentEnrichment
 
         captured["user_prompt"] = user_prompt
-        return DocumentEnrichment.model_validate({})
+        return DocumentEnrichment(document_type="correspondence")
 
     with patch.object(document_enricher, "call_json_ai", side_effect=fake_call):
         document_enricher._call_enricher_sync(
@@ -96,7 +96,7 @@ def test_enricher_prompt_skips_reactions_block_when_none(db_session):
         from app.services.intelligence.schemas import DocumentEnrichment
 
         captured["user_prompt"] = user_prompt
-        return DocumentEnrichment.model_validate({})
+        return DocumentEnrichment(document_type="correspondence")
 
     with patch.object(document_enricher, "call_json_ai", side_effect=fake_call):
         document_enricher._call_enricher_sync(doc, model="", reactions_block="")
