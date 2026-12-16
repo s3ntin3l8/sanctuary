@@ -231,7 +231,7 @@ def test_a_cut_off_answer_is_not_promoted_from_the_thinking_channel(run_call, pr
     stream = _reasoning_lines(provider, _HALF_ANSWER, limit)
 
     # An empty answer is retried once before it fails.
-    with pytest.raises(ValueError, match="Empty AI response"):
+    with pytest.raises(ValueError, match=r"Empty AI response.*thinking present"):
         run_call(provider, stream, stream, two_pass=False)
 
 

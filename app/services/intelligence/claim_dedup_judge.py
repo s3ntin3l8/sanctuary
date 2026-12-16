@@ -237,10 +237,11 @@ def _judge_batch(
             two_pass=False,
             # Per-claim batch comparison; doesn't need the narrative preamble.
             include_user_context=False,
-            # 1500 tokens do not hold a verdict for every one of BATCH_SIZE
-            # pairs, so a cut-off list is expected when many are duplicates.
-            # Its complete verdicts are each a proposal of their own; rejecting
-            # it would lose them all, and a re-run at temperature 0 would too.
+            # 1500 tokens (num_predict, so Ollama only) do not hold a verdict
+            # for each of BATCH_SIZE pairs, so a cut-off list is expected when
+            # many are duplicates. Cut inside a rationale, the verdicts up to
+            # there are kept, and the next scan judges the pairs still without a
+            # proposal. Other cut points fail validation and yield none.
             accept_cut_off=True,
         )
         valid_pairs = {(nid, eid) for nid, _, eid, _ in pairs}
