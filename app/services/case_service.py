@@ -51,6 +51,7 @@ logger = logging.getLogger(__name__)
 
 _TRIAGE = "_TRIAGE"
 _SPLIT_RECOMPUTED_KEY = "split_ruling_exposure_recomputed"
+UNPROJECTED_RECOMPUTED_KEY = "unprojected_cost_exposure_recomputed"
 
 
 def get_case_opposing_parties(case_id: str, db: Session) -> list[str]:
@@ -696,9 +697,8 @@ def _build_per_instance_exposure(
                     "invoices_other": invoices_other,
                 }
             )
-            for rows in proc_costs.values():
-                for c in rows:
-                    consumed_ids.add(c.id)
+            # The rows stay out of consumed_ids: nothing in this subtotal
+            # represents them, so the ledger sum counts them.
             continue
 
         ruling_alloc = signals.get("ruling_allocation")
@@ -823,10 +823,11 @@ def recompute_total_cost_exposure(
     """Recompute and persist Case.total_cost_exposure in cents.
 
     Total = sum of per-proceeding subtotals (RVG/GKG theoretical, or actual
-    invoice gross when one exists) + ledger exposure from non-projection
-    costs (Vorschuss, Auslagen, sonstige). Invoice rows already counted via
-    the proceeding breakdown are skipped to avoid the historical double-
-    count between theoretical and actual.
+    invoice gross when one exists) + net ledger exposure of every booked row
+    no subtotal represents (no proceeding, or a proceeding without a
+    Streitwert). Rows already counted via the proceeding breakdown are
+    skipped to avoid the historical double-count between theoretical and
+    actual.
     """
     if not case_id or case_id == "_TRIAGE":
         return 0
@@ -923,6 +924,46 @@ def recompute_stale_fee_totals(db: Session) -> int:
         recompute_total_cost_exposure(case_id, db, commit=False)
     row.settings_json = settings
     db.commit()
+    return len(case_ids)
+
+
+def recompute_unprojected_cost_exposures(db: Session) -> int:
+    """One-off: recompute stored totals that miss booked costs of a proceeding
+    without a Streitwert.
+
+    Includes closed cases: their stored totals miss the booked costs too.
+    Runs at startup until it has succeeded once (flag in AppSettings) and
+    returns the number of cases recomputed. The totals and the flag are
+    committed together.
+    """
+    # Locked, lowest id: the same row on every run, one worker at a time.
+    row = db.query(AppSettings).order_by(AppSettings.id).with_for_update().first()
+    if row and (row.settings_json or {}).get(UNPROJECTED_RECOMPUTED_KEY):
+        db.rollback()  # release the row lock
+        return 0
+
+    booked = (
+        db.query(LegalCost.case_id)
+        .filter(LegalCost.proceeding_id.isnot(None), LegalCost.dismissed_at.is_(None))
+        .distinct()
+        .all()
+    )
+    case_ids = []
+    for case_id in sorted(c for (c,) in booked if c and c != _TRIAGE):
+        rows, _ = _build_per_instance_exposure(case_id, db)
+        if any(r["allocation_source"] == "no_projection" for r in rows):
+            recompute_total_cost_exposure(case_id, db, commit=False)
+            case_ids.append(case_id)
+
+    if row is None:
+        row = AppSettings(settings_json={})
+        db.add(row)
+    row.settings_json = {
+        **(row.settings_json or {}),
+        UNPROJECTED_RECOMPUTED_KEY: True,
+    }
+    db.commit()
+    logger.info("Unprojected-cost exposure recompute covered %d cases", len(case_ids))
     return len(case_ids)
 
 

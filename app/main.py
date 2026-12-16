@@ -375,6 +375,17 @@ async def _app_lifespan(app: FastAPI):
             "Recomputing stored cost totals failed: %s", describe_exception(exc)
         )
 
+    # Same, for totals that miss booked costs of a proceeding without a Streitwert.
+    from app.services.case_service import recompute_unprojected_cost_exposures
+
+    try:
+        with SessionLocal() as repair_db:
+            recompute_unprojected_cost_exposures(repair_db)
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).error(
+            "Unprojected-cost recompute failed: %s", describe_exception(exc)
+        )
+
     from app.services import reseal
 
     def _probe_stored_secrets() -> bool:

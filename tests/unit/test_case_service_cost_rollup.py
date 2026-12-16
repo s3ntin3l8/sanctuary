@@ -1,5 +1,7 @@
 """Tests for Case.total_cost_exposure rollup (RVG/GKG calculator-based)."""
 
+from datetime import datetime
+
 import pytest
 
 from app.models.database import (
@@ -25,6 +27,7 @@ from app.services.case_service import (
     build_proceeding_exposure,
     recompute_split_ruling_exposures,
     recompute_total_cost_exposure,
+    recompute_unprojected_cost_exposures,
 )
 from app.services.fees.calculator import lawyer_fees
 
@@ -108,7 +111,7 @@ def test_recompute_no_proceedings(db_session, sample_case):
 
 @pytest.mark.unit
 def test_recompute_proceeding_without_streitwert(db_session):
-    """Proceedings with no streitwert signal contribute 0 to the rollup."""
+    """No streitwert signal and no booked costs: nothing to add to the rollup."""
     case = _make_case(db_session)
     proc = _make_proceeding(db_session, case.id)
     # Cost-ruling signal but NO streitwert → skip
@@ -408,6 +411,46 @@ def test_proceeding_without_streitwert_still_surfaces_when_it_has_costs(db_sessi
 
 
 @pytest.mark.unit
+def test_costs_of_proceeding_without_streitwert_counted_once(db_session):
+    """No projection represents these rows, so the ledger sum has to."""
+    case = _make_case(db_session, worst_case=False)
+    projected = _make_proceeding(db_session, case.id, ProceedingCourtLevel.AG)
+    _add_signal(db_session, case.id, projected.id, "streitwert", amount=10_000)
+    unprojected = _make_proceeding(db_session, case.id, ProceedingCourtLevel.OLG)
+    booked = [
+        (CostCategory.ANWALTSKOSTEN, 1000.0, None),
+        (CostCategory.VORSCHUSS, 150.0, None),
+        (CostCategory.AUSLAGEN, 70.0, datetime(2026, 1, 1)),  # dismissed
+    ]
+    db_session.add_all(
+        LegalCost(
+            case_id=case.id,
+            proceeding_id=unprojected.id,
+            category=category,
+            title=category.value,
+            amount_net=gross,
+            vat_rate=0.0,
+            amount_gross=gross,
+            status=CostStatus.OFFEN,
+            dismissed_at=dismissed_at,
+        )
+        for category, gross, dismissed_at in booked
+    )
+    db_session.commit()
+
+    (projection,) = [
+        r["subtotal"]
+        for r in build_proceeding_exposure(case.id, db_session)
+        if r["proceeding"].id == projected.id
+    ]
+    assert projection > 0
+
+    result = recompute_total_cost_exposure(case.id, db_session)
+
+    assert result == int(round((projection + 1150.0) * 100))
+
+
+@pytest.mark.unit
 def test_build_case_level_costs(db_session):
     """Case-level (proceeding_id IS NULL) costs are returned by the helper."""
     from app.services.case_service import build_case_level_costs
@@ -575,3 +618,36 @@ def test_stale_fee_totals_are_recomputed_once(db_session):
     db_session.commit()
     assert recompute_stale_fee_totals(db_session) == 0
     assert db_session.get(Case, "OPEN-1").total_cost_exposure == 999
+
+
+@pytest.mark.unit
+def test_unprojected_cost_recompute_runs_once(db_session):
+    affected = _make_case(db_session, "C-NOSW")
+    projected = _make_case(db_session, "C-SW")
+    for case, has_streitwert in ((affected, False), (projected, True)):
+        proc = _make_proceeding(db_session, case.id)
+        if has_streitwert:
+            _add_signal(db_session, case.id, proc.id, "streitwert", amount=10_000)
+        db_session.add(
+            LegalCost(
+                case_id=case.id,
+                proceeding_id=proc.id,
+                category=CostCategory.ANWALTSKOSTEN,
+                title="Rechnung",
+                amount_net=1000.0,
+                vat_rate=0.0,
+                amount_gross=1000.0,
+                status=CostStatus.OFFEN,
+            )
+        )
+        case.total_cost_exposure = 1
+    db_session.commit()
+
+    assert recompute_unprojected_cost_exposures(db_session) == 1
+    assert affected.total_cost_exposure == 100_000
+    assert projected.total_cost_exposure == 1
+
+    affected.total_cost_exposure = 1
+    db_session.commit()
+    assert recompute_unprojected_cost_exposures(db_session) == 0
+    assert affected.total_cost_exposure == 1

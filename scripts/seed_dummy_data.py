@@ -28,6 +28,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from app.config import SessionLocal, engine
 from app.models.database import (
     ActionItem,
+    AppSettings,
     Base,
     Case,
     CaseStatus,
@@ -68,6 +69,7 @@ from app.models.enums import (
     RelationshipType,
     UserReactionType,
 )
+from app.services.case_service import UNPROJECTED_RECOMPUTED_KEY
 
 Base.metadata.create_all(bind=engine, checkfirst=True)
 
@@ -3549,6 +3551,18 @@ _cost(
     gebuehren_faktor=1.3, streitwert=60000.0,
     issued_at=_today - timedelta(days=80), paid_at=_today - timedelta(days=70),
 )  # fmt: skip
+db.commit()
+
+# The case totals above are hand-set demo figures: mark the startup repair that
+# recomputes stored totals as done, or it overwrites them on first start.
+_app_settings = db.query(AppSettings).first()
+if _app_settings is None:
+    _app_settings = AppSettings(settings_json={})
+    db.add(_app_settings)
+_app_settings.settings_json = {
+    **(_app_settings.settings_json or {}),
+    UNPROJECTED_RECOMPUTED_KEY: True,
+}
 db.commit()
 
 # Contacts: the actors behind the seeded senders (the contact page joins them by
