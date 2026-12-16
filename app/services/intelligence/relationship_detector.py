@@ -290,6 +290,15 @@ def _relationship_notes(rel: dict, quote: str | None) -> str:
     return " ".join(parts)[:NOTES_MAX_CHARS]
 
 
+def _still_ai_detected(db: Session, edge_ids: list[int]):
+    """These edges, minus any the user confirmed or a mail header upgraded since
+    they were read: the condition is part of the UPDATE/DELETE itself."""
+    return db.query(DocumentRelationship).filter(
+        DocumentRelationship.id.in_(edge_ids),
+        DocumentRelationship.confidence == RelationshipConfidence.AI_DETECTED,
+    )
+
+
 def detect(doc_id: int) -> str | None:
     """Detect relationships from doc_id to prior documents in the same case.
 
@@ -408,8 +417,7 @@ def detect(doc_id: int) -> str | None:
             notes = _relationship_notes(rel, quote)
             edge = existing.get(key)
             if edge is not None:
-                if edge.confidence == RelationshipConfidence.AI_DETECTED:
-                    edge.notes = notes
+                _still_ai_detected(db, [edge.id]).update({"notes": notes})
                 continue
             if insert_edge_if_absent(
                 db,
@@ -423,14 +431,13 @@ def detect(doc_id: int) -> str | None:
 
         removed = 0
         if relationships is not None:
-            for key, edge in existing.items():
-                if (
-                    key not in found
-                    and edge.confidence == RelationshipConfidence.AI_DETECTED
-                    and edge.relationship_type in _DETECTED_TYPES
-                ):
-                    db.delete(edge)
-                    removed += 1
+            stale = [
+                edge.id
+                for key, edge in existing.items()
+                if key not in found and edge.relationship_type in _DETECTED_TYPES
+            ]
+            if stale:
+                removed = _still_ai_detected(db, stale).delete()
 
         db.commit()
         logger.info(

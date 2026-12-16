@@ -75,6 +75,19 @@ def test_body_line_starting_like_a_letterhead_label_is_kept(sentence):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "text",
+    [
+        "**Bezug: Ihr Schreiben**\n**vom 03.02.2025**",
+        "| Anlage K 3 |\n| Schreiben vom 03.02.2025 |",
+    ],
+)
+def test_quote_copied_across_markdown_line_edges_is_found(text):
+    sentences = collect_citing_sentences(text)
+    assert quote_occurs(sentences, text)
+
+
+@pytest.mark.unit
 def test_length_is_capped_at_whole_sentences():
     text = " ".join(f"Siehe Anlage {i} zum Vortrag." for i in range(100, 200))
     result = collect_citing_sentences(text, max_chars=70)

@@ -126,13 +126,18 @@ def _blocks(text: str) -> list[str]:
             lines.clear()
 
     for raw in text.splitlines():
-        line = " ".join(raw.split()).strip("#*_| ")
-        if not line:
+        line = " ".join(raw.split())
+        # Markdown edges are ignored to classify a line but kept in the output:
+        # a quote across two lines must still match the text.
+        bare = line.strip("#*_| ")
+        if not bare:
             _flush()
             continue
-        continues = bool(lines) and bool(_AWAITS_DATE_RE.search(lines[-1]))
+        continues = bool(lines) and bool(
+            _AWAITS_DATE_RE.search(lines[-1].rstrip("#*_| "))
+        )
         if not continues and (
-            _DATE_LINE_RE.match(line) or _LETTERHEAD_LINE_RE.match(line)
+            _DATE_LINE_RE.match(bare) or _LETTERHEAD_LINE_RE.match(bare)
         ):
             _flush()
             continue
