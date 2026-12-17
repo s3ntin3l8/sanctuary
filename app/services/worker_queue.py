@@ -11,6 +11,7 @@ from sqlalchemy.orm import Query, Session, joinedload, selectinload
 from app.core.timezone import now_utc
 from app.models.database import Document, DocumentPipelineStage, IngestBatch, User
 from app.models.enums import (
+    DocumentStatus,
     IngestBatchStatus,
     PipelineStage,
     PipelineState,
@@ -165,7 +166,12 @@ def split_decisions(
     ``(batch, held documents, number of documents waiting)``, newest first.
 
     Queried apart from the listed queue rows, which are capped. A dismissed
-    email keeps its hold but asks for no decision."""
+    email keeps its hold but asks for no decision, and a dismissed document
+    waits for nothing.
+
+    Every email with a waiting document gets a row, since ``queue_view`` takes
+    that document out of the queue: the held documents are empty when the user
+    may see a sibling but not the held PDF."""
     if not held_batches:
         return []
     visible_case_ids = access_service.visible_case_ids(db, db.get(User, owner_id))
@@ -175,7 +181,10 @@ def split_decisions(
             .options(
                 selectinload(Document.stage_rows), joinedload(Document.ingest_batch)
             )
-            .filter(Document.ingest_batch_id.in_(held_batches)),
+            .filter(
+                Document.ingest_batch_id.in_(held_batches),
+                Document.status != DocumentStatus.DISMISSED,
+            ),
             owner_id,
             visible_case_ids,
         )
@@ -196,7 +205,7 @@ def split_decisions(
             if (d.held_for_split_at is not None or d.pipeline_state in _UNFINISHED)
             and waits_for_split(d, held_batches)
         )
-        if held and waiting:
+        if waiting:
             batch = members[0].ingest_batch
             assert batch is not None  # filtered by ingest_batch_id
             rows.append((batch, held, waiting))

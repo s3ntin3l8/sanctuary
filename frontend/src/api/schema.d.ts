@@ -6893,7 +6893,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "preparing" | "ready" | "failed" | "done";
+            status: "not_started" | "preparing" | "ready" | "failed" | "done";
             /** Subject */
             subject: string | null;
             /**

@@ -47,7 +47,7 @@ export function HomePage() {
   useRovingRows()
 
   const data = home.data
-  const processing = queue ? queue.counts.executing + queue.counts.queued : 0
+  const processing = queue ? queue.counts.executing + queue.counts.queued + queue.counts.blocked : 0
   const exposure = data?.active_cases.reduce((sum, c) => sum + c.exposure_eur, 0) ?? 0
 
   return (

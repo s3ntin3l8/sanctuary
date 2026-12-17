@@ -1,8 +1,7 @@
-import { useEffect, useState, type MouseEvent } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router'
 
 import { useRetryFailed, useRetryStage, useWorkerQueue } from '../api/shell'
-import { useStartDocumentSlicing } from '../api/triage'
 import type { Schemas } from '../api/client'
 import { GmailImportStatus } from '../features/import/GmailImportStatus'
 import { pluralize } from '../format'
@@ -10,7 +9,6 @@ import { formatAgo, toMillis } from '../time'
 import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { Modal } from '../ui/Modal'
-import { useToast } from '../ui/toast'
 import { RailButton } from './RailButton'
 
 type Queue = Schemas['QueueView']
@@ -313,25 +311,9 @@ function BlockedList({
   items: Schemas['BlockedItem'][]
   onNavigate: () => void
 }) {
-  const start = useStartDocumentSlicing()
-  const toast = useToast()
-  const navigate = useNavigate()
   const { pathname, search } = useLocation()
   if (items.length === 0)
     return <p className="py-6 text-center text-[12px] text-muted">Nothing waits for you.</p>
-
-  // A held PDF has no split proposal yet: start it, then open its review (as SplitButton does).
-  function openSplit(e: MouseEvent, docId: number) {
-    e.preventDefault()
-    if (start.isPending) return
-    start.mutate(docId, {
-      onSuccess: () => {
-        onNavigate()
-        navigate(`/document/${docId}/slice`, { state: { from: pathname + search } })
-      },
-      onError: (error) => toast(error.message, 'error'),
-    })
-  }
 
   return (
     <ul className="divide-y divide-line2">
@@ -348,13 +330,13 @@ function BlockedList({
               {scan ? 'S' : 'B'}#{item.batch_id}
             </span>
             <span className="min-w-0 flex-1">
+              {/* The slice page starts a held PDF's proposal itself, so this stays a plain
+               * link that also opens in a new tab. */}
               {to ? (
                 <Link
                   to={to}
-                  onClick={(e) => {
-                    if (!scan && item.doc_id) openSplit(e, item.doc_id)
-                    else onNavigate()
-                  }}
+                  state={scan ? undefined : { from: pathname + search }}
+                  onClick={onNavigate}
                   className="block truncate hover:underline"
                 >
                   {item.label}

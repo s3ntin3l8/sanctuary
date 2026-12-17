@@ -11076,6 +11076,7 @@
           },
           "status": {
             "enum": [
+              "not_started",
               "preparing",
               "ready",
               "failed",

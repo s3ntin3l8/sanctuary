@@ -153,12 +153,17 @@ def _first_decidable(db: Session, user: User, held: list[Document]) -> int | Non
 def _split_item(
     db: Session, user: User, batch: IngestBatch, held: list[Document], waiting: int
 ) -> BlockedItem:
-    pdfs = "1 PDF" if len(held) == 1 else f"{len(held)} PDFs"
+    if not held:
+        # The held PDF is out of the user's sight; say nothing about it.
+        note = "Waiting for a split decision on this email"
+    else:
+        pdfs = "1 PDF" if len(held) == 1 else f"{len(held)} PDFs"
+        note = f"{pdfs} to split or keep as one"
     return BlockedItem(
         kind="email",
         batch_id=batch.id,
         label=batch.subject or f"Email #{batch.id}",
-        note=f"{pdfs} to split or keep as one",
+        note=note,
         doc_count=waiting,
         doc_id=_first_decidable(db, user, held),
     )

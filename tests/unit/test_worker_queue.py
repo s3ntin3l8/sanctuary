@@ -6,6 +6,7 @@ import pytest
 
 from app.models.database import Document, DocumentPipelineStage, IngestBatch
 from app.models.enums import (
+    DocumentStatus,
     IngestBatchSourceType,
     IngestBatchStatus,
     OriginatorType,
@@ -649,6 +650,40 @@ def test_a_blocked_row_has_no_link_for_a_user_who_may_not_decide(
     (item,) = app_client.get("/api/v1/worker-queue").json()["blocked"]
 
     assert item["doc_id"] is None
+
+
+@pytest.mark.unit
+def test_a_sibling_is_still_listed_when_the_held_pdf_is_not_visible(
+    app_client, db_session, monkeypatch
+):
+    import app.services.worker_queue as wq
+
+    batch, (packet, sibling, unread) = _email_with_a_held_pdf(db_session)
+    monkeypatch.setattr(
+        wq, "_visible_to", lambda query, *_: query.filter(Document.id != packet.id)
+    )
+
+    (item,) = app_client.get("/api/v1/worker-queue").json()["blocked"]
+
+    assert item == {
+        "kind": "email",
+        "batch_id": batch.id,
+        "label": "Court post",
+        "note": "Waiting for a split decision on this email",
+        "doc_count": 1,
+        "doc_id": None,
+    }
+
+
+@pytest.mark.unit
+def test_a_dismissed_document_of_a_held_email_is_not_counted(app_client, db_session):
+    _, (_, sibling, _) = _email_with_a_held_pdf(db_session)
+    sibling.status = DocumentStatus.DISMISSED
+    db_session.commit()
+
+    (item,) = app_client.get("/api/v1/worker-queue").json()["blocked"]
+
+    assert item["doc_count"] == 1
 
 
 @pytest.mark.unit

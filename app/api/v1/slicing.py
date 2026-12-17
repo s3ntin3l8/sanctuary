@@ -87,7 +87,8 @@ def _view(source: IngestBatch | Document) -> SlicingView:
         if source.status != IngestBatchStatus.AWAITING_SLICING:
             status = "done"
     elif not meta:
-        status = "done"
+        # A held PDF nobody has started a split of yet, else one already cut.
+        status = "done" if source.held_for_split_at is None else "not_started"
     return SlicingView(
         batch_id=source.id if isinstance(source, IngestBatch) else None,
         document_id=source.id if isinstance(source, Document) else None,
@@ -97,7 +98,7 @@ def _view(source: IngestBatch | Document) -> SlicingView:
             else (source.original_filename or source.title)
         ),
         status=status
-        if status in ("preparing", "ready", "failed", "done")
+        if status in ("not_started", "preparing", "ready", "failed", "done")
         else "preparing",
         page_count=page_count,
         pages=[
@@ -290,7 +291,9 @@ def start_document_slicing(
 
 @router.get("/documents/{doc_id}", response_model=SlicingView)
 def document_slicing(doc: Document = Depends(require_document_access())):
-    _document_slicing(doc)
+    # A held PDF's review can be opened before its proposal was started.
+    if doc.held_for_split_at is None:
+        _document_slicing(doc)
     return _view(doc)
 
 

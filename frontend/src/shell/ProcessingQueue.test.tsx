@@ -192,7 +192,6 @@ test('queue: tabs, numbers and links of blocked work', async () => {
         ],
       },
     },
-    'POST /api/v1/slicing/documents/12': { body: {} },
   })
   renderAt('/', <ProcessingQueue />)
   const user = userEvent.setup()
@@ -220,11 +219,8 @@ test('queue: tabs, numbers and links of blocked work', async () => {
   expect(email).toHaveAttribute('href', '/document/12/slice')
   await user.click(email)
   await waitFor(() => expect(screen.queryByRole('tablist')).not.toBeInTheDocument())
-  expect(
-    fetch.mock.calls.some(
-      ([r]) => r.method === 'POST' && r.url.endsWith('/api/v1/slicing/documents/12'),
-    ),
-  ).toBe(true)
+  // A plain link (it must also work in a new tab): the slice page starts the proposal.
+  expect(fetch.mock.calls.some(([r]) => r.method === 'POST')).toBe(false)
 })
 
 test('queue: an empty Queued tab does not claim all is done while work is blocked', async () => {

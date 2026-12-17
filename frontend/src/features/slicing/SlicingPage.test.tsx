@@ -416,3 +416,21 @@ test.each([
   expect(await screen.findByRole('button', { name: 'Split after page 2' })).toBeVisible()
   expect(screen.queryAllByText(/suggested by an agent/)).toHaveLength(notices)
 })
+
+test('a held PDF opened without a proposal starts one', async () => {
+  const held = { ...view, batch_id: null, document_id: 12, held_for_split: true }
+  const fetch = stubApi({
+    'GET /api/v1/slicing/documents/12': {
+      body: { ...held, status: 'not_started', page_count: 0, pages: [], proposed_cuts: [] },
+    },
+    'POST /api/v1/slicing/documents/12': { body: held },
+  })
+  renderAt(
+    '/document/12/slice',
+    <Routes>
+      <Route path="/document/:docId/slice" element={<SlicingPage />} />
+    </Routes>,
+  )
+  expect(await screen.findByRole('button', { name: 'Split after page 2' })).toBeVisible()
+  expect(fetch.mock.calls.filter(([r]) => r.method === 'POST')).toHaveLength(1)
+})
