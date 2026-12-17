@@ -341,8 +341,10 @@ def _stream_response(
     debug-log write, runs.jsonl append. Does NOT parse JSON, validate schemas,
     promote channels, or retry — those decisions belong to `call_json_ai`.
 
-    Raises on connection / timeout / unexpected errors. Empty response is
-    returned, not raised — the caller decides whether empty is acceptable.
+    Raises on connection / timeout / unexpected errors, and ``ValueError`` when
+    the provider's stop reason is ``refusal`` (billed; resending cannot help).
+    Empty response is returned, not raised — the caller decides whether empty
+    is acceptable.
     """
     debug_dir = DATA_DIR / "ai_debug"
     debug_dir.mkdir(parents=True, exist_ok=True)
@@ -536,6 +538,9 @@ def _stream_response(
         ttfb_ms = (
             int((ttfb_perf - start_perf) * 1000) if ttfb_perf is not None else None
         )
+        if stop_reason == "refusal" and stream_error is None:
+            # The caller raises for it below; the index row must say so too.
+            stream_error = "refusal: the provider declined the request"
 
         if stop_reason == "refusal" and not stream_error:
             # HTTP 200, but no answer: the call is an error in the index. The
@@ -752,6 +757,8 @@ def call_json_ai(
             analysis. Recovers chain-of-thought visibility at the cost of
             ~5–10× per-stage latency. The schema grammar otherwise masks
             every non-JSON token from position zero, eliminating thinking.
+            Ignored on Anthropic, which always answers in one
+            schema-constrained pass (it thinks on its own).
         pass1_max_tokens: Optional override for pass-1 max-tokens.
             None (default) = inherit the stage's `options.max_tokens`
             (typically 6000-10000 per ai_options.STAGE_OPTIONS). Set to a
