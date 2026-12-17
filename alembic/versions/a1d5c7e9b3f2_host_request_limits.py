@@ -4,7 +4,7 @@ Revision ID: a1d5c7e9b3f2
 Revises: c8e4a1f7d2b9
 Create Date: 2026-12-17 09:00:00.000000
 
-Data-only migration. ``workers.ocr_concurrency`` (default 4) already meant
+Data-only migration; rows without the old keys get the old defaults. ``workers.ocr_concurrency`` (default 4) already meant
 requests, so the OCR host takes it; ``workers.ai_concurrency`` (default 2)
 counted processes, and the chat host takes it when that is a different host
 (the same host keeps the OCR value). Both old keys go. Limits already stored
@@ -60,11 +60,11 @@ def _valid(value: object, default: int) -> int:
 
 
 def _migrate(data: dict, env_url: str) -> dict | None:
+    # A row without the old keys ran on the old defaults (OCR 4, AI 2), so it
+    # gets the same first limits instead of the new default of 2.
     workers = data.get("workers")
-    if not isinstance(workers, dict) or not (
-        "ai_concurrency" in workers or "ocr_concurrency" in workers
-    ):
-        return None
+    if not isinstance(workers, dict):
+        workers = {}
     ai = dict(data.get("ai") or {})
     limits = dict(ai.get("host_limits") or {})
     chat_host = _active_host(ai, "active_chat_id", env_url)
@@ -86,8 +86,8 @@ def _migrate(data: dict, env_url: str) -> dict | None:
     if rest:
         new["workers"] = rest
     else:
-        new.pop("workers")
-    return new
+        new.pop("workers", None)
+    return None if new == data else new
 
 
 def upgrade() -> None:

@@ -321,7 +321,10 @@ def test_migration_uses_runs_on_old_defaults_and_the_environment_endpoint():
 @pytest.mark.unit
 def test_migration_leaves_rows_without_old_settings_and_keeps_stored_limits():
     m = _migration()
-    assert m._migrate({"ai": {}}, "http://x") is None
+    # No old keys: the old defaults (OCR 4) become the first limits.
+    assert m._migrate({"ai": {}}, "http://x")["ai"]["host_limits"] == {"x": 4}
+    stored = {"ai": {"host_limits": {"x": 3}}}
+    assert m._migrate(stored, "http://x") is None
     out = m._migrate(
         {
             "workers": {"ocr_concurrency": 7},

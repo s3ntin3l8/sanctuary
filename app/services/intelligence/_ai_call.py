@@ -316,7 +316,9 @@ def _release_read_transaction(db) -> None:
     a transaction holding a connection.
 
     A session with unflushed changes is left alone (a rollback would drop
-    them); the callers write after the call, never before it. Objects loaded
+    them); the callers write after the call, never before it. Caveat: a
+    change already flushed (``add`` + ``flush``) is no longer visible here and
+    would be rolled back, so a caller must not flush before the call. Objects loaded
     earlier are expired and reload on their next access.
     """
     if not db.in_transaction() or db.new or db.dirty or db.deleted:
