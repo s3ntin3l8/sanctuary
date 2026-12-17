@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.9.0](https://github.com/s3ntin3l8/sanctuary/compare/v0.8.0...v0.9.0) (2026-12-17)
+
+
+### Features
+
+* **frontend:** show how busy each model host is in the processing queue ([161dbe5](https://github.com/s3ntin3l8/sanctuary/commit/161dbe588acfade4a718155fd2296021a29acf94))
+* **mcp:** file a document or bundle that already has a case under a proceeding ([e9ff857](https://github.com/s3ntin3l8/sanctuary/commit/e9ff85704fdfd3bbad2e99804aae9af11ba8356d))
+* **mcp:** filter and page list_review_findings ([5066fe2](https://github.com/s3ntin3l8/sanctuary/commit/5066fe204eb2bd218fb60fb5cb43273b87361be4))
+* **mcp:** let an agent suggest where a PDF should be split ([21e5b69](https://github.com/s3ntin3l8/sanctuary/commit/21e5b692afb3b18a0ed4bac9f06908332d20b9c1))
+* **mcp:** let the user settle several review findings in one form ([7b285aa](https://github.com/s3ntin3l8/sanctuary/commit/7b285aa898b371d4d022b962420c174f612d589d))
+* **settings:** show how much space the stored files take ([8e26579](https://github.com/s3ntin3l8/sanctuary/commit/8e26579bf0b8598823edb79c956c508814426902))
+* **slicing:** existing workers take split jobs first so the review does not wait for the AI queue ([e2683d8](https://github.com/s3ntin3l8/sanctuary/commit/e2683d8eb64b6d4e56163f287ff43a54809091cc))
+* **slicing:** mark a part as a letter forwarded by the covering letter ([d0798f7](https://github.com/s3ntin3l8/sanctuary/commit/d0798f7bf200af7fc5edf6467c8398069a56d79d))
+* **triage:** choose which letter a document in a bundle belongs to ([956939d](https://github.com/s3ntin3l8/sanctuary/commit/956939dfffebbb69e66883b15f6ef20e4780de9e))
+* **ui:** find a document or bundle by its number in the search ([e459bd4](https://github.com/s3ntin3l8/sanctuary/commit/e459bd4b9a7954dcda3f37bd3ab4a5f100a899e0))
+
+
+### Bug Fixes
+
+* **ai:** a swapped or queued model server no longer costs OCR pages ([#693](https://github.com/s3ntin3l8/sanctuary/issues/693)) ([c3011e8](https://github.com/s3ntin3l8/sanctuary/commit/c3011e88dd4b254b3c3ba27a38ffb22e4be4fdc6))
+* **ai:** the case brief talks about the user in the third person ([52bf01c](https://github.com/s3ntin3l8/sanctuary/commit/52bf01c0d2035c839981cf75fe862b6a5d9730a9))
+* **costs:** re-enrichment overwrites the amounts and category a user corrected ([5a339e0](https://github.com/s3ntin3l8/sanctuary/commit/5a339e01411b960c6f1ed1dcc6168352b7540449))
+* **demo:** database readiness check passes on Postgres's temporary init server ([05c0f62](https://github.com/s3ntin3l8/sanctuary/commit/05c0f625f4bb459f16ce3ac0e53fde79d56ed4af))
+* **frontend:** the processing queue separates active, queued and blocked documents ([45c8c43](https://github.com/s3ntin3l8/sanctuary/commit/45c8c4365c970d54f379f110447ab60e1a03c5fd))
+* **slicing:** clicking a document's title makes it impossible to split ([ae1b728](https://github.com/s3ntin3l8/sanctuary/commit/ae1b728bf6ec2824ca47dfe1a6a6845acdc27a69))
+* **slicing:** page-break checks skip the GPU gate and time out as "no cut" ([0a2d90d](https://github.com/s3ntin3l8/sanctuary/commit/0a2d90d98937dce0510aff87ba1f97ac69001a99))
+* **triage:** back from a document opened by its URL leads to the case instead of its bundle ([b635baf](https://github.com/s3ntin3l8/sanctuary/commit/b635bafb1a2fa20b22d24ac8da2c145659491891))
+* **triage:** moving a document to another bundle keeps it under its old cover letter ([8e86deb](https://github.com/s3ntin3l8/sanctuary/commit/8e86debf5b14e0efbbccbb1f3cb821ec15a20681))
+* **ui:** the case list names the opposing party with the fewest documents ([e623c1c](https://github.com/s3ntin3l8/sanctuary/commit/e623c1c0ed53fecbb6f6a4116b7055c3b4e5e80c))
+
+
+### Performance Improvements
+
+* **ai:** embeddings and verifier follow their host instead of taking the chat model's slots ([b2cf083](https://github.com/s3ntin3l8/sanctuary/commit/b2cf08391b84a51883239f246f499e74123b6ef2))
+* **ai:** one request limit per model host, kept full by the workers ([f519933](https://github.com/s3ntin3l8/sanctuary/commit/f519933ddb7ad88c9fbedef7d635687e04f0d922))
+* **ai:** the GPU gate only separates models that share a host ([2d340e5](https://github.com/s3ntin3l8/sanctuary/commit/2d340e562a3b41465c3d9e1531a2eff025114744))
+
 ## [0.8.0](https://github.com/s3ntin3l8/sanctuary/compare/v0.7.0...v0.8.0) (2026-12-16)
 
 
