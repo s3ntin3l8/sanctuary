@@ -435,6 +435,7 @@ def test_parts_are_named_after_an_edited_title(env, client):
     parts = [db.get(Document, i) for i in resp.json()["document_ids"]]
     assert [p.title for p in parts] == [f"Klage – Part {n}" for n in (1, 2, 3)]
     assert all("title" not in (p.extraction_confidence or {}) for p in parts)
+    assert [p.meta["slice_title"] for p in parts] == [p.title for p in parts]
 
 
 @pytest.mark.unit

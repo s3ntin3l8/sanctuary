@@ -30,6 +30,18 @@ def test_summarize_document_sync_success(db_session, sample_document):
 
 
 @pytest.mark.unit
+def test_summarize_keeps_the_title_a_split_gave_the_part(db_session, sample_document):
+    sample_document.meta = {"slice_title": "Klage – Part 1"}
+    db_session.commit()
+    with patch("app.services.ai_summary.generate_summary_sync") as mock_gen:
+        mock_gen.return_value = {}
+
+        updated_doc = _summarize_document_sync(sample_document.id, db_session)
+
+    assert updated_doc.title == "Klage – Part 1"
+
+
+@pytest.mark.unit
 def test_summarize_document_sync_failure(db_session, sample_document):
     with patch("app.services.ai_summary.generate_summary_sync") as mock_gen:
         mock_gen.side_effect = Exception("Ollama Error")

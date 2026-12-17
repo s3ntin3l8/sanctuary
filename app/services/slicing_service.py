@@ -454,7 +454,8 @@ def confirm_document_slices(
         if not discard_edits:
             raise SourceHasUserEdits(reasons)
 
-    if (doc.extraction_confidence or {}).get("title") == "user_set":
+    title_set = (doc.extraction_confidence or {}).get("title") == "user_set"
+    if title_set:
         base_name = doc.title
     else:
         base_name = Path(doc.original_filename or "").stem or pdf_path.stem
@@ -483,6 +484,10 @@ def confirm_document_slices(
 
             pages = [p + 1 for p in page_indices]
             meta: dict = {"slice_range": [pages[0], pages[-1]], "pages": pages}
+            if title_set:
+                # Read by EXTRACT and METADATA, which otherwise reset the title
+                # from the file name or heading; ENRICH may still rename the part.
+                meta["slice_title"] = f"{base_name} – Part {part_idx + 1}"
             prefilled = page_text.extraction_for_pages(doc, pages)
             if prefilled is not None:
                 meta["prefilled_extraction"] = prefilled

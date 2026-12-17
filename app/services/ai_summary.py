@@ -1031,7 +1031,9 @@ def _summarize_document_sync(doc_id: int, db: Session) -> Document | None:
 
     # Reset to original filename before each metadata run so that AI-enriched
     # titles from prior runs don't anchor the next extraction pass.
-    if doc.original_filename:
+    if (doc.meta or {}).get("slice_title"):
+        doc.title = doc.meta["slice_title"]
+    elif doc.original_filename:
         from app.services.ingestion.service import extract_clean_title
 
         doc.title = extract_clean_title(doc.original_filename, doc.content)
