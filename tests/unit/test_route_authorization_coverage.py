@@ -200,6 +200,9 @@ _BODY_ID_REVIEWED: dict[str, str] = {
     "PUT /api/v1/triage/bundles/{batch_id}/cover": (
         "set_cover_letter requires the doc to be in the guarded batch"
     ),
+    "PUT /api/v1/triage/bundles/{batch_id}/documents/{doc_id}/parent": (
+        "set_document_parent only looks at the documents of the guarded batch"
+    ),
     "PUT /api/v1/triage/bundles/{batch_id}/groups/{sub_group_id}": (
         "rename_sub_group matches the sub-group to this batch"
     ),

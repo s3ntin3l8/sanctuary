@@ -262,6 +262,7 @@ type GroupOp =
   | { op: 'new' }
   | { op: 'reset' }
   | { op: 'cover'; docId: number }
+  | { op: 'parent'; docId: number; parentId: number | null }
   | { op: 'rename'; subGroupId: number; label: string }
   | { op: 'delete'; subGroupId: number }
   | { op: 'order'; subGroupId: number; docIds: number[]; leadDocId?: number | null }
@@ -281,6 +282,13 @@ export function useGroupOp() {
             api.PUT('/api/v1/triage/bundles/{batch_id}/cover', {
               ...p,
               body: { doc_id: op.docId },
+            }),
+          )
+        case 'parent':
+          return unwrap(
+            api.PUT('/api/v1/triage/bundles/{batch_id}/documents/{doc_id}/parent', {
+              params: { path: { batch_id: batchId, doc_id: op.docId } },
+              body: { parent_id: op.parentId },
             }),
           )
         case 'rename':

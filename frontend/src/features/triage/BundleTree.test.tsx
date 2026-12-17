@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '../../api/client'
@@ -66,6 +66,118 @@ test('the cover letter cannot be moved into another group', () => {
   expect(within(rows[1] as HTMLElement).getByLabelText(/^Move /)).toBeVisible()
 })
 
+/** jsdom has no layout: give a row a 100px box at the top so clientY picks the zone. */
+function layout(row: HTMLElement) {
+  row.getBoundingClientRect = () => ({ top: 0, height: 100 }) as DOMRect
+}
+
+/** jsdom's drag events drop `clientY`: set it on the event itself. */
+function dragAt(type: 'dragOver' | 'drop', el: HTMLElement, clientY: number) {
+  const event = createEvent[type](el, { dataTransfer: dataTransfer() })
+  Object.defineProperty(event, 'clientY', { value: clientY })
+  fireEvent(el, event)
+}
+
+async function putBody(fetch: ReturnType<typeof stubApi>) {
+  let body: unknown
+  await waitFor(async () => {
+    const call = fetch.mock.calls.find(([r]) => r.method === 'PUT')
+    expect(call).toBeTruthy()
+    body = await (call?.[0] as Request).clone().json()
+  })
+  return { body, url: (fetch.mock.calls.find(([r]) => r.method === 'PUT')?.[0] as Request).url }
+}
+
+test('dropping on the middle of a row makes the document belong to it', async () => {
+  const fetch = stubApi({
+    'PUT /api/v1/triage/bundles/42/documents/2212/parent': { body: triageBundle },
+  })
+  renderTree()
+  const rows = screen.getAllByRole('listitem')
+  layout(rows[1] as HTMLElement)
+
+  fireEvent.dragStart(rows[2] as HTMLElement, { dataTransfer: dataTransfer() })
+  dragAt('dragOver', rows[1] as HTMLElement, 50)
+  expect(rows[1]).toHaveAttribute('data-drop', 'onto')
+  dragAt('drop', rows[1] as HTMLElement, 50)
+
+  const { body, url } = await putBody(fetch)
+  expect(url).toContain('/documents/2212/parent')
+  expect(body).toEqual({ parent_id: 2211 })
+})
+
+test('dropping between two rows changes the order', async () => {
+  const fetch = stubApi({
+    'PUT /api/v1/triage/bundles/42/groups/0/order': { body: triageBundle },
+  })
+  renderTree()
+  const rows = screen.getAllByRole('listitem')
+  layout(rows[1] as HTMLElement)
+
+  fireEvent.dragStart(rows[2] as HTMLElement, { dataTransfer: dataTransfer() })
+  dragAt('dragOver', rows[1] as HTMLElement, 5)
+  expect(rows[1]).toHaveAttribute('data-drop', 'before')
+  dragAt('drop', rows[1] as HTMLElement, 5)
+
+  const { body } = await putBody(fetch)
+  expect((body as { doc_ids: number[] }).doc_ids).toEqual([2210, 2212, 2211])
+})
+
+test('a row that cannot be a parent only takes the order change', () => {
+  const bundle: Schemas['TriageBundle'] = {
+    ...triageBundle,
+    documents: triageBundle.documents.map((d) =>
+      d.id === 2211 ? { ...d, is_email_body: true } : d,
+    ),
+  }
+  renderAt('/triage', <BundleTree bundle={bundle} activeDocId={null} onSelect={() => {}} />)
+  const rows = screen.getAllByRole('listitem')
+  layout(rows[1] as HTMLElement)
+  fireEvent.dragStart(rows[2] as HTMLElement, { dataTransfer: dataTransfer() })
+  dragAt('dragOver', rows[1] as HTMLElement, 50)
+  expect(rows[1]).not.toHaveAttribute('data-drop', 'onto')
+})
+
+test('the menu offers the allowed letters and the top level, nothing else', async () => {
+  const fetch = stubApi({
+    'PUT /api/v1/triage/bundles/42/documents/2212/parent': { body: triageBundle },
+  })
+  renderTree()
+  const select = screen.getByLabelText('Move Anlage B1.pdf to group')
+  // Its own parent is not offered; the cover letter's other enclosure is.
+  const labels = within(select)
+    .getAllByRole('option')
+    .map((o) => o.textContent)
+  expect(labels).toEqual(['⇄', 'Belongs to Klageerwiderung.pdf', 'Top level'])
+
+  fireEvent.change(select, { target: { value: 'top' } })
+  const { body } = await putBody(fetch)
+  expect(body).toEqual({ parent_id: null })
+})
+
+test('a letter is not offered below a document under it, nor past three levels', () => {
+  const bundle: Schemas['TriageBundle'] = {
+    ...triageBundle,
+    documents: triageBundle.documents.map((d) =>
+      d.id === 2212 ? { ...d, parent_id: 2211, depth: 2 } : d,
+    ),
+  }
+  renderAt('/triage', <BundleTree bundle={bundle} activeDocId={null} onSelect={() => {}} />)
+  // Klageerwiderung (with an attachment below) cannot go under that attachment,
+  // and the attachment cannot get a child (that would be a fourth level).
+  const select = screen.getByLabelText('Move Klageerwiderung.pdf to group')
+  const labels = within(select)
+    .getAllByRole('option')
+    .map((o) => o.textContent)
+  expect(labels).toEqual(['⇄', 'Top level'])
+  const attachment = screen.getByLabelText('Move Anlage B1.pdf to group')
+  expect(
+    within(attachment)
+      .getAllByRole('option')
+      .map((o) => o.textContent),
+  ).toEqual(['⇄', 'Belongs to Begleitschreiben.pdf', 'Top level'])
+})
+
 test('dropping a document never puts it above the cover letter', async () => {
   const fetch = stubApi({
     'PUT /api/v1/triage/bundles/42/groups/0/order': { body: triageBundle },
@@ -74,8 +186,9 @@ test('dropping a document never puts it above the cover letter', async () => {
   const rows = screen.getAllByRole('listitem')
 
   // Drag the second document onto the cover letter.
+  layout(rows[0] as HTMLElement)
   fireEvent.dragStart(rows[1] as HTMLElement, { dataTransfer: dataTransfer() })
-  fireEvent.drop(rows[0] as HTMLElement, { dataTransfer: dataTransfer() })
+  dragAt('drop', rows[0] as HTMLElement, 2)
 
   await waitFor(async () => {
     const call = fetch.mock.calls.find(([r]) => r.method === 'PUT')

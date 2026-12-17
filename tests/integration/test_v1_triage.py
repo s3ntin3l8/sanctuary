@@ -1059,3 +1059,190 @@ def test_triage_keys_matches_the_bundles_of_the_feed(db_session, sample_case):
 
     assert triage_keys(db_session, ids, _admin(db_session).id) == listed
     assert listed
+
+
+# --- Belongs to (parent of a document in a bundle) ---------------------------
+
+
+def _parent_url(batch, doc):
+    return f"/api/v1/triage/bundles/{batch.id}/documents/{doc.id}/parent"
+
+
+def _tree(body):
+    return {d["id"]: d for d in body["documents"]}
+
+
+def _packet(db, n=6):
+    """A court letter with two forwarded letters, one of them with an attachment."""
+    from app.models.enums import OriginatorType
+
+    admin = _admin(db)
+    batch, docs = _batch(db, admin.id, docs=n)
+    kinds = [OriginatorType.COURT, OriginatorType.OPPOSING, OriginatorType.OPPOSING]
+    for i, d in enumerate(docs):
+        d.originator_type = kinds[i] if i < len(kinds) else OriginatorType.UNKNOWN
+    db.commit()
+    return batch, docs
+
+
+def test_parent_attach_move_and_back_to_top_level(db_session):
+    from app.models.database import DocumentRelationship
+    from app.models.enums import RelationshipConfidence, RelationshipType
+
+    batch, docs = _packet(db_session)
+    court, letter_a, letter_b, att = docs[:4]
+
+    for child in (letter_a, letter_b):
+        r = client.put(_parent_url(batch, child), json={"parent_id": court.id})
+        assert r.status_code == 200, r.text
+    r = client.put(_parent_url(batch, att), json={"parent_id": letter_a.id})
+    assert r.status_code == 200, r.text
+    tree = _tree(r.json())
+    assert tree[att.id]["depth"] == 2
+    assert tree[att.id]["role"] == "enclosure"
+    assert tree[court.id]["role"] == "cover_letter"
+    edge = (
+        db_session.query(DocumentRelationship)
+        .filter_by(
+            from_document_id=letter_a.id,
+            to_document_id=att.id,
+            relationship_type=RelationshipType.ENCLOSES,
+        )
+        .one()
+    )
+    assert edge.confidence == RelationshipConfidence.USER_CREATED
+
+    # Moved to the other letter: the old edge is gone, the new one exists.
+    r = client.put(_parent_url(batch, att), json={"parent_id": letter_b.id})
+    assert r.status_code == 200, r.text
+    db_session.expire_all()
+    assert db_session.get(Document, att.id).parent_id == letter_b.id
+    edges = (
+        db_session.query(DocumentRelationship)
+        .filter_by(to_document_id=att.id, relationship_type=RelationshipType.ENCLOSES)
+        .all()
+    )
+    assert [e.from_document_id for e in edges] == [letter_b.id]
+    # Placed in the order right after letter_b's family, never above its parent.
+    ids = r.json()["sub_groups"][0]["doc_ids"]
+    assert ids.index(att.id) == ids.index(letter_b.id) + 1
+
+    r = client.put(_parent_url(batch, att), json={"parent_id": None})
+    assert r.status_code == 200, r.text
+    tree = _tree(r.json())
+    assert tree[att.id]["depth"] == 0
+    db_session.expire_all()
+    assert db_session.get(Document, att.id).parent_id is None
+    assert (
+        db_session.query(DocumentRelationship)
+        .filter_by(to_document_id=att.id, relationship_type=RelationshipType.ENCLOSES)
+        .count()
+        == 0
+    )
+
+
+def test_parent_moves_with_what_is_below_it(db_session):
+    batch, docs = _packet(db_session)
+    court, letter_a, letter_b, att = docs[:4]
+    client.put(_parent_url(batch, letter_a), json={"parent_id": court.id})
+    client.put(_parent_url(batch, att), json={"parent_id": letter_a.id})
+    client.put(_parent_url(batch, letter_b), json={"parent_id": court.id})
+    # letter_a (with att below it) goes under letter_b: court > letter_b > letter_a
+    # > att would be four levels.
+    r = client.put(_parent_url(batch, letter_a), json={"parent_id": letter_b.id})
+    assert r.status_code == 409
+    # Take letter_a to the top level; att follows it and keeps its depth.
+    r = client.put(_parent_url(batch, letter_a), json={"parent_id": None})
+    assert r.status_code == 200, r.text
+    tree = _tree(r.json())
+    assert tree[att.id]["depth"] == 1
+    assert tree[att.id]["role"] == "enclosure"
+    assert tree[letter_a.id]["role"] == "cover_letter"
+    ids = r.json()["sub_groups"][0]["doc_ids"]
+    assert ids.index(att.id) == ids.index(letter_a.id) + 1
+
+
+def test_parent_attachment_of_the_court_letter_becomes_an_exhibit(db_session):
+    from app.services import family_context
+
+    batch, docs = _packet(db_session)
+    court, letter_a, _b, att = docs[:4]
+    client.put(_parent_url(batch, letter_a), json={"parent_id": court.id})
+    client.put(_parent_url(batch, att), json={"parent_id": court.id})
+    db_session.expire_all()
+    assert not family_context.is_exhibit(db_session.get(Document, att.id))
+    r = client.put(_parent_url(batch, att), json={"parent_id": letter_a.id})
+    assert r.status_code == 200, r.text
+    db_session.expire_all()
+    assert family_context.is_exhibit(db_session.get(Document, att.id))
+
+
+def test_parent_refusals(db_session):
+    from app.models.enums import DocumentStatus
+
+    batch, docs = _packet(db_session)
+    court, letter_a, letter_b, att = docs[:4]
+    mail = docs[4]
+    mail.original_filename = f"email_body_{batch.id}.txt"
+    other_batch, other_docs = _batch(db_session, _admin(db_session).id, docs=1)
+    dismissed = docs[5]
+    dismissed.status = DocumentStatus.DISMISSED
+    db_session.commit()
+
+    def refused(doc, parent_id):
+        r = client.put(_parent_url(batch, doc), json={"parent_id": parent_id})
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]
+        return r
+
+    refused(letter_a, letter_a.id)  # itself
+    client.put(_parent_url(batch, letter_a), json={"parent_id": court.id})
+    refused(court, letter_a.id)  # one below it
+    refused(letter_a, other_docs[0].id)  # another batch
+    refused(letter_a, mail.id)  # mail text as parent
+    refused(mail, court.id)  # mail text as child
+    refused(letter_b, dismissed.id)  # not live in the bundle
+    client.put(_parent_url(batch, att), json={"parent_id": letter_a.id})
+    refused(letter_b, att.id)  # a fourth level
+    db_session.expire_all()
+    assert db_session.get(Document, letter_b.id).parent_id is None
+
+    # A parent in another bundle (sub-group) of the same batch.
+    new = client.post(f"/api/v1/triage/bundles/{batch.id}/groups").json()
+    empty = next(g for g in new["sub_groups"] if not g["doc_ids"])
+    client.put(
+        f"/api/v1/triage/bundles/{batch.id}/groups/{empty['sub_group_id']}/order",
+        json={"doc_ids": [letter_b.id]},
+    )
+    refused(letter_b, court.id)
+
+    missing = client.put(
+        f"/api/v1/triage/bundles/{batch.id}/documents/{other_docs[0].id}/parent",
+        json={"parent_id": None},
+    )
+    assert missing.status_code == 404
+
+
+def test_parent_initialises_manual_groups(db_session):
+    batch, docs = _packet(db_session, n=3)
+    r = client.put(_parent_url(batch, docs[1]), json={"parent_id": docs[0].id})
+    assert r.status_code == 200, r.text
+    assert r.json()["has_manual_groups"] is True
+
+
+def test_parent_rows_are_locked_before_the_check(db_session):
+    """Cycle checks read locked rows: the batch's documents are `FOR UPDATE`."""
+    from sqlalchemy import event
+
+    batch, docs = _packet(db_session, n=3)
+    seen: list[str] = []
+
+    @event.listens_for(db_session.get_bind(), "before_cursor_execute")
+    def _spy(conn, cursor, statement, *a):
+        seen.append(statement)
+
+    try:
+        client.put(_parent_url(batch, docs[1]), json={"parent_id": docs[0].id})
+    finally:
+        event.remove(db_session.get_bind(), "before_cursor_execute", _spy)
+    assert any("FOR UPDATE" in s and "documents" in s for s in seen)

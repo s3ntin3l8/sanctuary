@@ -38,6 +38,10 @@ class TriageDocument(BaseModel):
     exhibit_label: str | None
     held_for_split: bool
     proceeding_id: int | None
+    # The letter it belongs to, and whether it is the text of a mail (which
+    # takes no part in a hierarchy): what the bundle tree offers as targets.
+    parent_id: int | None
+    is_email_body: bool
 
 
 class TriageSubGroup(BaseModel):
@@ -264,3 +268,9 @@ class GroupOrder(BaseModel):
 
 class CoverUpdate(BaseModel):
     doc_id: int
+
+
+class ParentUpdate(BaseModel):
+    """The letter a document belongs to; null puts it at the top level."""
+
+    parent_id: int | None

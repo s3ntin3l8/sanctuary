@@ -251,6 +251,8 @@ export const triageBundle: Schemas['TriageBundle'] = {
   documents: [
     {
       id: 2210,
+      parent_id: null,
+      is_email_body: false,
       title: 'Begleitschreiben.pdf',
       role: 'cover_letter',
       depth: 0,
@@ -270,6 +272,8 @@ export const triageBundle: Schemas['TriageBundle'] = {
     },
     {
       id: 2211,
+      parent_id: 2210,
+      is_email_body: false,
       title: 'Klageerwiderung.pdf',
       role: 'enclosure',
       depth: 1,
@@ -289,6 +293,8 @@ export const triageBundle: Schemas['TriageBundle'] = {
     },
     {
       id: 2212,
+      parent_id: 2210,
+      is_email_body: false,
       title: 'Anlage B1.pdf',
       role: 'enclosure',
       depth: 1,

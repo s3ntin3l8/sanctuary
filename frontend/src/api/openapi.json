@@ -1380,7 +1380,6 @@
           "files": {
             "items": {
               "contentMediaType": "application/octet-stream",
-              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -8739,6 +8738,27 @@
         "title": "OriginatorType",
         "type": "string"
       },
+      "ParentUpdate": {
+        "description": "The letter a document belongs to; null puts it at the top level.",
+        "properties": {
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "required": [
+          "parent_id"
+        ],
+        "title": "ParentUpdate",
+        "type": "object"
+      },
       "PartyView": {
         "properties": {
           "document_count": {
@@ -12245,6 +12265,10 @@
             "title": "Id",
             "type": "integer"
           },
+          "is_email_body": {
+            "title": "Is Email Body",
+            "type": "boolean"
+          },
           "is_proof": {
             "title": "Is Proof",
             "type": "boolean"
@@ -12259,6 +12283,17 @@
           "page_count": {
             "title": "Page Count",
             "type": "integer"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
           },
           "pipeline_state": {
             "$ref": "#/components/schemas/PipelineState"
@@ -12335,7 +12370,9 @@
           "reference_inherited",
           "exhibit_label",
           "held_for_split",
-          "proceeding_id"
+          "proceeding_id",
+          "parent_id",
+          "is_email_body"
         ],
         "title": "TriageDocument",
         "type": "object"
@@ -20904,6 +20941,67 @@
           }
         },
         "summary": "V1 Dismiss",
+        "tags": [
+          "triage"
+        ]
+      }
+    },
+    "/api/v1/triage/bundles/{batch_id}/documents/{doc_id}/parent": {
+      "put": {
+        "operationId": "v1_set_parent_api_v1_triage_bundles__batch_id__documents__doc_id__parent_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "doc_id",
+            "required": true,
+            "schema": {
+              "title": "Doc Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "title": "Batch Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParentUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriageBundle"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "V1 Set Parent",
         "tags": [
           "triage"
         ]
