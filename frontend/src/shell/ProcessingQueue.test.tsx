@@ -114,7 +114,11 @@ test('queue: system strip shows workers, backlog and the GPU gate, and tolerates
             { name: 'maintenance', up: true, concurrency: 1 },
           ],
           queue_depth: { interactive: 1, remote: 4, ingest: 3, ai: 12, maintenance: 0 },
-          gpu_gate: { holders: ['qwen'], waiting: 2 },
+          gpu_gate: {
+            holders: ['qwen'],
+            waiting: 2,
+            hosts: { localhost: { holders: ['qwen'], waiting: 2 } },
+          },
         },
       },
     },

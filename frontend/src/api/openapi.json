@@ -6122,6 +6122,14 @@
             "title": "Holders",
             "type": "array"
           },
+          "hosts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/HostGateStatus"
+            },
+            "default": {},
+            "title": "Hosts",
+            "type": "object"
+          },
           "waiting": {
             "title": "Waiting",
             "type": "integer"
@@ -7856,6 +7864,27 @@
           "caught_up"
         ],
         "title": "HomeView",
+        "type": "object"
+      },
+      "HostGateStatus": {
+        "properties": {
+          "holders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Holders",
+            "type": "array"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "holders",
+          "waiting"
+        ],
+        "title": "HostGateStatus",
         "type": "object"
       },
       "HostLimitResult": {

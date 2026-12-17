@@ -537,7 +537,11 @@ def extract_with_chandra(
     # cross-document concurrency cap is the per-page request_slot() semaphore
     # inside _ocr_safe above, not this gate — chandra holders don't
     # exclude each other here.
-    with model_gate("chandra", label=f"chandra-extract:{file_path}"):
+    with model_gate(
+        "chandra",
+        host=config_host_key(ocr_config),
+        label=f"chandra-extract:{file_path}",
+    ):
         # document_deadline counts from here, not from when this call started
         # waiting for the gate -- a long qwen-contention wait would otherwise
         # consume the whole OCR budget before a single page is even

@@ -232,6 +232,25 @@ def test_embeddings_and_verifier_elsewhere_go_to_remote(db_session, hosts):
     assert {_queue(n) for n in HOST_TASKS} == {REMOTE_QUEUE}
 
 
+def test_a_verifier_on_the_ocr_host_stays_on_ai_to_take_the_gate_before_a_slot(
+    db_session, hosts
+):
+    from app.services.user_settings_service import set_extraction_engine
+
+    _setup(
+        db_session,
+        chat=hosts["chat"],
+        embed=hosts["other"],
+        verifier_host=hosts["other"],
+    )
+    ai_config.save_instance(db_session, _inst("i_ocr", hosts["other"]))
+    ai_config.set_active(db_session, "ocr", "i_ocr")
+    set_extraction_engine(db_session, "chandra")
+    assert _queue("app.tasks.verify.verify_document_task") == "ai"
+    set_extraction_engine(db_session, "docling")
+    assert _queue("app.tasks.verify.verify_document_task") == REMOTE_QUEUE
+
+
 def test_each_role_follows_its_own_host(db_session, hosts):
     _setup(
         db_session,

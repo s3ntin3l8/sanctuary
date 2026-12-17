@@ -7,8 +7,10 @@ is off, nothing is chosen or the case is out of scope, no request is made.
 
 The call path is separate from ``call_json_ai`` on purpose: the verifier has
 its own ``AIProvider`` (the ``chat_provider`` singleton is never touched), its
-own options (not the Qwen-tuned stage options), and it never takes
-``model_gate`` (it never waits behind local OCR). Each call is written to the
+own options (not the Qwen-tuned stage options). It takes ``model_gate`` on its
+own host (``_gate_for``): the ``verifier`` family, which excludes OCR and the
+chat model there, or ``qwen`` when it runs the chat model's own model; an
+external endpoint takes no gate. Each call is written to the
 runs index with ``external`` set when the endpoint is public, and its prompt is
 dumped only while ``ai.ai_debug_capture`` is on (encrypted, like every dump).
 
@@ -20,6 +22,7 @@ a finding the service refuses (a bad proposed value) is skipped, not fatal.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import time
@@ -80,6 +83,7 @@ from app.services.intelligence._ai_call import (
 )
 from app.services.intelligence._json import parse_json_response
 from app.services.intelligence._party_context import format_party_context
+from app.services.model_gate import model_gate
 from app.services.request_slots import request_slot
 from app.services.timezone_service import get_user_tz, local_date_str
 
@@ -436,6 +440,29 @@ def _stream(
     return response_text, usage
 
 
+def _gate_for(db: Session, cfg: VerifierConfig) -> tuple[str, str] | None:
+    """``(family, host)`` the verifier's request takes on the gate, or None.
+
+    None for an external endpoint (a public service shares no GPU with ours).
+    Otherwise the ``verifier`` family, which on one host excludes ``chandra``
+    and ``qwen``; but when the verifier runs the chat model's own model on the
+    chat host nothing needs swapping, so it takes ``qwen`` and runs next to the
+    chat calls (still excluding OCR).
+    """
+    from app.services.ai_config import get_chat_config
+
+    if is_external_endpoint(cfg.base_url):
+        return None
+    host = config_host_key(cfg)
+    chat = get_chat_config(db)
+    if (
+        config_host_key(chat) == host
+        and chat.summary_model.strip() == cfg.model.strip()
+    ):
+        return "qwen", host
+    return "verifier", host
+
+
 def _call(
     db: Session,
     cfg: VerifierConfig,
@@ -469,8 +496,16 @@ def _call(
         # already holds the slot (the `remote` queue). The slot also covers the
         # provider detection (probe requests to the same host).
         # (A wait for a slot never sits in the caller's read transaction.)
+        gate = _gate_for(db, cfg)
         _release_read_transaction(db)
-        with request_slot(config_host_key(cfg), label=label):
+        # The gate comes first, the host's request slot inside it (the slot is
+        # the innermost resource, as for every other caller).
+        with (
+            model_gate(gate[0], host=gate[1], defer_to_ingest=False, label=label)
+            if gate is not None
+            else contextlib.nullcontext(),
+            request_slot(config_host_key(cfg), label=label),
+        ):
             ptype = run_async(provider.get_type())
             ptype_label = str(ptype)
             params = run_async(

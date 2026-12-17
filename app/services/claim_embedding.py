@@ -43,7 +43,7 @@ async def embed_text(claim_text: str, cfg: EmbedConfig) -> list[float] | None:
     try:
         # See app/services/embeddings.py — embed family is compat with all in
         # the current policy, so this gate is a fast-path no-op today.
-        with model_gate("embed", label="embed:claim"):
+        with model_gate("embed", host=config_host_key(cfg), label="embed:claim"):
             # The embedding host's request limit; waits in place.
             async with (
                 request_slot_async(config_host_key(cfg), label="embed:claim"),

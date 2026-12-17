@@ -81,10 +81,17 @@ class QueueDepth(BaseModel):
     maintenance: int
 
 
-class GateStatus(BaseModel):
-    # Model families currently holding the GPU gate (chandra / qwen / embed).
+class HostGateStatus(BaseModel):
     holders: list[str]
     waiting: int
+
+
+class GateStatus(BaseModel):
+    # Model families currently holding the gate (chandra / qwen / verifier /
+    # embed), over all hosts; `hosts` has the same per host key.
+    holders: list[str]
+    waiting: int
+    hosts: dict[str, HostGateStatus] = {}
 
 
 class SystemStatus(BaseModel):
