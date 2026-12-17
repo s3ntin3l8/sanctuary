@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.dependencies import get_current_user, get_db
-from app.models.database import User
+from app.models.database import Document, User
 from app.schemas.search import (
     SearchBundle,
     SearchCase,
@@ -30,20 +30,22 @@ async def search(
     user: User = Depends(get_current_user),
 ):
     """Palette and results page; ``limit`` is split across documents, cases and contacts."""
-    result = await run_in_threadpool(SearchService(db).search_all, q, limit=limit)
-    documents, cases = result.documents, result.cases
     visible = access_service.visible_case_ids(db, user)
+
+    def may_see(d: Document) -> bool:
+        return access_service.can_see_object(
+            user, visible, owner_id=d.owner_id, case_id=d.case_id
+        )
+
+    result = await run_in_threadpool(
+        lambda: SearchService(db).search_all(q, limit=limit, document_visible=may_see)
+    )
+    documents, cases = result.documents, result.cases
     if visible is not None:
         cases = [c for c in cases if c.id in visible]
     # Untriaged documents (no case, or the shared triage case) are visible to
     # their owner only; this covers a document found by its number too.
-    documents = [
-        d
-        for d in documents
-        if access_service.can_see_object(
-            user, visible, owner_id=d.owner_id, case_id=d.case_id
-        )
-    ]
+    documents = [d for d in documents if may_see(d)]
     keys = triage_keys(db, [d.id for d in documents], user.id)
     bundles: list[SearchBundle] = []
     if result.bundle_id is not None:

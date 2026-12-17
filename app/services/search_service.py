@@ -1,6 +1,6 @@
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import or_
@@ -82,8 +82,18 @@ class SearchService:
         self.cost_repo = LegalCostRepository(db)
         self.entity_repo = EntityRepository(db)
 
-    def search_all(self, query: str, limit: int = 50) -> SearchResult:
+    def search_all(
+        self,
+        query: str,
+        limit: int = 50,
+        document_visible: Callable[[Document], bool] | None = None,
+    ) -> SearchResult:
         """Search across all entities.
+
+        ``document_visible`` decides whether the caller may see the document
+        found by its number; it runs before that document takes a slot of the
+        documents' share, so a hidden one neither displaces a visible text
+        match nor shows up as a gap.
 
         Documents merge keyword (substring) and semantic (vector) matches:
         exact substring hits first (higher precision), then semantic-only
@@ -96,7 +106,9 @@ class SearchService:
         if number is not None and number.kind != "any":
             # A number written as d-126, #126 or ib-126 names one object.
             found = (
-                self._document_by_number(number) if number.kind == "document" else None
+                self._document_by_number(number, document_visible)
+                if number.kind == "document"
+                else None
             )
             return SearchResult(
                 documents=[found] if found else [],
@@ -110,7 +122,7 @@ class SearchService:
         bundle_id = None
         if number is not None:
             # The document with that number leads and counts towards the limit.
-            exact = self._document_by_number(number)
+            exact = self._document_by_number(number, document_visible)
             if exact is not None:
                 documents = [exact] + [d for d in documents if d.id != exact.id]
                 documents = documents[:doc_limit]
@@ -133,10 +145,17 @@ class SearchService:
             bundle_id=bundle_id,
         )
 
-    def _document_by_number(self, number: NumberQuery) -> Document | None:
+    def _document_by_number(
+        self,
+        number: NumberQuery,
+        visible: Callable[[Document], bool] | None = None,
+    ) -> Document | None:
         if number.number > _MAX_ID:
             return None
-        return self.db.get(Document, number.number)
+        doc = self.db.get(Document, number.number)
+        if doc is not None and visible is not None and not visible(doc):
+            return None
+        return doc
 
     def _search_cases(self, query: str, limit: int) -> Sequence[Case]:
         return (

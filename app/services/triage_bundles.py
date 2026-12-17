@@ -293,9 +293,25 @@ def triage_bundle_for_batch(
         .order_by(Document.id)
         .all()
     )
-    if not docs:
+    if docs:
+        return _bundle_key(0, batch_id), docs[0][1] or docs[0][0], len(docs)
+    # A mail whose parts are all dismissed or unread still waits in the feed
+    # as a source-only bundle (see `_build_bundles`).
+    source_only = (
+        db.query(IngestBatch.subject)
+        .filter(
+            IngestBatch.id == batch_id,
+            IngestBatch.owner_id == owner_id,
+            IngestBatch.status == IngestBatchStatus.OPEN,
+            IngestBatch.email_sources.isnot(None),
+            IngestBatch.source_review_acknowledged.is_(False),
+            ~IngestBatch.documents.any(Document.status != DocumentStatus.DISMISSED),
+        )
+        .first()
+    )
+    if source_only is None:
         return None
-    return _bundle_key(0, batch_id), docs[0][1] or docs[0][0], len(docs)
+    return f"batch-{batch_id}", source_only[0] or "", 0
 
 
 def _build_bundles(

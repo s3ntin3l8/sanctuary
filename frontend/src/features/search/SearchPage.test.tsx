@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useLocation } from 'react-router'
 import { expect, test } from 'vitest'
 
 import type { Schemas } from '../../api/client'
@@ -87,4 +88,22 @@ test('a document row shows its number and bundle, and opens with the results as 
     'href',
     '/triage?bundle=batch-42',
   )
+})
+
+test('opening a document from the results passes the results as origin', async () => {
+  function Page() {
+    const location = useLocation()
+    return (
+      <>
+        <span data-testid="state">{JSON.stringify(location.state)}</span>
+        <span data-testid="at">{location.pathname}</span>
+        <SearchPage />
+      </>
+    )
+  }
+  stubApi({ 'GET /api/v1/search': { body: results } })
+  renderAt('/search?q=Weber', <Page />)
+  await userEvent.setup().click(await screen.findByRole('link', { name: /Weber letter/ }))
+  expect(screen.getByTestId('at')).toHaveTextContent('/document/126')
+  expect(screen.getByTestId('state')).toHaveTextContent('"from":"/search?q=Weber"')
 })

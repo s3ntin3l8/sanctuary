@@ -823,3 +823,48 @@ def test_search_user_finds_own_triage_document_by_number_and_text(db_session):
         from app.dependencies import get_current_user
 
         app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_search_hidden_exact_document_does_not_take_a_slot(db_session):
+    me = _plain_user(db_session, "me3@example.com")
+    them = _plain_user(db_session, "them3@example.com")
+    theirs = Document(title="Secret", owner_id=them.id)
+    db_session.add(theirs)
+    db_session.flush()
+    mine = Document(
+        title="Mein Brief", content=f"Aktenzeichen {theirs.id}", owner_id=me.id
+    )
+    db_session.add(mine)
+    db_session.commit()
+    _as_user(me)
+    try:
+        # limit=6 leaves a single document slot.
+        body = _search(str(theirs.id), limit=6)
+        assert [d["id"] for d in body["documents"]] == [mine.id]
+    finally:
+        from app.dependencies import get_current_user
+
+        app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_search_finds_source_only_bundle_by_number(db_session):
+    admin = _admin(db_session)
+    batch = IngestBatch(
+        owner_id=admin.id,
+        source_type=IngestBatchSourceType.EMAIL,
+        status=IngestBatchStatus.OPEN,
+        subject="Nur Mail",
+        email_sources=[{"id": "s1"}],
+        source_review_acknowledged=False,
+    )
+    db_session.add(batch)
+    db_session.commit()
+    body = _search(f"ib-{batch.id}")
+    assert body["bundles"] == [
+        {
+            "batch_id": batch.id,
+            "key": f"batch-{batch.id}",
+            "title": "Nur Mail",
+            "doc_count": 0,
+        }
+    ]
