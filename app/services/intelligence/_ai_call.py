@@ -310,6 +310,20 @@ def _resolve_run_ids(
     return doc_id, batch_id, case_id
 
 
+def _release_read_transaction(db) -> None:
+    """End the caller's transaction when it only read, so a background
+    request that waits for a host slot (up to 30 minutes) never sits idle in
+    a transaction holding a connection.
+
+    A session with unflushed changes is left alone (a rollback would drop
+    them); the callers write after the call, never before it. Objects loaded
+    earlier are expired and reload on their next access.
+    """
+    if not db.in_transaction() or db.new or db.dirty or db.deleted:
+        return
+    db.rollback()
+
+
 def _stream_response(
     *,
     params: dict,
@@ -757,6 +771,9 @@ def call_json_ai(
             capture = get_ai_debug_capture(_cfg_db)
         finally:
             _cfg_db.close()
+
+    if db is not None:
+        _release_read_transaction(db)
 
     resolved_model = model or cfg.summary_model
     ptype = run_async(chat_provider.get_type())

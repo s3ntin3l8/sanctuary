@@ -330,3 +330,22 @@ def test_migration_leaves_rows_without_old_settings_and_keeps_stored_limits():
         "http://127.0.0.1:11434",
     )
     assert out["ai"]["host_limits"] == {"localhost": 9}
+
+
+@pytest.mark.unit
+def test_read_only_transaction_is_ended_before_a_slot_wait():
+    from unittest.mock import MagicMock
+
+    from app.services.intelligence._ai_call import _release_read_transaction
+
+    db = MagicMock()
+    db.in_transaction.return_value = True
+    db.new, db.dirty, db.deleted = [], [], []
+    _release_read_transaction(db)
+    db.rollback.assert_called_once()
+
+    pending = MagicMock()
+    pending.in_transaction.return_value = True
+    pending.new, pending.dirty, pending.deleted = [object()], [], []
+    _release_read_transaction(pending)
+    pending.rollback.assert_not_called()
