@@ -48,9 +48,9 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import AsyncGenerator, Generator, Mapping
+from collections.abc import AsyncGenerator, Generator, Iterable, Mapping
 from types import MappingProxyType
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import redis
 
@@ -76,6 +76,10 @@ _HEARTBEAT_INTERVAL_DIVISOR = 3
 
 # Bounded above the longest expected wait for a slot during a large batch.
 _DEFAULT_ACQUIRE_TIMEOUT = 30 * 60.0
+
+# A wait marker is rewritten on every poll (<= _BACKOFF_MAX); the TTL only
+# matters when a waiter dies without cleaning up.
+_WAIT_TTL_SECONDS = 30
 
 _BACKOFF_INITIAL = 0.05
 _BACKOFF_MAX = 2.0
@@ -111,13 +115,18 @@ def _call_prefix(host: str) -> str:
     return _host_prefix(host) + "call:"
 
 
+def _wait_prefix(host: str) -> str:
+    return _host_prefix(host) + "wait:"
+
+
 def _limit_key(host: str) -> str:
     return _host_prefix(host) + "limit"
 
 
 # KEYS[1] = this call's sentinel key, KEYS[2] = the host's limit key
 # ARGV[1] = sentinel TTL, ARGV[2] = default limit, ARGV[3] = "1" if interactive,
-# ARGV[4] = the host's sentinel key prefix
+# ARGV[4] = the host's sentinel key prefix, ARGV[5] = the sentinel's value
+# ("<role>|<document ids>", see ``_value``)
 # Returns 1 = admitted (sentinel written), 0 = at the limit.
 _ACQUIRE_LUA = """
 local sentinel_key = KEYS[1]
@@ -141,7 +150,7 @@ if ARGV[3] ~= "1" then
     end
 end
 
-redis.call("SET", sentinel_key, "1", "EX", ttl)
+redis.call("SET", sentinel_key, ARGV[5], "EX", ttl)
 return 1
 """
 
@@ -202,6 +211,49 @@ def inflight_count(host: str) -> int:
         return 0
 
 
+def _value(role: str | None, doc_ids: frozenset[int]) -> str:
+    return f"{role or ''}|{','.join(str(i) for i in sorted(doc_ids))}"
+
+
+def _parse_value(value: str | bytes | None) -> tuple[str, set[int]]:
+    text = value.decode() if isinstance(value, bytes) else (value or "")
+    role, _, docs = text.partition("|")
+    return role, {int(i) for i in docs.split(",") if i.isdigit()}
+
+
+def usage_snapshot() -> dict | None:
+    """What runs and what waits on the model hosts right now, from Redis:
+    ``{"hosts": {host: {role: running requests}}, "running": {document ids with
+    a running request}, "waiting": {document ids waiting for a free slot}}``.
+    A request with no known role counts under ``""``. None when Redis cannot
+    be read: the numbers are unknown, not 0.
+    """
+    try:
+        client = _get_client()
+        calls = list(client.scan_iter(match=_KEY_PREFIX + "*:call:*", count=100))
+        values = client.mget(calls) if calls else []
+        waits = list(client.scan_iter(match=_KEY_PREFIX + "*:wait:*", count=100))
+        wait_values = client.mget(waits) if waits else []
+    except (redis.RedisError, OSError) as exc:
+        _maybe_warn(exc)
+        return None
+    hosts: dict[str, dict[str, int]] = {}
+    running: set[int] = set()
+    for key, value in zip(calls, values, strict=False):
+        if value is None:  # expired between SCAN and MGET
+            continue
+        role, docs = _parse_value(value)
+        host = key[len(_KEY_PREFIX) :].split(":call:", 1)[0]
+        roles = hosts.setdefault(unquote(host), {})
+        roles[role] = roles.get(role, 0) + 1
+        running |= docs
+    waiting: set[int] = set()
+    for value in wait_values:
+        if value:
+            waiting |= _parse_value(value)[1]
+    return {"hosts": hosts, "running": running, "waiting": waiting}
+
+
 # ---------------------------------------------------------------------------
 # Acquire / hold / release
 # ---------------------------------------------------------------------------
@@ -210,10 +262,21 @@ def inflight_count(host: str) -> int:
 class _Hold:
     """One sentinel: try to take it, keep it alive, give it back."""
 
-    def __init__(self, host: str, interactive: bool) -> None:
+    def __init__(
+        self,
+        host: str,
+        interactive: bool,
+        role: str | None = None,
+        doc_ids: frozenset[int] = frozenset(),
+    ) -> None:
         self.host = host
         self.interactive = interactive
+        self.role = role
+        self.doc_ids = doc_ids
         self.key = _call_prefix(host) + uuid.uuid4().hex
+        # Present while the request waits for a slot (read by usage_snapshot).
+        self.wait_key = _wait_prefix(host) + uuid.uuid4().hex
+        self._waiting = False
         self.held = False
         self._stop: threading.Event | None = None
         self._thread: threading.Thread | None = None
@@ -228,11 +291,13 @@ class _Hold:
                 DEFAULT_HOST_LIMIT,
                 "1" if self.interactive else "0",
                 _call_prefix(self.host),
+                _value(self.role, self.doc_ids),
             ],
         )
         if int(result) != 1:
             return False
         self.held = True
+        self.clear_waiting()
         self._stop = threading.Event()
         self._thread = threading.Thread(
             target=self._heartbeat,
@@ -256,7 +321,31 @@ class _Hold:
             except (redis.RedisError, OSError) as exc:
                 _maybe_warn(exc)
 
+    def mark_waiting(self) -> None:
+        """Show that this request waits for a free slot (documents only)."""
+        if not self.doc_ids:
+            return
+        self._waiting = True
+        try:
+            _get_client().set(
+                self.wait_key,
+                _value(self.role, self.doc_ids),
+                ex=_WAIT_TTL_SECONDS,
+            )
+        except (redis.RedisError, OSError) as exc:
+            _maybe_warn(exc)
+
+    def clear_waiting(self) -> None:
+        if not self._waiting:
+            return
+        self._waiting = False
+        try:
+            _get_client().delete(self.wait_key)
+        except (redis.RedisError, OSError) as exc:
+            _maybe_warn(exc)
+
     def release(self) -> None:
+        self.clear_waiting()
         if self._stop is not None:
             self._stop.set()
         if not self.held:
@@ -268,12 +357,24 @@ class _Hold:
             _maybe_warn(exc)
 
 
+def _documents(doc_ids: Iterable[int] | None) -> frozenset[int]:
+    """The documents a request is made for: the given ones, else those the
+    running task started a stage on (``ai_provenance``)."""
+    if doc_ids is not None:
+        return frozenset(doc_ids)
+    from app.services.intelligence import ai_provenance
+
+    return frozenset(ai_provenance.current_doc_ids())
+
+
 def _next_backoff(backoff: float) -> float:
     return min(backoff * _BACKOFF_GROWTH, _BACKOFF_MAX)
 
 
 @contextlib.contextmanager
-def task_slot(host: str) -> Generator[bool]:
+def task_slot(
+    host: str, *, role: str | None = None, doc_ids: Iterable[int] = ()
+) -> Generator[bool]:
     """Try once to take one of ``host``'s slots for the whole block.
 
     Yields True when it is held (or Redis cannot be read: no limit then), and
@@ -281,7 +382,7 @@ def task_slot(host: str) -> Generator[bool]:
     when the host is full, with nothing taken and nothing waited for. For a
     task that must not wait in its process.
     """
-    hold = _Hold(host, False)
+    hold = _Hold(host, False, role, frozenset(doc_ids))
     try:
         admitted = hold.try_acquire()
     except (redis.RedisError, OSError) as exc:
@@ -303,6 +404,8 @@ def task_slot(host: str) -> Generator[bool]:
 def request_slot(
     host: str,
     *,
+    role: str | None = None,
+    doc_ids: Iterable[int] | None = None,
     interactive: bool = False,
     timeout: float = _DEFAULT_ACQUIRE_TIMEOUT,
     label: str | None = None,
@@ -319,6 +422,12 @@ def request_slot(
             limit again.
         timeout: Longest wait for a background request; TimeoutError after.
         label: Short text for the log.
+        role: ``chat``, ``ocr``, ``embed`` or ``verifier``: what the request is
+            for, so the host's running requests can be split by role.
+        doc_ids: The documents the request is made for (default: those the
+            running task started a stage on). While the request waits for a
+            slot they show as waiting in the processing queue; while it runs
+            they count as active.
 
     Yields the sentinel key, or ``None`` when Redis is unreachable (the
     request goes ahead without a limit).
@@ -327,7 +436,7 @@ def request_slot(
     if held is not None:
         yield held
         return
-    hold = _Hold(host, interactive)
+    hold = _Hold(host, interactive, role, _documents(doc_ids))
     deadline = time.monotonic() + timeout
     backoff = _BACKOFF_INITIAL
     waited_since: float | None = None
@@ -349,6 +458,7 @@ def request_slot(
                     )
                 yield hold.key
                 return
+            hold.mark_waiting()
             now = time.monotonic()
             if waited_since is None:
                 waited_since = now
@@ -390,6 +500,8 @@ async def _acquire_off_loop(hold: _Hold) -> bool:
 async def request_slot_async(
     host: str,
     *,
+    role: str | None = None,
+    doc_ids: Iterable[int] | None = None,
     interactive: bool = False,
     timeout: float = _DEFAULT_ACQUIRE_TIMEOUT,
     label: str | None = None,
@@ -403,7 +515,7 @@ async def request_slot_async(
     if held is not None:
         yield held
         return
-    hold = _Hold(host, interactive)
+    hold = _Hold(host, interactive, role, _documents(doc_ids))
     deadline = time.monotonic() + timeout
     backoff = _BACKOFF_INITIAL
     waited = False
@@ -418,6 +530,7 @@ async def request_slot_async(
             if admitted:
                 yield hold.key
                 return
+            await asyncio.to_thread(hold.mark_waiting)
             now = time.monotonic()
             if not waited:
                 waited = True

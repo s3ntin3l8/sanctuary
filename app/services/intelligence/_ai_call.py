@@ -374,7 +374,7 @@ def _stream_response(
                 # held only for the HTTP request (a background call waits
                 # here until a request of the host ends).
                 with (
-                    request_slot(chat_provider.host, label=debug_label),
+                    request_slot(chat_provider.host, role="chat", label=debug_label),
                     httpx.Client(
                         timeout=httpx.Timeout(
                             connect=5.0, read=AI_READ_TIMEOUT, write=30.0, pool=10.0

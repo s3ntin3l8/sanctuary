@@ -43,6 +43,7 @@ from app.config import (
 from app.core.safe_error import describe_exception
 from app.services.ai_config import OcrConfig, config_host_key
 from app.services.ingestion import ocr_crosscheck
+from app.services.intelligence import ai_provenance
 from app.services.model_gate import model_gate
 from app.services.request_slots import request_slot
 from app.services.transient_errors import (
@@ -391,6 +392,8 @@ def extract_with_chandra(
     if api_key and api_key != "not-needed":
         headers["Authorization"] = f"Bearer {api_key}"
 
+    # Read here: the page threads do not inherit the task's context.
+    started_docs = ai_provenance.current_doc_ids()
     page_count = _page_count(file_path)
     if not page_count:
         raise ChandraExtractionError(f"PDF has no renderable pages: {file_path}")
@@ -441,6 +444,8 @@ def extract_with_chandra(
                     # backoff below, so a waiting page never holds a slot.
                     with request_slot(
                         config_host_key(ocr_config),
+                        role="ocr",
+                        doc_ids=started_docs,
                         label=f"{file_path}:page:{idx}",
                     ):
                         if abandoned.is_set():

@@ -110,3 +110,11 @@ def for_document(doc_id: int) -> AiProvenance | None:
         return None
     scope.doc_ids.discard(doc_id)
     return scope.provenance or AiProvenance(None, None, None)
+
+
+def current_doc_ids() -> frozenset[int]:
+    """The documents the running task started a stage on (empty outside a
+    scope), for the request slots that tell the processing queue whom a
+    request is made for."""
+    scope = _scope.get()
+    return frozenset(scope.doc_ids) if scope is not None else frozenset()

@@ -178,7 +178,26 @@ def test_model_gate_drops_its_wait_marker_when_it_gives_up():
             with model_gate("chandra", timeout=0.05, label="doc:1"):
                 pass
     wait_key = script.call_args.kwargs["keys"][1]
-    client.delete.assert_called_once_with(wait_key)
+    deleted = [c.args[0] for c in client.delete.call_args_list]
+    assert wait_key in deleted
+    assert len(deleted) == 2  # the wait marker and the processing-queue marker
+
+
+@pytest.mark.unit
+def test_a_call_that_acquired_the_gate_no_longer_counts_as_waiting():
+    """The processing-queue marker goes when the gate is taken, not when the
+    call ends, so a running chat call is never a waiter."""
+    client, _ = _mock_client(script_results=[0, 1])
+    with (
+        patch.object(model_gate_module, "_get_client", return_value=client),
+        patch.object(model_gate_module, "_ocr_shares_host", return_value=False),
+    ):
+        with model_gate("qwen", timeout=5, label="doc:1") as token:
+            assert token is not None
+            deleted = [c.args[0] for c in client.delete.call_args_list]
+            assert any(
+                k.startswith(model_gate_module._WAIT_DOCS_PREFIX) for k in deleted
+            )
 
 
 @pytest.mark.unit
@@ -256,9 +275,11 @@ def test_verifier_family_excludes_chandra_and_qwen_but_not_embed():
 def test_gate_snapshot_reports_holders_and_waiters_per_host():
     client = MagicMock()
     p, w = model_gate_module._CALL_KEY_PREFIX, model_gate_module._WAIT_KEY_PREFIX
+    d = model_gate_module._WAIT_DOCS_PREFIX
     client.scan_iter.side_effect = [
         iter([p + "a:1", p + "b:2"]),
         iter([w + "a:3"]),
+        iter([d + "b:qwen:4", d + "a:chandra:3"]),
     ]
     client.mget.return_value = ["chandra", "qwen"]
     with patch.object(model_gate_module, "_get_client", return_value=client):
@@ -267,8 +288,8 @@ def test_gate_snapshot_reports_holders_and_waiters_per_host():
         "holders": ["chandra", "qwen"],
         "waiting": 1,
         "hosts": {
-            "a": {"holders": ["chandra"], "waiting": 1},
-            "b": {"holders": ["qwen"], "waiting": 0},
+            "a": {"holders": ["chandra"], "waiting": 1, "chat_waiting": 0},
+            "b": {"holders": ["qwen"], "waiting": 0, "chat_waiting": 1},
         },
     }
 

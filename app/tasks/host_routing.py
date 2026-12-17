@@ -145,6 +145,7 @@ def admitted(
     since: float | None,
     *,
     hold: bool = True,
+    doc_ids: tuple[int, ...] = (),
 ) -> Generator[bool]:
     """Take the host's slot for the whole task when it runs on ``remote``.
 
@@ -156,6 +157,9 @@ def admitted(
     host to count against, or after ``PUT_BACK_LIMIT_SECONDS``, it yields True
     with nothing held: the requests wait for their slot in place.
 
+    ``doc_ids`` are the documents the task works on: its running request shows
+    them as active in the processing queue.
+
     Yields False when the host is full: the task was put back and must return
     without doing anything.
     """
@@ -163,7 +167,9 @@ def admitted(
         yield True
         return
     with contextlib.ExitStack() as stack:
-        if not stack.enter_context(task_slot(host)):
+        if not stack.enter_context(
+            task_slot(host, role=HOST_ROUTED_TASKS.get(task.name), doc_ids=doc_ids)
+        ):
             now = time.time()
             # Overdue: wait in place, but only as many tasks at once as the
             # ingest worker has processes beyond the OCR host's limit; the

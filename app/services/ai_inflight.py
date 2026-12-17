@@ -2,9 +2,9 @@
 
 Every active AI HTTP call registers a sentinel key in Redis with a TTL so that
 crash-recovery is automatic: if a worker dies without hitting its finally-block
-the key expires on its own. The UI reads count_inflight() to show a single
-canonical "Active AI calls" number that covers all call types — doc-stage
-tasks, case briefs, embeddings, and chat streams — across all processes.
+the key expires on its own. The UI reads list_inflight() to show the active AI calls of all
+types — doc-stage tasks, case briefs, embeddings, and chat streams — across
+all processes.
 
 Design: per-call keys (not a single INCR/DECR) so a crashed worker can't leak
 a stuck counter indefinitely. TTL is set well above the configured AI_READ_TIMEOUT
@@ -146,24 +146,10 @@ async def track_ai_call_async(label: str) -> AsyncGenerator[None]:
             pass
 
 
-def count_inflight() -> int:
-    """Return the number of currently active AI calls across all processes.
-
-    Returns 0 (not raises) if Redis is unreachable so the UI degrades
-    gracefully rather than surfacing 500s.
-    """
-    try:
-        client = _get_sync_client()
-        return sum(1 for _ in client.scan_iter(match=_KEY_PREFIX + "*", count=100))
-    except (redis.RedisError, OSError) as exc:
-        _maybe_warn(exc)
-        return 0
-
-
 def list_inflight() -> list[str]:
     """The labels of the currently active AI calls (e.g. ``enrich:doc:42``), sorted.
 
-    Empty (not raising) if Redis is unreachable, like :func:`count_inflight`.
+    Empty (not raising) if Redis is unreachable, like the other readers.
     """
     try:
         client = _get_sync_client()

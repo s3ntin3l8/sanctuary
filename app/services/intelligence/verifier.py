@@ -504,7 +504,7 @@ def _call(
             model_gate(gate[0], host=gate[1], defer_to_ingest=False, label=label)
             if gate is not None
             else contextlib.nullcontext(),
-            request_slot(config_host_key(cfg), label=label),
+            request_slot(config_host_key(cfg), role="verifier", label=label),
         ):
             ptype = run_async(provider.get_type())
             ptype_label = str(ptype)

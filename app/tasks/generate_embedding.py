@@ -73,7 +73,9 @@ def generate_embedding_task(self, doc_id: int, put_back_since: float | None = No
 
     # The host's slot comes before mark_started: a document put back for a
     # full host still shows as waiting.
-    with admitted(self, host_for_task(self.name), (doc_id,), put_back_since) as go:
+    with admitted(
+        self, host_for_task(self.name), (doc_id,), put_back_since, doc_ids=(doc_id,)
+    ) as go:
         if not go:
             # The claim stays; dating it keeps the recovery sweep from
             # resetting and dispatching it a second time while it waits.

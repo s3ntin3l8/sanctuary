@@ -75,7 +75,10 @@ async def retrieve_top_docs(
         # The user waits for the chat answer: counted, never waits for a slot.
         async with (
             request_slot_async(
-                config_host_key(cfg), interactive=True, label="embed:query"
+                config_host_key(cfg),
+                role="embed",
+                interactive=True,
+                label="embed:query",
             ),
             httpx.AsyncClient(timeout=10.0) as client,
         ):

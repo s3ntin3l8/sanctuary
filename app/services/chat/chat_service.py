@@ -96,6 +96,7 @@ async def stream_answer(
         # A person is waiting: counted against the host's limit, never queued.
         request_slot_async(
             chat_provider.host,
+            role="chat",
             interactive=True,
             label=f"chat:{scope_type}:{scope_id}",
         ),

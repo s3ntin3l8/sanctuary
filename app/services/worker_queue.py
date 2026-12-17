@@ -17,7 +17,7 @@ from app.models.enums import (
     PipelineState,
     StageStatus,
 )
-from app.services import access_service
+from app.services import access_service, model_gate, request_slots
 from app.services.pipeline_status import STAGE_REGISTRY, stages_dict
 
 logger = logging.getLogger(__name__)
@@ -334,6 +334,33 @@ def _build_queue_items(running: list[Document], pending: list[Document]) -> list
             _add_stage(doc, stage, executing=False)
 
     return items
+
+
+WAITING_FOR_SLOT = "Waiting for a free slot"
+WAITING_FOR_OCR = "Waiting for OCR"
+
+
+def requeue_waiting(items: list[dict]) -> None:
+    """Turn started items whose documents only wait for a free request slot or
+    the GPU gate into queued ones (``executing`` False, ``wait_note`` set), in
+    place. A document with a running request stays active, so Active matches
+    the requests that run, plus the few tasks that are reading or saving.
+    Nothing changes when Redis cannot be read."""
+    usage = request_slots.usage_snapshot()
+    gate_waiting = model_gate.waiting_documents()
+    if usage is None or gate_waiting is None:
+        return
+    for item in items:
+        if not item["executing"]:
+            continue
+        docs = item["docs"] if item["type"] == "batch" else [item["doc"]]
+        ids = {d.id for d in docs}
+        if ids & usage["running"]:
+            continue
+        if ids <= usage["waiting"]:
+            item["executing"], item["wait_note"] = False, WAITING_FOR_SLOT
+        elif ids <= usage["waiting"] | gate_waiting:
+            item["executing"], item["wait_note"] = False, WAITING_FOR_OCR
 
 
 def retry_failed_docs_for(db: Session, user: User) -> None:
