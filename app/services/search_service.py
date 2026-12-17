@@ -18,8 +18,8 @@ from app.repositories.legal_cost import LegalCostRepository
 
 # Largest id the integer primary keys of documents and batches can hold.
 _MAX_ID = 2**31 - 1
-# Upper bound of the semantic neighbours inspected for visible documents.
-_SEMANTIC_MAX_K = 2000
+# Chunk neighbours read per wanted document before the first widening step.
+_SEMANTIC_CHUNKS_PER_DOC = 20
 _NUMBER_RE = re.compile(r"(#?d-|#|ib-)?([0-9]+)")
 
 
@@ -237,20 +237,33 @@ class SearchService:
     ) -> Sequence[Document]:
         """Semantic matches the caller may see.
 
-        Hidden documents must not take a slot, so the neighbour list is widened
-        until ``wanted`` visible ones are found or the index has no more
-        candidates (a shorter answer than asked for) or ``_SEMANTIC_MAX_K`` is
-        reached.
+        Hidden documents must not take a slot, so the chunk neighbour list is
+        widened until ``wanted`` visible documents are found or the index
+        itself ran out of chunks (the KNN returned fewer than it was asked
+        for). The query is embedded once.
         """
         if visible is None:
             return self.semantic_document_search(query, limit=wanted)
-        k = max(wanted, 1) * 4
+        from app.services.embeddings import embed_query, knn_chunks
+
+        embedding = embed_query(query, self.db)
+        if embedding is None:
+            return []
+        chunk_k = max(wanted, 1) * _SEMANTIC_CHUNKS_PER_DOC
         while True:
-            docs = self.semantic_document_search(query, limit=k)
-            found = [d for d in docs if visible(d)]
-            if len(found) >= wanted or len(docs) < k or k >= _SEMANTIC_MAX_K:
-                return found
-            k = min(k * 4, _SEMANTIC_MAX_K)
+            hits = knn_chunks(self.db, embedding, k=chunk_k)
+            ordered: list[int] = []
+            for hit in hits:
+                if hit["document_id"] not in ordered:
+                    ordered.append(hit["document_id"])
+            by_id = {
+                d.id: d
+                for d in self.db.query(Document).filter(Document.id.in_(ordered))
+            }
+            found = [by_id[i] for i in ordered if i in by_id and visible(by_id[i])]
+            if len(found) >= wanted or len(hits) < chunk_k:
+                return found[:wanted]
+            chunk_k *= 4
 
     def _semantic_document_ids(self, query_text: str, k: int = 10) -> list[int]:
         """Return up to k document IDs ranked by vector similarity.

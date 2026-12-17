@@ -194,11 +194,18 @@ def test_hidden_semantic_neighbours_do_not_take_the_visible_one_s_slot(seeded):
     service.db.commit()
     ranked = [d.id for d in docs]  # the last one is the only visible one
     visible_id = ranked[-1]
+    # Every hidden document owns 25 chunks ahead of the visible one's 5.
+    chunks = [{"document_id": i} for i in ranked[:-1] for _ in range(25)] + [
+        {"document_id": visible_id}
+    ] * 5
 
-    def fake_ids(_query, k=10):
-        return ranked[:k]
+    def fake_knn(_db, _embedding, *, k):
+        return chunks[:k]
 
-    with patch.object(service, "_semantic_document_ids", side_effect=fake_ids):
+    with (
+        patch("app.services.embeddings.embed_query", return_value=[0.0]),
+        patch("app.services.embeddings.knn_chunks", side_effect=fake_knn),
+    ):
         found = service._visible_semantic_documents(
             "zzz", 1, lambda d: d.id == visible_id
         )
