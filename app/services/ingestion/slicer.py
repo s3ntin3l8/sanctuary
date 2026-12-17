@@ -763,9 +763,7 @@ def _propose_cuts(
                 ai_results = run_async(_ai_cut_judgments(candidates, summary_model))
             ai_failed = sum(1 for r in ai_results.values() if r.get("failed"))
         except Exception as exc:
-            logger.warning(
-                "AI cut judgment batch failed: %s", describe_exception(exc)
-            )
+            logger.warning("AI cut judgment batch failed: %s", describe_exception(exc))
             slice_error = describe_exception(exc)
             # No verdicts at all: _combine_proposed_cuts proposes nothing.
             ai_results = {}
