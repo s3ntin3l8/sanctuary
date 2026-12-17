@@ -38,7 +38,7 @@ export const shellView: Schemas['ShellView'] = {
 }
 
 export const emptyQueue: Schemas['QueueView'] = {
-  counts: { executing: 0, queued: 0, blocked: 0, failed: 0, ai_inflight: 0 },
+  counts: { executing: 0, queued: 0, blocked: 0, failed: 0 },
   executing: [],
   queued: [],
   blocked: [],
@@ -53,6 +53,7 @@ export const emptyQueue: Schemas['QueueView'] = {
     ],
     queue_depth: { interactive: 0, remote: 0, ingest: 0, ai: 0, maintenance: 0 },
     gpu_gate: { holders: [], waiting: 0, hosts: {} },
+    hosts: [],
   },
 }
 

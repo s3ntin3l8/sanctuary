@@ -5925,6 +5925,26 @@ export interface components {
             /** Limit */
             limit: number;
         };
+        /**
+         * HostStatus
+         * @description One model host in use and how busy it is.
+         */
+        HostStatus: {
+            /** By Role */
+            by_role: {
+                [key: string]: number;
+            } | null;
+            /** Host */
+            host: string | null;
+            /** Limit */
+            limit: number;
+            /** Note */
+            note?: string | null;
+            /** Roles */
+            roles: string[];
+            /** Running */
+            running: number | null;
+        };
         /** IdentityView */
         IdentityView: {
             /** Own Parties */
@@ -6428,8 +6448,6 @@ export interface components {
         };
         /** QueueCounts */
         QueueCounts: {
-            /** Ai Inflight */
-            ai_inflight: number;
             /** Blocked */
             blocked: number;
             /** Executing */
@@ -7089,6 +7107,8 @@ export interface components {
          */
         SystemStatus: {
             gpu_gate: components["schemas"]["GateStatus"] | null;
+            /** Hosts */
+            hosts: components["schemas"]["HostStatus"][] | null;
             queue_depth: components["schemas"]["QueueDepth"] | null;
             /** Workers */
             workers: components["schemas"]["WorkerStatus"][] | null;

@@ -21,8 +21,8 @@ from app.schemas.worker_queue import (
     RecentStage,
     SystemStatus,
 )
-from app.services import gmail_import_status
-from app.services.ai_inflight import count_inflight, list_inflight
+from app.services import access_service, gmail_import_status
+from app.services.ai_inflight import list_inflight
 from app.services.ingestion import packet_hold
 from app.services.pipeline_status import RELATIONSHIPS_HOLD_REASON, stages_dict
 from app.services.system_status import system_snapshot
@@ -33,6 +33,7 @@ from app.services.worker_queue import (
     count_failed_docs,
     failed_stages,
     recent_completed_stages,
+    requeue_waiting,
     retry_failed_docs_for,
     split_decisions,
     waits_for_split,
@@ -78,6 +79,7 @@ def _queue_item(item: dict) -> QueueItem:
             doc_id=None,
             batch_id=batch.id,
             doc_count=len(docs),
+            note=item.get("wait_note"),
             **timing,
         )
     doc = item["doc"]
@@ -93,7 +95,10 @@ def _queue_item(item: dict) -> QueueItem:
         doc_id=doc.id,
         batch_id=doc.ingest_batch_id,
         doc_count=1,
-        note="Waiting for earlier documents of the case" if held else None,
+        note=(
+            item.get("wait_note")
+            or ("Waiting for earlier documents of the case" if held else None)
+        ),
         **timing,
     )
 
@@ -169,6 +174,19 @@ def _split_item(
     )
 
 
+def _system_status(db: Session, user: User) -> SystemStatus:
+    snapshot = system_snapshot(db)
+    if not access_service.is_admin(user):
+        # Host names can reveal the internal network; the roles say enough.
+        snapshot = {
+            **snapshot,
+            "hosts": [{**h, "host": None} for h in snapshot["hosts"] or []]
+            if snapshot["hosts"] is not None
+            else None,
+        }
+    return SystemStatus(**snapshot)
+
+
 def queue_view(db: Session, user: User) -> QueueView:
     running, pending, failed = _get_queue_docs(db, owner_id=user.id)
     held_batches = packet_hold.held_batch_ids(db)
@@ -179,6 +197,7 @@ def queue_view(db: Session, user: User) -> QueueView:
         for docs in (running, pending)
     )
     raw_items = _build_queue_items(running, pending)
+    requeue_waiting(raw_items)
     executing = [_queue_item(i) for i in raw_items if i["executing"]]
     queued = [_queue_item(i) for i in raw_items if not i["executing"]]
     blocked = [
@@ -231,7 +250,6 @@ def queue_view(db: Session, user: User) -> QueueView:
             queued=len(queued) + awaiting,
             blocked=len(blocked),
             failed=count_failed_docs(db, owner_id=user.id),
-            ai_inflight=count_inflight(),
         ),
         executing=executing,
         queued=queued,
@@ -239,7 +257,7 @@ def queue_view(db: Session, user: User) -> QueueView:
         failed=failed_docs,
         recent=recent,
         ai_calls=list_inflight(),
-        system=SystemStatus(**system_snapshot()),
+        system=_system_status(db, user),
         gmail_import=gmail_import,
     )
 

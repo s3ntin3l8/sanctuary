@@ -163,7 +163,9 @@ def admitted(
         yield True
         return
     with contextlib.ExitStack() as stack:
-        if not stack.enter_context(task_slot(host)):
+        if not stack.enter_context(
+            task_slot(host, role=HOST_ROUTED_TASKS.get(task.name))
+        ):
             now = time.time()
             # Overdue: wait in place, but only as many tasks at once as the
             # ingest worker has processes beyond the OCR host's limit; the

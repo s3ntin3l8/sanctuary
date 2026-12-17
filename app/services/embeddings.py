@@ -95,7 +95,7 @@ async def _post_embedding(text: str, cfg, label: str) -> list[float]:
         # The embedding host's request limit, in place like the chat tasks;
         # provider detection probes the same host, so it counts too.
         async with (
-            request_slot_async(config_host_key(cfg), label=label),
+            request_slot_async(config_host_key(cfg), role="embed", label=label),
             httpx.AsyncClient(timeout=60.0) as client,
         ):
             params = await embed_provider.get_embedding_params(cfg.embed_model, text)
@@ -279,7 +279,12 @@ def embed_query(query_text: str, db) -> list[float] | None:
         cfg = get_embed_config(db)
         # A person waits for the answer: counted, never waits for a slot.
         with (
-            request_slot(config_host_key(cfg), interactive=True, label="embed:query"),
+            request_slot(
+                config_host_key(cfg),
+                role="embed",
+                interactive=True,
+                label="embed:query",
+            ),
             httpx.Client(timeout=10.0) as client,
         ):
             params = run_async(

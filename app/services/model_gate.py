@@ -78,9 +78,13 @@ class ModelGateTimeout(TimeoutError):
 _KEY_PREFIX = "sanctuary:model_gate:"
 _CALL_KEY_PREFIX = _KEY_PREFIX + "call:"
 _WAIT_KEY_PREFIX = _KEY_PREFIX + "wait:"
+# Documents of a call that waits for the gate (value: comma separated ids), for
+# the processing queue. Apart from the wait marker, whose value is the fairness
+# bookkeeping of the Lua script.
+_WAIT_DOCS_PREFIX = _KEY_PREFIX + "waitdoc:"
 
 
-def _host_segment(host: str | None) -> str:
+def host_segment(host: str | None) -> str:
     """The host as one key segment: no ``:`` and no glob characters, so
     ``call:<host>:*`` matches this host only."""
     return re.sub(r"[^a-z0-9._-]", "_", (host or "localhost").strip().lower()) or (
@@ -89,11 +93,11 @@ def _host_segment(host: str | None) -> str:
 
 
 def _call_prefix(host: str | None) -> str:
-    return f"{_CALL_KEY_PREFIX}{_host_segment(host)}:"
+    return f"{_CALL_KEY_PREFIX}{host_segment(host)}:"
 
 
 def _wait_prefix(host: str | None) -> str:
-    return f"{_WAIT_KEY_PREFIX}{_host_segment(host)}:"
+    return f"{_WAIT_KEY_PREFIX}{host_segment(host)}:"
 
 
 # Fairness: a blocked acquirer leaves a wait marker. Once an incompatible
@@ -417,6 +421,11 @@ def model_gate(
     wait_prefix = _wait_prefix(host)
     sentinel_key = call_prefix + call_id
     wait_key = wait_prefix + call_id
+    wait_docs_key = _WAIT_DOCS_PREFIX + host_segment(host) + ":" + call_id
+    from app.services.intelligence import ai_provenance
+
+    waiting_marked = False
+    doc_ids = ",".join(str(i) for i in sorted(ai_provenance.current_doc_ids()))
     # Read once: a settings change while this call waits or runs cannot change
     # which keys it holds (the sentinel and its release use the keys above).
     defer_for_ingest = family == "qwen" and defer_to_ingest and _ocr_shares_host(host)
@@ -478,6 +487,9 @@ def model_gate(
                                 f"deferring for ingest queue "
                                 f"(label={label or '<unlabeled>'})"
                             )
+                        waiting_marked = (
+                            _mark_waiting(wait_docs_key, doc_ids) or waiting_marked
+                        )
                         time.sleep(min(backoff, max(0.0, deadline - now)))
                         backoff = min(backoff * _BACKOFF_GROWTH, _BACKOFF_MAX)
                         continue
@@ -556,6 +568,7 @@ def model_gate(
                     f"model_gate: timed out after {timeout:.0f}s waiting for {family} "
                     f"(label={label or '<unlabeled>'})"
                 )
+            waiting_marked = _mark_waiting(wait_docs_key, doc_ids) or waiting_marked
             time.sleep(min(backoff, max(0.0, deadline - now)))
             backoff = min(backoff * _BACKOFF_GROWTH, _BACKOFF_MAX)
     finally:
@@ -563,6 +576,11 @@ def model_gate(
             heartbeat_stop.set()
         if heartbeat_thread is not None:
             heartbeat_thread.join(timeout=2.0)
+        if waiting_marked:
+            try:
+                _get_client().delete(wait_docs_key)
+            except (redis.RedisError, OSError) as exc:
+                _maybe_warn(exc)
         if not acquired:
             # Timed out / interrupted while blocked: drop our wait marker so
             # it stops holding off other acquirers.
@@ -575,6 +593,31 @@ def model_gate(
                 _get_client().delete(sentinel_key)
             except (redis.RedisError, OSError) as exc:
                 _maybe_warn(exc)
+
+
+def _mark_waiting(key: str, doc_ids: str) -> bool:
+    """Show the documents of a waiting call; True when it was written."""
+    if not doc_ids:
+        return False
+    try:
+        _get_client().set(key, doc_ids, ex=_WAIT_KEY_TTL_SECONDS)
+    except (redis.RedisError, OSError) as exc:
+        _maybe_warn(exc)
+    return True
+
+
+def waiting_documents() -> set[int] | None:
+    """Documents with a call that waits for the gate right now (drain-first
+    deferral for pending OCR included). None when Redis cannot be read."""
+    try:
+        client = _get_client()
+        keys = list(client.scan_iter(match=_WAIT_DOCS_PREFIX + "*", count=100))
+        values = client.mget(keys) if keys else []
+    except (redis.RedisError, OSError) as exc:
+        _maybe_warn(exc)
+        return None
+    texts = [v.decode() if isinstance(v, bytes) else v for v in values if v]
+    return {int(i) for t in texts for i in t.split(",") if i.isdigit()}
 
 
 def gate_snapshot() -> dict | None:

@@ -36,7 +36,6 @@ def test_worker_queue_is_empty_when_quiet(app_client):
         "queued": 0,
         "blocked": 0,
         "failed": 0,
-        "ai_inflight": 0,
     }
     assert body["executing"] == body["queued"] == body["failed"] == []
     assert body["blocked"] == []
@@ -222,19 +221,6 @@ def test_panel_retrying_classified_as_queued(db_session, sample_case):
     items = _build_queue_items([doc], [])
     assert len(items) == 1
     assert items[0]["executing"] is False
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("inflight", [3, 0])
-def test_ai_inflight_count_comes_from_the_sentinel(app_client, monkeypatch, inflight):
-    """counts.ai_inflight mirrors count_inflight() (the AI-calls chip)."""
-    import app.api.v1.worker_queue as wq_route
-
-    monkeypatch.setattr(wq_route, "count_inflight", lambda: inflight)
-
-    response = app_client.get("/api/v1/worker-queue")
-    assert response.status_code == 200
-    assert response.json()["counts"]["ai_inflight"] == inflight
 
 
 @pytest.mark.unit
@@ -828,10 +814,20 @@ def test_system_strip_degrades_to_nulls(app_client, monkeypatch):
     monkeypatch.setattr(
         wq_route,
         "system_snapshot",
-        lambda: {"workers": None, "queue_depth": None, "gpu_gate": None},
+        lambda db: {
+            "workers": None,
+            "queue_depth": None,
+            "gpu_gate": None,
+            "hosts": None,
+        },
     )
     body = app_client.get("/api/v1/worker-queue").json()
-    assert body["system"] == {"workers": None, "queue_depth": None, "gpu_gate": None}
+    assert body["system"] == {
+        "workers": None,
+        "queue_depth": None,
+        "gpu_gate": None,
+        "hosts": None,
+    }
     assert body["ai_calls"] == [] or isinstance(body["ai_calls"], list)
 
 
@@ -852,10 +848,12 @@ def test_system_status_skips_worker_inspect_without_a_broker(monkeypatch):
         lambda: pytest.fail("must not inspect workers without a broker"),
     )
     system_status._worker_cache = None
-    assert system_status.system_snapshot() == {
+    monkeypatch.setattr(system_status, "_host_use", lambda *a: None)
+    assert system_status.system_snapshot(None) == {
         "workers": None,
         "queue_depth": None,
         "gpu_gate": None,
+        "hosts": None,
     }
 
 
@@ -893,9 +891,11 @@ def test_system_snapshot_is_reused_for_a_few_seconds(monkeypatch):
 
     calls = []
     monkeypatch.setattr(
-        system_status, "_build_snapshot", lambda: calls.append(1) or {"workers": None}
+        system_status,
+        "_build_snapshot",
+        lambda db: calls.append(1) or {"workers": None},
     )
-    assert system_status.system_snapshot() == system_status.system_snapshot()
+    assert system_status.system_snapshot(None) == system_status.system_snapshot(None)
     assert len(calls) == 1
 
 
@@ -914,3 +914,229 @@ def test_list_inflight_caps_entries_and_label_length(monkeypatch):
     labels = ai_inflight.list_inflight()
     assert len(labels) == 50
     assert all(len(label) == 200 for label in labels)
+
+
+# --- model hosts: how busy each is, and who waits for it ------------------------
+
+
+@pytest.fixture(autouse=True)
+def _own_provenance_scope():
+    """``mark_started`` opens a scope in the test's context; Celery gives every
+    task its own, so the tests do the same."""
+    from app.services.intelligence import ai_provenance
+
+    token = ai_provenance.push()
+    yield
+    ai_provenance.pop(token)
+
+
+def _start_stage(db, doc, stage=PipelineStage.ENRICH):
+    db.add(
+        DocumentPipelineStage(
+            document_id=doc.id, stage=stage.value, status=StageStatus.PENDING.value
+        )
+    )
+    db.commit()
+    assert claim_stage_for_dispatch(doc.id, stage, db)
+    mark_started(doc.id, stage, db)
+
+
+def _usage(monkeypatch, *, running=(), waiting=(), gate=()):
+    from app.services import model_gate, request_slots
+
+    monkeypatch.setattr(
+        request_slots,
+        "usage_snapshot",
+        lambda: {"hosts": {}, "running": set(running), "waiting": set(waiting)},
+    )
+    monkeypatch.setattr(model_gate, "waiting_documents", lambda: set(gate))
+
+
+@pytest.mark.unit
+def test_a_started_document_waiting_for_a_slot_is_queued_until_its_request_runs(
+    app_client, db_session, sample_case, monkeypatch
+):
+    doc = _doc(db_session, sample_case.id, "Waits", PipelineState.RUNNING)
+    _start_stage(db_session, doc)
+    doc_id = doc.id
+
+    _usage(monkeypatch, waiting={doc_id})
+    executing, queued = _queue_lists(app_client)
+    assert executing == []
+    assert [(i["doc_id"], i["note"]) for i in queued] == [
+        (doc_id, "Waiting for a free slot")
+    ]
+    assert queued[0]["started_at"] is None
+
+    _usage(monkeypatch, running={doc_id})
+    executing, queued = _queue_lists(app_client)
+    assert [i["doc_id"] for i in executing] == [doc_id]
+    assert queued == []
+
+
+@pytest.mark.unit
+def test_a_document_waiting_for_the_gate_says_it_waits_for_ocr(
+    app_client, db_session, sample_case, monkeypatch
+):
+    doc = _doc(db_session, sample_case.id, "Gate", PipelineState.RUNNING)
+    _start_stage(db_session, doc)
+
+    _usage(monkeypatch, gate={doc.id})
+    _, queued = _queue_lists(app_client)
+    assert [i["note"] for i in queued] == ["Waiting for OCR"]
+
+
+@pytest.mark.unit
+def test_a_document_with_a_running_request_stays_active_while_another_waits(
+    app_client, db_session, sample_case, monkeypatch
+):
+    doc = _doc(db_session, sample_case.id, "Busy", PipelineState.RUNNING)
+    _start_stage(db_session, doc)
+
+    _usage(monkeypatch, running={doc.id}, waiting={doc.id})
+    executing, queued = _queue_lists(app_client)
+    assert [i["doc_id"] for i in executing] == [doc.id]
+    assert queued == []
+
+
+@pytest.mark.unit
+def test_a_started_document_stays_active_when_redis_cannot_be_read(
+    app_client, db_session, sample_case, monkeypatch
+):
+    from app.services import model_gate, request_slots
+
+    doc = _doc(db_session, sample_case.id, "Unknown", PipelineState.RUNNING)
+    _start_stage(db_session, doc)
+    monkeypatch.setattr(request_slots, "usage_snapshot", lambda: None)
+    monkeypatch.setattr(model_gate, "waiting_documents", lambda: None)
+
+    executing, queued = _queue_lists(app_client)
+    assert [i["doc_id"] for i in executing] == [doc.id]
+    assert queued == []
+
+
+def _host_settings(db, monkeypatch, hosts):
+    from app.services import ai_config
+
+    monkeypatch.setattr(ai_config, "hosts_in_use", lambda _db: hosts)
+
+
+@pytest.mark.unit
+def test_host_use_counts_running_requests_per_role_and_host(db_session, monkeypatch):
+    from app.services import request_slots, system_status
+
+    _host_settings(
+        db_session,
+        monkeypatch,
+        [
+            {"host": "gpu1", "roles": ["chat", "ocr"], "limit": 4},
+            {"host": "box2", "roles": ["embed"], "limit": 2},
+        ],
+    )
+    monkeypatch.setattr(
+        request_slots,
+        "usage_snapshot",
+        lambda: {
+            "hosts": {"gpu1": {"chat": 3, "ocr": 2}, "box2": {"embed": 1}},
+            "running": set(),
+            "waiting": set(),
+        },
+    )
+    hosts = system_status._host_use(db_session, None, None)
+    assert hosts == [
+        {
+            "host": "gpu1",
+            "roles": ["chat", "ocr"],
+            "running": 5,  # above the limit: shown as it is
+            "by_role": {"chat": 3, "ocr": 2},
+            "limit": 4,
+            "note": None,
+        },
+        {
+            "host": "box2",
+            "roles": ["embed"],
+            "running": 1,
+            "by_role": {"embed": 1},
+            "limit": 2,
+            "note": None,
+        },
+    ]
+
+
+@pytest.mark.unit
+def test_host_use_is_unknown_not_zero_without_redis(db_session, monkeypatch):
+    from app.services import request_slots, system_status
+
+    _host_settings(
+        db_session, monkeypatch, [{"host": "gpu1", "roles": ["chat"], "limit": 2}]
+    )
+    monkeypatch.setattr(request_slots, "usage_snapshot", lambda: None)
+    [host] = system_status._host_use(db_session, None, None)
+    assert host["running"] is None and host["by_role"] is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "gate, depth, expected",
+    [
+        (
+            {"hosts": {"gpu1": {"holders": ["chandra"], "waiting": 1}}},
+            {},
+            "waiting for OCR",
+        ),
+        (None, {"ai": 3, "ingest": 2}, "waiting for OCR"),
+        (None, {"ai": 3, "ingest": 0}, None),
+        (None, {"ai": 0, "ingest": 2}, None),  # no chat work waits
+    ],
+)
+def test_chat_host_with_free_slots_names_ocr_as_the_reason(
+    db_session, monkeypatch, gate, depth, expected
+):
+    from app.services import request_slots, system_status
+
+    _host_settings(
+        db_session,
+        monkeypatch,
+        [{"host": "gpu1", "roles": ["chat", "ocr"], "limit": 4}],
+    )
+    monkeypatch.setattr(
+        request_slots,
+        "usage_snapshot",
+        lambda: {"hosts": {"gpu1": {"chat": 1}}, "running": set(), "waiting": set()},
+    )
+    [host] = system_status._host_use(db_session, depth, gate)
+    assert host["note"] == expected
+
+
+@pytest.mark.unit
+def test_host_names_are_for_admins_only(db_session, monkeypatch):
+    from app.api.v1.worker_queue import _system_status
+    from app.models.database import User
+    from app.models.enums import UserRole
+    from app.services import system_status
+
+    snapshot = {
+        "workers": None,
+        "queue_depth": None,
+        "gpu_gate": None,
+        "hosts": [
+            {
+                "host": "gpu1.internal",
+                "roles": ["chat"],
+                "running": 1,
+                "by_role": {"chat": 1},
+                "limit": 2,
+                "note": None,
+            }
+        ],
+    }
+    monkeypatch.setattr(system_status, "_build_snapshot", lambda db: snapshot)
+    monkeypatch.setattr("app.api.v1.worker_queue.system_snapshot", lambda db: snapshot)
+
+    admin = User(username="a", role=UserRole.ADMIN)
+    other = User(username="u", role=UserRole.USER)
+    assert _system_status(db_session, admin).hosts[0].host == "gpu1.internal"
+    seen = _system_status(db_session, other)
+    assert seen.hosts[0].host is None
+    assert "gpu1.internal" not in seen.model_dump_json()
+    assert seen.hosts[0].roles == ["chat"]

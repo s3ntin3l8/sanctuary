@@ -7932,6 +7932,78 @@
         "title": "HostLimitUpdate",
         "type": "object"
       },
+      "HostStatus": {
+        "description": "One model host in use and how busy it is.",
+        "properties": {
+          "by_role": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By Role"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "running": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Running"
+          }
+        },
+        "required": [
+          "host",
+          "roles",
+          "running",
+          "by_role",
+          "limit"
+        ],
+        "title": "HostStatus",
+        "type": "object"
+      },
       "IdentityView": {
         "properties": {
           "own_parties": {
@@ -9501,10 +9573,6 @@
       },
       "QueueCounts": {
         "properties": {
-          "ai_inflight": {
-            "title": "Ai Inflight",
-            "type": "integer"
-          },
           "blocked": {
             "title": "Blocked",
             "type": "integer"
@@ -9526,8 +9594,7 @@
           "executing",
           "queued",
           "blocked",
-          "failed",
-          "ai_inflight"
+          "failed"
         ],
         "title": "QueueCounts",
         "type": "object"
@@ -11608,6 +11675,20 @@
               }
             ]
           },
+          "hosts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HostStatus"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hosts"
+          },
           "queue_depth": {
             "anyOf": [
               {
@@ -11636,7 +11717,8 @@
         "required": [
           "workers",
           "queue_depth",
-          "gpu_gate"
+          "gpu_gate",
+          "hosts"
         ],
         "title": "SystemStatus",
         "type": "object"

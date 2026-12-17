@@ -360,7 +360,9 @@ async def _chat_json(
     )
     ptype = await chat_provider.get_type()
     # A person waits for the review: counted against the host's limit, never queued.
-    async with request_slot_async(chat_provider.host, interactive=True, label="slice"):
+    async with request_slot_async(
+        chat_provider.host, role="chat", interactive=True, label="slice"
+    ):
         resp = await client.post(
             params["url"],
             json=params["json"],

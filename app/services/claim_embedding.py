@@ -46,7 +46,9 @@ async def embed_text(claim_text: str, cfg: EmbedConfig) -> list[float] | None:
         with model_gate("embed", host=config_host_key(cfg), label="embed:claim"):
             # The embedding host's request limit; waits in place.
             async with (
-                request_slot_async(config_host_key(cfg), label="embed:claim"),
+                request_slot_async(
+                    config_host_key(cfg), role="embed", label="embed:claim"
+                ),
                 httpx.AsyncClient(timeout=60.0) as client,
             ):
                 params = await embed_provider.get_embedding_params(

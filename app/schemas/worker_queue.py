@@ -94,12 +94,31 @@ class GateStatus(BaseModel):
     hosts: dict[str, HostGateStatus] = {}
 
 
+class HostStatus(BaseModel):
+    """One model host in use and how busy it is."""
+
+    # Only for admins: a host name can reveal the internal network.
+    host: str | None
+    # chat / ocr / embed / verifier: the roles that run on this host and share
+    # its limit.
+    roles: list[str]
+    # Requests running on the host right now (more than `limit` is possible:
+    # a chat request a person waits for does not wait) and the same per role.
+    # None when Redis cannot be read: unknown, not 0.
+    running: int | None
+    by_role: dict[str, int] | None
+    limit: int
+    # Why the chat host is not full although chat work waits, when known.
+    note: str | None = None
+
+
 class SystemStatus(BaseModel):
     """Each part is None when it can't be read (Redis or the workers are down)."""
 
     workers: list[WorkerStatus] | None
     queue_depth: QueueDepth | None
     gpu_gate: GateStatus | None
+    hosts: list[HostStatus] | None
 
 
 class QueueCounts(BaseModel):
@@ -108,7 +127,6 @@ class QueueCounts(BaseModel):
     # Rows of the Blocked list (one per email or scan), not documents.
     blocked: int
     failed: int
-    ai_inflight: int
 
 
 class QueueView(BaseModel):

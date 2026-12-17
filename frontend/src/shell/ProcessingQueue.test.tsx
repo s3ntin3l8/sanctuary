@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
+import type { Schemas } from '../api/client'
 import { emptyQueue } from '../test/fixtures'
 import { renderAt, stubApi } from '../test/render'
 import { ProcessingQueue } from './ProcessingQueue'
@@ -135,12 +136,66 @@ test('queue: system strip shows workers, backlog and the GPU gate, and tolerates
   expect(screen.getByText('All document pipelines idle.')).toBeVisible()
 })
 
+const host = (over: Partial<Schemas['HostStatus']>): Schemas['HostStatus'] => ({
+  host: 'gpu1',
+  roles: ['chat'],
+  running: 0,
+  by_role: {},
+  limit: 2,
+  ...over,
+})
+
+async function openStrip(hosts: Schemas['HostStatus'][] | null) {
+  stubApi({
+    'GET /api/v1/worker-queue': {
+      body: { ...emptyQueue, system: { ...emptyQueue.system, hosts } },
+    },
+  })
+  renderAt('/', <ProcessingQueue />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: /^Processing queue/ }))
+  return await screen.findByLabelText('System status')
+}
+
+test('queue: one host for every role is one entry, and the host name is the tooltip', async () => {
+  const strip = await openStrip([
+    host({ roles: ['chat', 'ocr', 'embed', 'verifier'], running: 4, limit: 4 }),
+  ])
+  const entry = within(strip).getByText('Chat, OCR, Embeddings, Verifier 4/4')
+  expect(entry).toHaveAttribute('title', 'gpu1')
+})
+
+test('queue: separate hosts are separate entries, unused roles are left out, over the limit shows as is', async () => {
+  const strip = await openStrip([
+    host({ host: 'a', roles: ['chat'], running: 5, limit: 4 }),
+    host({ host: 'b', roles: ['embed'], running: 1, limit: 2 }),
+  ])
+  const hosts = within(strip).getByLabelText('Model hosts')
+  expect(hosts).toHaveTextContent('Chat 5/4 · Embeddings 1/2')
+  expect(hosts).not.toHaveTextContent(/OCR|Verifier/)
+})
+
+test('queue: a host with unknown numbers shows a question mark; non-admins get no host name', async () => {
+  const strip = await openStrip([host({ host: null, running: null, by_role: null })])
+  const entry = within(strip).getByText('Chat ?/2')
+  expect(entry).not.toHaveAttribute('title')
+})
+
+test('queue: the reason the chat host is not full is shown after its entry', async () => {
+  const strip = await openStrip([
+    host({ roles: ['chat', 'ocr'], running: 1, limit: 4, note: 'waiting for OCR' }),
+  ])
+  expect(within(strip).getByLabelText('Model hosts')).toHaveTextContent(
+    'Chat, OCR 1/4 · waiting for OCR',
+  )
+})
+
 test('queue: recent tab lists finished stages with their duration', async () => {
   stubApi({
     'GET /api/v1/worker-queue': {
       body: {
         ...emptyQueue,
-        system: { workers: null, queue_depth: null, gpu_gate: null },
+        system: { workers: null, queue_depth: null, gpu_gate: null, hosts: null },
         recent: [
           {
             doc_id: 5,

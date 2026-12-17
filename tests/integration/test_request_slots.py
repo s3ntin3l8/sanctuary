@@ -238,3 +238,114 @@ def test_async_background_waits_for_a_free_slot(host):
         return waited
 
     assert asyncio.run(scenario()) >= 0.25
+
+
+# --- usage_snapshot: what runs and what waits, per host and role ----------------
+
+
+def test_usage_splits_running_requests_by_role_on_one_shared_host(host):
+    rs.set_limit(host, 4)
+    with (
+        rs.request_slot(host, role="chat", doc_ids=[1]),
+        rs.request_slot(host, role="chat", doc_ids=[2], interactive=True),
+        rs.request_slot(host, role="ocr", doc_ids=[3]),
+        rs.request_slot(host, role="embed", doc_ids=[]),
+    ):
+        usage = rs.usage_snapshot()
+    assert usage is not None
+    assert usage["hosts"][host] == {"chat": 2, "ocr": 1, "embed": 1}
+    assert usage["running"] == {1, 2, 3}
+    assert rs.usage_snapshot()["hosts"].get(host) is None  # slots are given back
+
+
+def test_usage_keeps_separate_hosts_apart_and_shows_more_than_the_limit(host):
+    other = host + "-b"
+    rs.set_limit(host, 1)
+    with (
+        rs.request_slot(host, role="chat", doc_ids=[1]),
+        # A person waits for it: admitted above the limit, shown as it is.
+        rs.request_slot(host, role="chat", doc_ids=[2], interactive=True),
+        rs.request_slot(other, role="embed", doc_ids=[3]),
+    ):
+        hosts = rs.usage_snapshot()["hosts"]
+    assert hosts[host] == {"chat": 2}
+    assert hosts[other] == {"embed": 1}
+
+
+def test_a_request_waiting_for_a_slot_names_its_document_until_it_runs(host):
+    rs.set_limit(host, 1)
+    entered = threading.Event()
+    release = threading.Event()
+
+    def holder() -> None:
+        with rs.request_slot(host, role="chat", doc_ids=[1]):
+            entered.set()
+            release.wait(10)
+
+    first = _start(holder)
+    assert entered.wait(5)
+
+    def wait_for_it() -> None:
+        with rs.request_slot(host, role="chat", doc_ids=[2], timeout=10):
+            pass
+
+    waiter = _start(wait_for_it)
+    deadline = time.monotonic() + 5
+    while 2 not in rs.usage_snapshot()["waiting"] and time.monotonic() < deadline:
+        time.sleep(0.05)
+    usage = rs.usage_snapshot()
+    assert usage["waiting"] == {2}
+    assert usage["running"] == {1}
+    release.set()
+    first.join(5)
+    waiter.join(5)
+    assert rs.usage_snapshot()["waiting"] == set()
+
+
+def test_task_slot_counts_under_its_role(host):
+    with rs.task_slot(host, role="verifier") as held:
+        assert held
+        assert rs.usage_snapshot()["hosts"][host] == {"verifier": 1}
+
+
+def test_usage_is_unknown_not_zero_when_redis_is_missing(host, monkeypatch):
+    broken = redis.Redis(host="127.0.0.1", port=1, socket_connect_timeout=0.2)
+    monkeypatch.setattr(rs, "_sync_client", broken)
+    assert rs.usage_snapshot() is None
+
+
+def test_gate_waiting_documents_are_listed_while_the_call_waits(host, monkeypatch):
+    import app.services.model_gate as mg
+
+    monkeypatch.setattr(mg, "_sync_client", rs._sync_client)
+    monkeypatch.setattr(mg, "_acquire_script", None)
+    from app.services.intelligence import ai_provenance
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def ocr() -> None:
+        with mg.model_gate("chandra", host=host):
+            entered.set()
+            release.wait(10)
+
+    def chat() -> None:
+        token = ai_provenance.push()
+        try:
+            ai_provenance.begin(7)
+            with mg.model_gate("qwen", host=host, timeout=10):
+                pass
+        finally:
+            ai_provenance.pop(token)
+
+    holder = _start(ocr)
+    assert entered.wait(5)
+    waiter = _start(chat)
+    deadline = time.monotonic() + 5
+    while 7 not in (mg.waiting_documents() or set()) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert mg.waiting_documents() == {7}
+    release.set()
+    holder.join(5)
+    waiter.join(5)
+    assert mg.waiting_documents() == set()

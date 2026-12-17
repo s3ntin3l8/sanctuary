@@ -42,8 +42,7 @@ export function ProcessingQueue() {
             )}
           </div>
           <div className="text-muted">
-            {counts?.executing} active · {counts?.queued} queued · {counts?.blocked} blocked ·{' '}
-            {counts?.ai_inflight} AI calls
+            {counts?.executing} active · {counts?.queued} queued · {counts?.blocked} blocked
           </div>
           {queue.gmail_import?.active && (
             <div className="mt-1 text-muted">
@@ -197,8 +196,15 @@ function QueueModal({
   )
 }
 
+const ROLE_LABELS: Record<string, string> = {
+  chat: 'Chat',
+  ocr: 'OCR',
+  embed: 'Embeddings',
+  verifier: 'Verifier',
+}
+
 function SystemStrip({ queue }: { queue: Queue }) {
-  const { workers, queue_depth: depth, gpu_gate: gate } = queue.system
+  const { workers, queue_depth: depth, gpu_gate: gate, hosts } = queue.system
   return (
     <div
       aria-label="System status"
@@ -209,7 +215,11 @@ function SystemStrip({ queue }: { queue: Queue }) {
           <span>Workers: unknown (broker unreachable)</span>
         ) : (
           workers.map((w) => (
-            <span key={w.name} className="flex items-center gap-1" title={`${w.concurrency} slots`}>
+            <span
+              key={w.name}
+              className="flex items-center gap-1"
+              title={`${w.concurrency} ${w.concurrency === 1 ? 'process' : 'processes'}`}
+            >
               <span
                 aria-hidden
                 className={`inline-block h-1.5 w-1.5 rounded-full ${w.up ? 'bg-success' : 'bg-danger'}`}
@@ -231,6 +241,17 @@ function SystemStrip({ queue }: { queue: Queue }) {
           </span>
         )}
       </div>
+      {hosts && hosts.length > 0 && (
+        <div aria-label="Model hosts" className="flex flex-wrap items-center gap-x-1">
+          {hosts.map((h, i) => (
+            <span key={h.host ?? h.roles.join()} title={h.host ?? undefined}>
+              {i > 0 && <span aria-hidden> · </span>}
+              {h.roles.map((r) => ROLE_LABELS[r] ?? r).join(', ')} {h.running ?? '?'}/{h.limit}
+              {h.note && <span> · {h.note}</span>}
+            </span>
+          ))}
+        </div>
+      )}
       {queue.ai_calls.length > 0 && (
         <div className="truncate" title={queue.ai_calls.join(', ')}>
           AI now: {queue.ai_calls.join(' · ')}
