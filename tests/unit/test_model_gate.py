@@ -184,6 +184,23 @@ def test_model_gate_drops_its_wait_marker_when_it_gives_up():
 
 
 @pytest.mark.unit
+def test_a_call_that_acquired_the_gate_no_longer_counts_as_waiting():
+    """The processing-queue marker goes when the gate is taken, not when the
+    call ends, so a running chat call is never a waiter."""
+    client, _ = _mock_client(script_results=[0, 1])
+    with (
+        patch.object(model_gate_module, "_get_client", return_value=client),
+        patch.object(model_gate_module, "_ocr_shares_host", return_value=False),
+    ):
+        with model_gate("qwen", timeout=5, label="doc:1") as token:
+            assert token is not None
+            deleted = [c.args[0] for c in client.delete.call_args_list]
+            assert any(
+                k.startswith(model_gate_module._WAIT_DOCS_PREFIX) for k in deleted
+            )
+
+
+@pytest.mark.unit
 def test_qwen_without_ingest_deferral_ignores_pending_ingest_tasks():
     client, script = _mock_client(script_results=[1])
     client.llen.return_value = 5

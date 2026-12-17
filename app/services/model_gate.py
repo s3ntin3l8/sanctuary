@@ -522,6 +522,14 @@ def model_gate(
 
             if int(result) == 1:
                 acquired = True
+                if waiting_marked:
+                    # No longer waiting: a running call must not count as a
+                    # waiter (chat_waiting, the Queued list).
+                    try:
+                        _get_client().delete(wait_docs_key)
+                    except (redis.RedisError, OSError) as exc:
+                        _maybe_warn(exc)
+                    waiting_marked = False
                 if started_wait_at is not None:
                     waited = time.monotonic() - started_wait_at
                     logger.info(
