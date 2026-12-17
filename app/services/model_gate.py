@@ -346,7 +346,7 @@ def _ocr_shares_host(host: str | None) -> bool:
     only then does chat have OCR work to drain first. Unreadable settings
     count as shared (the conservative old behaviour)."""
     from app.dependencies import get_db_session
-    from app.services.ai_config import host_key, ocr_host
+    from app.services.ai_config import ocr_host
     from app.services.user_settings_service import get_extraction_engine
 
     try:
@@ -354,7 +354,7 @@ def _ocr_shares_host(host: str | None) -> bool:
         try:
             if get_extraction_engine(db) != "chandra":
                 return False
-            return ocr_host(db) == host_key(host)
+            return ocr_host(db) == (host or "localhost")
         finally:
             db.close()
     except Exception as exc:

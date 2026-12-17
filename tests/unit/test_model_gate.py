@@ -147,7 +147,10 @@ def test_model_gate_heartbeat_logs_and_stops_if_sentinel_already_lapsed(caplog):
 def test_model_gate_passes_wait_marker_and_fairness_args_to_the_script():
     client, script = _mock_client(script_results=[1])
     client.llen.return_value = 0  # qwen consults the ingest queue first
-    with patch.object(model_gate_module, "_get_client", return_value=client):
+    with (
+        patch.object(model_gate_module, "_get_client", return_value=client),
+        patch.object(model_gate_module, "_ocr_shares_host", return_value=True),
+    ):
         with model_gate("qwen", label="doc:1") as token:
             pass
     kwargs = script.call_args.kwargs
@@ -268,3 +271,21 @@ def test_gate_snapshot_reports_holders_and_waiters_per_host():
             "b": {"holders": ["qwen"], "waiting": 0},
         },
     }
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("host", ["fd00::5", "rack1:gpu", "gpu-box", None])
+def test_ocr_shares_host_compares_keys_without_reparsing(host):
+    """The host passed in is already an ``ai_config.host_key``: a key with a
+    colon (IPv6, "Runs on") must match itself, not be parsed a second time."""
+    ocr = host or "localhost"
+    for ocr_key, expected in ((ocr, True), ("other", False)):
+        with (
+            patch("app.dependencies.get_db_session", return_value=MagicMock()),
+            patch(
+                "app.services.user_settings_service.get_extraction_engine",
+                return_value="chandra",
+            ),
+            patch("app.services.ai_config.ocr_host", return_value=ocr_key),
+        ):
+            assert model_gate_module._ocr_shares_host(host) is expected

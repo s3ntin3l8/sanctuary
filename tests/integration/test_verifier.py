@@ -298,7 +298,7 @@ def test_claims_in_allowlisted_case_records_verifier_findings(
     ]
     chat_url, chat_key = chat_provider.base_url, chat_provider.api_key
     gate = MagicMock(side_effect=AssertionError("verifier took the model gate"))
-    with patch("app.services.intelligence._ai_call.model_gate", gate):
+    with patch("app.services.intelligence.verifier.model_gate", gate):
         _run_claims(db_session, doc)
 
     findings = _findings(db_session)
