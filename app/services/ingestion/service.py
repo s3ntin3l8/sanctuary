@@ -537,8 +537,10 @@ def process_uploaded_document(doc: Document, db: Session):
     # title has been set yet (e.g. subject of an email body doc).
     h1 = re.search(r"^#\s+(.+)$", markdown_content or "", re.MULTILINE)
     h1_text = h1.group(1).strip() if h1 else ""
-    if (doc.meta or {}).get("slice_title"):
-        doc.title = doc.meta["slice_title"]
+    if slice_title := (doc.meta or {}).get("slice_title"):
+        # The name the split gave the part; a title the user set since stays.
+        if (doc.extraction_confidence or {}).get("title") != "user_set":
+            doc.title = slice_title
     elif h1_text and len(h1_text) < 100 and _h1_looks_clean(h1_text):
         doc.title = h1_text
     elif not doc.title:

@@ -1031,8 +1031,10 @@ def _summarize_document_sync(doc_id: int, db: Session) -> Document | None:
 
     # Reset to original filename before each metadata run so that AI-enriched
     # titles from prior runs don't anchor the next extraction pass.
-    if (doc.meta or {}).get("slice_title"):
-        doc.title = doc.meta["slice_title"]
+    if slice_title := (doc.meta or {}).get("slice_title"):
+        # A title the user set on the part since the split stays.
+        if (doc.extraction_confidence or {}).get("title") != "user_set":
+            doc.title = slice_title
     elif doc.original_filename:
         from app.services.ingestion.service import extract_clean_title
 

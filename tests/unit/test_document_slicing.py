@@ -250,6 +250,31 @@ def test_a_prefilled_part_is_not_ocrd_again(env, monkeypatch):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("renamed", [False, True])
+def test_reextracting_a_part_keeps_a_title_the_user_gave_it(env, monkeypatch, renamed):
+    from app.services.ingestion import service
+
+    db, _batch, _body, source = env
+    ids = slicing_service.confirm_document_slices(db, source, CUTS)
+    part = db.get(Document, ids[0])
+    split_title = part.meta["slice_title"]
+    if renamed:
+        part.title = "Klageschrift"
+        part.extraction_confidence = {
+            **(part.extraction_confidence or {}),
+            "title": "user_set",
+        }
+    else:
+        part.title = "something else"
+    db.commit()
+
+    monkeypatch.setattr(service, "convert_file", lambda *_a, **_kw: pytest.fail("OCR"))
+    service.process_uploaded_document(part, db)
+
+    assert part.title == ("Klageschrift" if renamed else split_title)
+
+
+@pytest.mark.unit
 def test_prepare_document_reuses_the_stored_page_text(env, monkeypatch, gate_log):
     from app.services.ingestion import slicer
 
