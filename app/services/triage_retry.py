@@ -271,6 +271,12 @@ def reset_batch_for_retry(batch, db):
         if not keep_structure:
             doc.role = DocumentRole.STANDALONE
             doc.parent_id = None
+            # The cover the user chose goes with the structure.
+            doc.extraction_confidence = {
+                k: v
+                for k, v in (doc.extraction_confidence or {}).items()
+                if k != "role"
+            }
         doc.court_relay = False
         doc.attributed_originator = None
 

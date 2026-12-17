@@ -187,6 +187,8 @@ def test_reorder_documents_pins_a_cover_letter_that_moves_in(db_session):
     batch = _make_batch(db_session)
     cover = _make_doc(db_session, batch.id, "A", role=DocumentRole.COVER_LETTER)
     other = _make_doc(db_session, batch.id, "B")
+    # A childless cover letter keeps its role only when the user marked it.
+    cover.extraction_confidence = {"role": "user_set"}
     groups = ensure_sub_groups_initialized(db_session, batch.id)
     target = groups[-1].id
 

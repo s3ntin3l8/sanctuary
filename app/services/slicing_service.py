@@ -364,7 +364,7 @@ def user_data_reasons(db: Session, doc: Document) -> list[str]:
     edited = [
         key
         for key, value in (doc.extraction_confidence or {}).items()
-        if key != "case_id" and value == "user_set"
+        if key not in ("case_id", "role") and value == "user_set"
     ]
     if edited:
         reasons.append("edited " + "/".join(sorted(edited)))
