@@ -578,6 +578,37 @@
         "title": "AiHealth",
         "type": "object"
       },
+      "AiHost": {
+        "description": "A model host in use and the request limit its roles share.",
+        "properties": {
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "roles": {
+            "items": {
+              "enum": [
+                "chat",
+                "ocr"
+              ],
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "host",
+          "roles",
+          "limit"
+        ],
+        "title": "AiHost",
+        "type": "object"
+      },
       "AiInstance": {
         "properties": {
           "base_url": {
@@ -602,6 +633,10 @@
           "has_api_key": {
             "title": "Has Api Key",
             "type": "boolean"
+          },
+          "host_name": {
+            "title": "Host Name",
+            "type": "string"
           },
           "id": {
             "title": "Id",
@@ -633,7 +668,8 @@
           "summary_model",
           "embed_model",
           "embed_dim",
-          "ocr_model"
+          "ocr_model",
+          "host_name"
         ],
         "title": "AiInstance",
         "type": "object"
@@ -655,6 +691,12 @@
             "maxLength": 500,
             "minLength": 1,
             "title": "Base Url",
+            "type": "string"
+          },
+          "host_name": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Host Name",
             "type": "string"
           },
           "label": {
@@ -745,16 +787,19 @@
             "title": "Hold Packets",
             "type": "boolean"
           },
+          "hosts": {
+            "items": {
+              "$ref": "#/components/schemas/AiHost"
+            },
+            "title": "Hosts",
+            "type": "array"
+          },
           "instances": {
             "items": {
               "$ref": "#/components/schemas/AiInstance"
             },
             "title": "Instances",
             "type": "array"
-          },
-          "ocr_concurrency": {
-            "title": "Ocr Concurrency",
-            "type": "integer"
           },
           "reindex_job": {
             "anyOf": [
@@ -776,10 +821,6 @@
           "tesseract_available": {
             "title": "Tesseract Available",
             "type": "boolean"
-          },
-          "worker_concurrency": {
-            "title": "Worker Concurrency",
-            "type": "integer"
           }
         },
         "required": [
@@ -788,8 +829,7 @@
           "extraction_engine",
           "hold_packets",
           "tesseract_available",
-          "worker_concurrency",
-          "ocr_concurrency",
+          "hosts",
           "embed_index",
           "reindex_job"
         ],
@@ -1380,7 +1420,6 @@
           "files": {
             "items": {
               "contentMediaType": "application/octet-stream",
-              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -2684,39 +2723,6 @@
           "role"
         ],
         "title": "ClientRoleUpdate",
-        "type": "object"
-      },
-      "ConcurrencyResult": {
-        "properties": {
-          "applied_live": {
-            "title": "Applied Live",
-            "type": "boolean"
-          },
-          "concurrency": {
-            "title": "Concurrency",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "concurrency",
-          "applied_live"
-        ],
-        "title": "ConcurrencyResult",
-        "type": "object"
-      },
-      "ConcurrencyUpdate": {
-        "properties": {
-          "concurrency": {
-            "maximum": 16.0,
-            "minimum": 1.0,
-            "title": "Concurrency",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "concurrency"
-        ],
-        "title": "ConcurrencyUpdate",
         "type": "object"
       },
       "ConfirmedCase": {
@@ -7847,6 +7853,51 @@
           "caught_up"
         ],
         "title": "HomeView",
+        "type": "object"
+      },
+      "HostLimitResult": {
+        "properties": {
+          "applied_live": {
+            "title": "Applied Live",
+            "type": "boolean"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "host",
+          "limit",
+          "applied_live"
+        ],
+        "title": "HostLimitResult",
+        "type": "object"
+      },
+      "HostLimitUpdate": {
+        "properties": {
+          "host": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Host",
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 16.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "host",
+          "limit"
+        ],
+        "title": "HostLimitUpdate",
         "type": "object"
       },
       "IdentityView": {
@@ -18412,6 +18463,48 @@
         ]
       }
     },
+    "/api/v1/settings/ai/hosts": {
+      "put": {
+        "description": "Set how many requests a host takes at once; its workers follow live.",
+        "operationId": "v1_host_limit_api_v1_settings_ai_hosts_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostLimitUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostLimitResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "V1 Host Limit",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/v1/settings/ai/instances": {
       "post": {
         "operationId": "v1_create_instance_api_v1_settings_ai_instances_post",
@@ -18861,47 +18954,6 @@
         ]
       }
     },
-    "/api/v1/settings/ai/ocr-concurrency": {
-      "put": {
-        "operationId": "v1_ocr_concurrency_api_v1_settings_ai_ocr_concurrency_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ConcurrencyUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConcurrencyResult"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "V1 Ocr Concurrency",
-        "tags": [
-          "settings"
-        ]
-      }
-    },
     "/api/v1/settings/ai/rebuild-index": {
       "post": {
         "description": "Resize both pgvector columns to the configured dimension, then re-embed.",
@@ -19130,47 +19182,6 @@
           }
         },
         "summary": "V1 Update Verifier",
-        "tags": [
-          "settings"
-        ]
-      }
-    },
-    "/api/v1/settings/ai/worker-concurrency": {
-      "put": {
-        "operationId": "v1_worker_concurrency_api_v1_settings_ai_worker_concurrency_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ConcurrencyUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConcurrencyResult"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "V1 Worker Concurrency",
         "tags": [
           "settings"
         ]

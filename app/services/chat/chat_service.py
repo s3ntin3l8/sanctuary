@@ -28,6 +28,7 @@ from app.services.chat.context_builder import (
 )
 from app.services.chat.prompts import CASE_CHAT_SYSTEM, DOC_CHAT_SYSTEM
 from app.services.chat.retrieval import retrieve_top_docs
+from app.services.request_slots import request_slot_async
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +88,15 @@ async def stream_answer(
     ptype = await chat_provider.get_type()
 
     full_response = ""
-    async with track_ai_call_async(f"chat:{scope_type}:{scope_id}"):
+    async with (
+        track_ai_call_async(f"chat:{scope_type}:{scope_id}"),
+        # A person is waiting: counted against the host's limit, never queued.
+        request_slot_async(
+            chat_provider.host,
+            interactive=True,
+            label=f"chat:{scope_type}:{scope_id}",
+        ),
+    ):
         async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, read=90.0)) as client:
             try:
                 async with client.stream(

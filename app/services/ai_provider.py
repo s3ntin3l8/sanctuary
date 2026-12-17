@@ -317,8 +317,16 @@ class AIProvider:
         self.base_url = normalize_base_url(AI_BASE_URL)
         self.provider = AI_PROVIDER
         self.api_key = AI_API_KEY
+        self.host_name = ""  # "Runs on" of the active instance, if set
         self._detected_type: ProviderType | None = None
         self._user_context: str = ""
+
+    @property
+    def host(self) -> str:
+        """The host key of this endpoint: the key of its request limit."""
+        from app.services.ai_config import host_key
+
+        return host_key(self.base_url, self.host_name)
 
     @classmethod
     def for_endpoint(
@@ -359,6 +367,7 @@ class AIProvider:
         self.base_url = cfg.base_url
         self.provider = cfg.provider
         self.api_key = cfg.api_key
+        self.host_name = cfg.host_name
         if changed:
             self._detected_type = None
 

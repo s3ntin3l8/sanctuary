@@ -10,7 +10,7 @@ import {
   useReindex,
   useReindexStatus,
   useRoleHealth,
-  useSetConcurrency,
+  useSetHostLimit,
   useSetEngine,
   useSetHoldPackets,
   useSetRole,
@@ -79,7 +79,7 @@ export function AiPage() {
         holdPackets={settings.hold_packets}
         tesseractAvailable={settings.tesseract_available}
       />
-      <Workers settings={settings} />
+      <Hosts hosts={settings.hosts} />
 
       <EndpointModal
         key={editing === 'new' ? 'new' : (editing?.id ?? 'closed')}
@@ -176,6 +176,7 @@ function EndpointModal({
     const data = new FormData(event.currentTarget)
     const label = String(data.get('label'))
     const base_url = String(data.get('base_url'))
+    const host_name = String(data.get('host_name') ?? '').trim()
     const key = String(data.get('api_key'))
     const clearKey = data.get('clear_key') === 'on'
     const done = () => {
@@ -185,9 +186,12 @@ function EndpointModal({
     if (instance) {
       // null keeps the stored key (never echoed to the browser); "" clears it.
       const api_key = clearKey ? '' : key === '' ? null : key
-      update.mutate({ id: instance.id, body: { label, base_url, api_key } }, { onSuccess: done })
+      update.mutate(
+        { id: instance.id, body: { label, base_url, host_name, api_key } },
+        { onSuccess: done },
+      )
     } else {
-      create.mutate({ label, base_url, api_key: key || null }, { onSuccess: done })
+      create.mutate({ label, base_url, host_name, api_key: key || null }, { onSuccess: done })
     }
   }
 
@@ -213,6 +217,13 @@ function EndpointModal({
           required
           defaultValue={instance?.base_url ?? 'http://127.0.0.1:11434'}
           className="font-mono"
+        />
+        <TextField
+          label="Runs on"
+          name="host_name"
+          defaultValue={instance?.host_name ?? ''}
+          placeholder="optional, e.g. gpu-box"
+          hint="Endpoints that run on the same host share its request limit. By default the host is the one in the URL; set this for a proxy that serves several machines, or a machine with several names."
         />
         <TextField
           label="API key"
@@ -574,49 +585,44 @@ function ExtractionEngine({
   )
 }
 
-function Workers({ settings }: { settings: Schemas['AiSettingsView'] }) {
+const HOST_ROLE_LABEL: Record<Schemas['AiHost']['roles'][number], string> = {
+  chat: 'Chat',
+  ocr: 'OCR',
+}
+
+function Hosts({ hosts }: { hosts: Schemas['AiHost'][] }) {
   return (
     <SettingsCard
-      title="Workers"
-      description="Concurrency of the AI and OCR worker pools; applied live when the workers are running."
+      title="Hosts"
+      description="How many requests each model host takes at once. Roles on the same host share its number; the workers follow live when they are running."
     >
-      <div className="grid grid-cols-2 gap-3">
-        <ConcurrencyField
-          kind="worker"
-          label="AI concurrency"
-          initial={settings.worker_concurrency}
-        />
-        <ConcurrencyField kind="ocr" label="OCR concurrency" initial={settings.ocr_concurrency} />
+      <div className="space-y-3">
+        {hosts.map((h) => (
+          <HostLimitField key={`${h.host}:${h.limit}`} host={h} />
+        ))}
       </div>
     </SettingsCard>
   )
 }
 
-function ConcurrencyField({
-  kind,
-  label,
-  initial,
-}: {
-  kind: 'worker' | 'ocr'
-  label: string
-  initial: number
-}) {
-  const set = useSetConcurrency(kind)
+function HostLimitField({ host }: { host: Schemas['AiHost'] }) {
+  const set = useSetHostLimit()
   const toast = useToast()
+  const roles = host.roles.map((r) => HOST_ROLE_LABEL[r]).join(', ')
   return (
     <form
       className="flex items-end gap-2"
       onSubmit={(e) => {
         e.preventDefault()
-        const value = Number(new FormData(e.currentTarget).get('concurrency'))
+        const limit = Number(new FormData(e.currentTarget).get('limit'))
         set.mutate(
-          { concurrency: value },
+          { host: host.host, limit },
           {
             onSuccess: (r) =>
               toast(
                 r.applied_live
-                  ? `${label} → ${r.concurrency} (applied live)`
-                  : `Saved (${r.concurrency}); applies on next worker start`,
+                  ? `${r.host} → ${r.limit} (applied live)`
+                  : `Saved (${r.limit}); applies on next worker start`,
               ),
             onError: (err) => toast(err.message, 'error'),
           },
@@ -625,12 +631,13 @@ function ConcurrencyField({
     >
       <div className="flex-1">
         <TextField
-          label={label}
-          name="concurrency"
+          label={`${host.host} · ${roles} · Parallel requests`}
+          name="limit"
           type="number"
           min={1}
           max={16}
-          defaultValue={initial}
+          defaultValue={host.limit}
+          hint="Use the number set on the model server."
         />
       </div>
       <Button size="form" type="submit" variant="secondary" disabled={set.isPending}>

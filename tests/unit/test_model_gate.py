@@ -1,7 +1,7 @@
 """Unit tests for model_gate — acquire/release, degrade-open, and the
 heartbeat added in PR3a of the 2026-09-27 ingestion audit.
 
-Mirrors the mocking style of test_ocr_slots.py: the Redis client and the
+Mirrors the mocking style of the former OCR slot tests: the Redis client and the
 registered Lua script are mocked, so these assert the Python wrapper's
 control flow, not the Lua script's own atomicity (that needs a live Redis,
 exercised manually — see the OCR-concurrency plan's end-to-end step).

@@ -34,6 +34,7 @@ class ChatConfig:
     api_key: str
     summary_model: str
     user_context: str
+    host_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class EmbedConfig:
     api_key: str
     embed_model: str
     embed_dim: int
+    host_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ class OcrConfig:
     provider: str
     api_key: str
     ocr_model: str
+    host_name: str = ""
 
 
 def _env_defaults() -> dict:
@@ -161,6 +164,7 @@ def get_chat_config(db=None) -> ChatConfig:
         api_key=(inst.get("api_key") or env["api_key"]).strip(),
         summary_model=(inst.get("summary_model") or env["summary_model"]).strip(),
         user_context=user_context,
+        host_name=_host_name(inst),
     )
 
 
@@ -176,6 +180,7 @@ def get_embed_config(db=None) -> EmbedConfig:
         api_key=(inst.get("api_key") or env["api_key"]).strip(),
         embed_model=(inst.get("embed_model") or env["embed_model"]).strip(),
         embed_dim=int(inst.get("embed_dim") or env["embed_dim"]),
+        host_name=_host_name(inst),
     )
 
 
@@ -195,7 +200,141 @@ def get_ocr_config(db=None) -> OcrConfig:
         provider=(inst.get("provider") or env["provider"]).strip(),
         api_key=(inst.get("api_key") or env["api_key"]).strip(),
         ocr_model=(inst.get("ocr_model") or "").strip(),
+        host_name=_host_name(inst),
     )
+
+
+# --- Hosts: one request limit per model host ---------------------------------
+#
+# Roles whose endpoints run on the same host share that host's request limit
+# (``request_slots``); roles on different hosts do not affect each other. The
+# limits live in ``settings_json["ai"]["host_limits"]`` keyed by host key.
+
+HOST_LIMIT_MIN = 1
+HOST_LIMIT_MAX = 16
+DEFAULT_HOST_LIMIT = 2
+# The `ai` worker runs more processes than the host takes requests, so tasks
+# that are reading or saving data leave no slot empty.
+AI_WORKER_EXTRA_PROCESSES = 2
+
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def host_key(base_url: str | None, host_name: str | None = None) -> str:
+    """The host an endpoint runs on, the key of its request limit.
+
+    ``host_name`` ("Runs on" in the endpoint form) wins when set, lower-cased.
+    Otherwise it is the host name of ``base_url`` in lower case without the
+    port, so two servers on one machine share its GPU; ``localhost``,
+    ``127.0.0.1`` and ``::1`` are one host. Works for the endpoint taken from
+    the environment too, which has no id.
+    """
+    named = (host_name or "").strip().lower()
+    if named:
+        return named
+    from urllib.parse import urlsplit
+
+    url = (base_url or "").strip()
+    if "://" not in url:
+        url = "//" + url
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        host = ""
+    if host in _LOOPBACK_HOSTS:
+        return "localhost"
+    return host or "localhost"
+
+
+def _host_name(inst: dict) -> str:
+    return str(inst.get("host_name") or "").strip()
+
+
+def config_host_key(cfg: ChatConfig | EmbedConfig | OcrConfig) -> str:
+    return host_key(cfg.base_url, cfg.host_name)
+
+
+def _stored_host_limits(db) -> dict[str, int]:
+    raw = _raw_ai_section(db).get("host_limits")
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        str(k): v
+        for k, v in raw.items()
+        if isinstance(v, int)
+        and not isinstance(v, bool)
+        and HOST_LIMIT_MIN <= v <= HOST_LIMIT_MAX
+    }
+
+
+def get_host_limit(db, host: str) -> int:
+    """Parallel requests ``host`` takes (1-16). A missing or unreadable value
+    is the default, never 0."""
+    return _stored_host_limits(db).get(host, DEFAULT_HOST_LIMIT)
+
+
+def set_host_limit(db, host: str, limit: int) -> None:
+    """Persist ``host``'s limit. Raises ValueError outside 1-16."""
+    from app.services.app_settings_service import _get_or_create
+
+    if (
+        not isinstance(limit, int)
+        or isinstance(limit, bool)
+        or not (HOST_LIMIT_MIN <= limit <= HOST_LIMIT_MAX)
+    ):
+        raise ValueError(f"Limit must be an integer {HOST_LIMIT_MIN}–{HOST_LIMIT_MAX}")
+    settings = _get_or_create(db)
+    data = dict(settings.settings_json or {})
+    ai = dict(data.get("ai", {}))
+    limits = dict(ai.get("host_limits") or {})
+    limits[host] = limit
+    ai["host_limits"] = limits
+    data["ai"] = ai
+    settings.settings_json = data
+    audit_service.record(
+        db,
+        AuditEventType.SETTINGS_WORKERS_CHANGED,
+        payload={"host": host, "limit": limit},
+    )
+    db.commit()
+
+
+def chat_host(db) -> str:
+    return config_host_key(get_chat_config(db))
+
+
+def ocr_host(db) -> str:
+    return config_host_key(get_ocr_config(db))
+
+
+def ocr_host_limit(db) -> int:
+    """The OCR host's limit: the `ingest` worker's processes, a document's
+    page threads and Docling's thread share all follow it."""
+    return get_host_limit(db, ocr_host(db))
+
+
+def hosts_in_use(db) -> list[dict]:
+    """One entry per host a request-limited role runs on: ``host``, ``roles``
+    (``chat``, ``ocr``) and ``limit``. OCR counts while Chandra reads."""
+    from app.services.user_settings_service import get_extraction_engine
+
+    roles: dict[str, list[str]] = {chat_host(db): ["chat"]}
+    if get_extraction_engine(db) == "chandra":
+        roles.setdefault(ocr_host(db), []).append("ocr")
+    return [
+        {"host": h, "roles": r, "limit": get_host_limit(db, h)}
+        for h, r in roles.items()
+    ]
+
+
+def publish_host_limits(db) -> None:
+    """Write every stored limit, and the default for a host in use without
+    one, to Redis (worker start, and after a save)."""
+    from app.services import request_slots
+
+    limits = {h["host"]: h["limit"] for h in hosts_in_use(db)}
+    limits.update(_stored_host_limits(db))
+    request_slots.set_limits(limits)
 
 
 # --- Verifier (opt-in second opinion by another model) ---------------------------

@@ -125,7 +125,7 @@ def test_process_document_task_chandra_soft_time_limit_skips_docling_fallback(
             return_value="chandra",
         ),
         patch("app.services.ai_config.get_ocr_config", return_value=object()),
-        patch("app.services.user_settings_service.get_ocr_concurrency", return_value=1),
+        patch("app.services.ai_config.ocr_host_limit", return_value=1),
         patch(
             "app.services.ingestion.chandra_extractor.extract_with_chandra",
             side_effect=SoftTimeLimitExceeded("simulated"),

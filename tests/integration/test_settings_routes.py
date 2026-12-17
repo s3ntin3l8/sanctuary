@@ -538,42 +538,68 @@ def test_ai_set_role_embed_persists_model_on_probe_failure(db_session):
     assert _app_settings(db_session)["ai"]["active_embed_id"] == inst["id"]
 
 
-def test_set_worker_concurrency(db_session):
-    with patch(
-        "app.services.worker_control.apply_ai_concurrency",
-        return_value={"live": False, "nodes": []},
+def test_set_host_limit(db_session):
+    hosts = client.get("/api/v1/settings/ai").json()["hosts"]
+    assert len(hosts) >= 1 and hosts[0]["limit"] == 2
+    host = hosts[0]["host"]
+    with (
+        patch(
+            "app.services.worker_control.apply_pool_sizes",
+            return_value={
+                "ai": {"live": True, "nodes": []},
+                "ingest": {"live": False, "nodes": []},
+            },
+        ),
+        patch("app.services.request_slots.set_limits") as set_limits,
     ):
         response = client.put(
-            "/api/v1/settings/ai/worker-concurrency", json={"concurrency": 6}
+            "/api/v1/settings/ai/hosts", json={"host": host, "limit": 6}
         )
     assert response.status_code == 200
-    assert response.json() == {"concurrency": 6, "applied_live": False}
-    assert _app_settings(db_session).get("workers", {}).get("ai_concurrency") == 6
+    assert response.json() == {"host": host, "limit": 6, "applied_live": True}
+    assert set_limits.call_args.args[0][host] == 6
+    assert _app_settings(db_session)["ai"]["host_limits"][host] == 6
     assert _audit(db_session, AuditEventType.SETTINGS_WORKERS_CHANGED)
-    for bad in (99, "abc"):
+    assert client.get("/api/v1/settings/ai").json()["hosts"][0]["limit"] == 6
+    for bad in (0, 99, "abc"):
         assert (
             client.put(
-                "/api/v1/settings/ai/worker-concurrency", json={"concurrency": bad}
+                "/api/v1/settings/ai/hosts", json={"host": host, "limit": bad}
             ).status_code
             == 422
         )
+    assert (
+        client.put(
+            "/api/v1/settings/ai/hosts", json={"host": "no-such-host", "limit": 3}
+        ).status_code
+        == 404
+    )
 
 
-def test_set_ocr_concurrency(db_session):
-    with (
-        patch(
-            "app.services.worker_control.apply_ocr_concurrency",
-            return_value={"live": True, "nodes": ["ingest@x"]},
-        ),
-        patch("app.services.ocr_slots.set_limit") as set_limit,
+def test_instance_runs_on_roundtrip(db_session):
+    created = client.post(
+        "/api/v1/settings/ai/instances",
+        json={
+            "label": "Proxy",
+            "base_url": "http://proxy:4000",
+            "host_name": " GPU-Box ",
+        },
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["host_name"] == "GPU-Box"
+    inst_id = created.json()["id"]
+    with patch(
+        "app.services.worker_control.apply_pool_sizes",
+        return_value={
+            "ai": {"live": False, "nodes": []},
+            "ingest": {"live": False, "nodes": []},
+        },
     ):
-        response = client.put(
-            "/api/v1/settings/ai/ocr-concurrency", json={"concurrency": 5}
+        updated = client.put(
+            f"/api/v1/settings/ai/instances/{inst_id}",
+            json={"label": "Proxy", "base_url": "http://proxy:4000"},
         )
-    assert response.status_code == 200
-    assert response.json() == {"concurrency": 5, "applied_live": True}
-    set_limit.assert_called_once_with(5)
-    assert _app_settings(db_session).get("workers", {}).get("ocr_concurrency") == 5
+    assert updated.json()["host_name"] == ""
 
 
 def test_extraction_engine_and_debug_capture(db_session):

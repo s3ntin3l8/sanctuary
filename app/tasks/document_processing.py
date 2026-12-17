@@ -123,7 +123,7 @@ def process_document_task(self, doc_id: int):
     """EXTRACT-only: run Docling conversion, then hand off METADATA to the ai queue.
 
     This task is pinned to the `ingest` queue (concurrency configurable via
-    Settings, default 4 — see get_ocr_concurrency) so heavy Docling/OCR work
+    Settings: the OCR host's request limit, see worker_control.pool_sizes) so heavy Docling/OCR work
     doesn't share a slot with LLM calls. On every terminal
     exit (success or failure) it checks the OCR->chat barrier
     (claim_batch_for_metadata_phase): once every doc in the batch has a

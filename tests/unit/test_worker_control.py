@@ -1,5 +1,4 @@
-"""Unit tests for worker_control.apply_ai_concurrency/apply_ocr_concurrency
-(live pool resize).
+"""Unit tests for worker_control's live pool resize (``_resize_nodes``).
 
 celery_app.control is fully mocked — these assert the inspect → delta →
 pool_grow/pool_shrink logic and that each function targets only its own
@@ -10,7 +9,15 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.services.worker_control import apply_ai_concurrency, apply_ocr_concurrency
+from app.services.worker_control import _resize_nodes
+
+
+def apply_ai_concurrency(target: int) -> dict:
+    return _resize_nodes(target, "ai@")
+
+
+def apply_ocr_concurrency(target: int) -> dict:
+    return _resize_nodes(target, "ingest@")
 
 
 def _mock_celery(stats):
@@ -78,7 +85,7 @@ def test_ignores_non_ai_nodes():
     celery.control.pool_grow.assert_called_once_with(2, destination=["ai@host"])
 
 
-# ── apply_ocr_concurrency (ingest@ nodes) ────────────────────────────────────
+# ── ingest@ nodes ────────────────────────────────────
 
 
 @pytest.mark.unit

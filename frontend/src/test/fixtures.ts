@@ -142,6 +142,7 @@ export const aiSettings: Schemas['AiSettingsView'] = {
       embed_model: 'nomic-embed-text',
       embed_dim: 768,
       ocr_model: '',
+      host_name: '',
     },
     {
       id: 'inst_b',
@@ -153,6 +154,7 @@ export const aiSettings: Schemas['AiSettingsView'] = {
       embed_model: '',
       embed_dim: null,
       ocr_model: 'chandra-ocr',
+      host_name: '',
     },
   ],
   roles: [
@@ -184,8 +186,7 @@ export const aiSettings: Schemas['AiSettingsView'] = {
   extraction_engine: 'chandra',
   hold_packets: true,
   tesseract_available: true,
-  worker_concurrency: 2,
-  ocr_concurrency: 4,
+  hosts: [{ host: 'localhost', roles: ['chat', 'ocr'], limit: 2 }],
   embed_index: { dim: 768, model: 'nomic-embed-text', index_dim: 768, mismatch: false },
   reindex_job: null,
 }

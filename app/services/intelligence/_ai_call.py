@@ -28,6 +28,7 @@ from app.services.intelligence.prompts import (
     PROMPT_VERSION,
 )
 from app.services.model_gate import model_gate
+from app.services.request_slots import request_slot
 from app.services.timezone_service import get_user_tz
 
 logger = logging.getLogger(__name__)
@@ -367,11 +368,17 @@ def _stream_response(
         # the loaded qwen and run in parallel up to the worker concurrency.
         with model_gate("qwen", label=debug_label):
             with track_ai_call(debug_label):
-                with httpx.Client(
-                    timeout=httpx.Timeout(
-                        connect=5.0, read=AI_READ_TIMEOUT, write=30.0, pool=10.0
-                    )
-                ) as client:
+                # The chat host's request limit, taken inside the gate and
+                # held only for the HTTP request (a background call waits
+                # here until a request of the host ends).
+                with (
+                    request_slot(chat_provider.host, label=debug_label),
+                    httpx.Client(
+                        timeout=httpx.Timeout(
+                            connect=5.0, read=AI_READ_TIMEOUT, write=30.0, pool=10.0
+                        )
+                    ) as client,
+                ):
                     with client.stream(
                         "POST",
                         params["url"],

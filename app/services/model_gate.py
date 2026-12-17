@@ -275,7 +275,7 @@ def _get_acquire_script(client: redis.Redis) -> redis.commands.core.Script:
 
 # Heartbeat: without this, a held gate's sentinel TTL (_SENTINEL_TTL_SECONDS,
 # ~AI_READ_TIMEOUT + 120s) can lapse mid-call on a document whose actual work
-# — e.g. many chandra OCR pages, each waiting its own turn on ocr_slot() —
+# — e.g. many chandra OCR pages, each waiting its own turn on request_slot() —
 # legitimately runs far longer than a single HTTP call's timeout. Once the
 # sentinel expires, a waiting qwen acquirer is free to steal the gate out
 # from under the still-running chandra call. Refresh at most every TTL/3 so

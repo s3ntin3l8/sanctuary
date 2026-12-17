@@ -41,10 +41,10 @@ from app.config import (
     CHANDRA_PAGE_RETRY_BACKOFF_SECONDS,
 )
 from app.core.safe_error import describe_exception
-from app.services.ai_config import OcrConfig
+from app.services.ai_config import OcrConfig, config_host_key
 from app.services.ingestion import ocr_crosscheck
 from app.services.model_gate import model_gate
-from app.services.ocr_slots import ocr_slot
+from app.services.request_slots import request_slot
 
 logger = logging.getLogger(__name__)
 
@@ -57,10 +57,8 @@ CHANDRA_TEMPERATURE = 0.0
 CHANDRA_TOP_P = 0.1
 
 # Page-parallel concurrency cap, used only when the caller doesn't resolve
-# the "OCR Concurrency" Settings value (see get_ocr_concurrency in
-# app.services.user_settings_service). Kept in sync with that setting's
-# default by convention. The real global cap across documents is
-# app.services.ocr_slots — this just bounds a single document's own thread
+# the OCR host's limit (see ai_config.ocr_host_limit). The real global cap
+# across documents is app.services.request_slots — this just bounds a single document's own thread
 # pool so a lone large scan doesn't spin up more threads than there are
 # slots to fill.
 DEFAULT_PAGE_WORKERS = 4
@@ -388,9 +386,9 @@ def extract_with_chandra(
         raise ChandraExtractionError(f"PDF has no renderable pages: {file_path}")
 
     # Set once the document deadline has passed. _ocr_safe checks this before
-    # (and after) acquiring the global ocr_slot so a page whose thread hadn't
+    # (and after) acquiring the global request_slot so a page whose thread hadn't
     # started its HTTP call yet bails out immediately instead of acquiring
-    # model_gate/ocr_slot-adjacent resources on behalf of a result that will
+    # model_gate/request_slot-adjacent resources on behalf of a result that will
     # be discarded — the outer model_gate("chandra") hold ends as soon as we
     # give up waiting, so any OCR call still made after that point runs
     # without the cross-family protection that gate exists for. A page
@@ -431,7 +429,10 @@ def extract_with_chandra(
                     # split the remaining slots instead of the big doc
                     # hogging up to 8 on its own. Released before any retry
                     # backoff below, so a waiting page never holds a slot.
-                    with ocr_slot(label=f"{file_path}:page:{idx}"):
+                    with request_slot(
+                        config_host_key(ocr_config),
+                        label=f"{file_path}:page:{idx}",
+                    ):
                         if abandoned.is_set():
                             return (
                                 idx,
@@ -518,7 +519,7 @@ def extract_with_chandra(
     # cross-family thrashing with qwen when the ai workers are also active
     # — same-family OCR calls (from this doc AND any other doc extracting
     # concurrently) coalesce naturally on the loaded model. The actual
-    # cross-document concurrency cap is the per-page ocr_slot() semaphore
+    # cross-document concurrency cap is the per-page request_slot() semaphore
     # inside _ocr_safe above, not this gate — chandra holders don't
     # exclude each other here.
     with model_gate("chandra", label=f"chandra-extract:{file_path}"):
@@ -532,7 +533,7 @@ def extract_with_chandra(
         pages = _render_pages(file_path, dpi=dpi)
         try:
             # At most `workers` rendered pages exist at once (queued for a thread,
-            # waiting on the global ocr_slot, or mid-call): a permit is taken
+            # waiting on the global request_slot, or mid-call): a permit is taken
             # before a page is rendered and returned when its OCR future ends.
             in_flight = threading.BoundedSemaphore(workers)
             future_pages: dict[Future, int] = {}
@@ -582,7 +583,7 @@ def extract_with_chandra(
                     )
         finally:
             # Set unconditionally (not just on a deadline exceeded) so any
-            # page thread that hasn't yet reached its ocr_slot()/HTTP-call
+            # page thread that hasn't yet reached its request_slot()/HTTP-call
             # checkpoints bails immediately rather than acquiring a slot (or
             # making an OCR call outside model_gate's protection) on behalf
             # of a result we're discarding — including if wait() itself

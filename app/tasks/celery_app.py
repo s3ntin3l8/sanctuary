@@ -249,12 +249,12 @@ celery_app.conf.update(
     task_eager_propagates=os.getenv("CELERY_TASK_ALWAYS_EAGER", "false").lower()
     == "true",
     # Queue split: heavy Docling/Tesseract OCR is pinned to the `ingest`
-    # queue (concurrency UI-controlled, default 4 — see get_ocr_concurrency /
-    # app/services/ocr_slots.py for the matching per-page semaphore),
-    # everything else (LLM calls, embeddings, light I/O) lands on `ai`
-    # (concurrency UI-controlled; the Docker entrypoint boots with the stored
-    # value, default 2 to match LMStudio's two-slot capacity, while `make run`
-    # starts 3 — see get_worker_concurrency). The periodic recovery sweep and
+    # queue (concurrency UI-controlled: the OCR host's request limit, see
+    # worker_control.pool_sizes; app/services/request_slots.py limits the
+    # requests themselves), everything else (LLM calls, embeddings, light I/O)
+    # lands on `ai` (concurrency UI-controlled: the chat host's request limit
+    # plus 2 processes, booted from the stored values by the entrypoint and
+    # `make run`). The periodic recovery sweep and
     # other short DB-only housekeeping run on `maintenance`, on a worker of
     # their own: the sweep is what catches a worker stuck on a long model_gate
     # wait, so it must never queue behind one (#144). `interactive` is consumed

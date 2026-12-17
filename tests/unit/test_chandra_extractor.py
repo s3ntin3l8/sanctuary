@@ -2,7 +2,7 @@
 
 Focus: the OCR-concurrency changes — `max_workers` no longer a hardcoded
 constant but a caller-supplied value, and each page acquires the global
-`ocr_slots.ocr_slot()` semaphore around its HTTP call (nested inside the
+`request_slots.request_slot()` limit around its HTTP call (nested inside the
 existing per-document `model_gate("chandra")` hold). The HTTP call itself,
 Redis, and PDF rendering are all mocked — this is not an integration test.
 """
@@ -71,7 +71,7 @@ def _patch_common(page_count: int):
         "app.services.ingestion.chandra_extractor.model_gate", side_effect=_fake_gate
     )
     slot_mock = MagicMock(side_effect=_fake_gate)
-    slot = patch("app.services.ingestion.chandra_extractor.ocr_slot", slot_mock)
+    slot = patch("app.services.ingestion.chandra_extractor.request_slot", slot_mock)
     return render, ocr_page, gate, slot, slot_mock
 
 
@@ -93,7 +93,7 @@ def test_ocr_slot_acquired_once_per_page():
 
 @pytest.mark.unit
 def test_max_workers_param_overrides_default():
-    """A caller-supplied max_workers (e.g. from get_ocr_concurrency) is honored,
+    """A caller-supplied max_workers (e.g. from ai_config.ocr_host_limit) is honored,
     not silently clamped back to DEFAULT_PAGE_WORKERS."""
     render, ocr_page, gate, slot, slot_mock = _patch_common(page_count=2)
     with (
@@ -177,7 +177,8 @@ def test_document_deadline_returns_partial_result_for_pages_still_in_flight():
             side_effect=_fake_gate,
         ),
         patch(
-            "app.services.ingestion.chandra_extractor.ocr_slot", side_effect=_fake_gate
+            "app.services.ingestion.chandra_extractor.request_slot",
+            side_effect=_fake_gate,
         ),
     ):
         started = time.perf_counter()
@@ -231,7 +232,7 @@ def test_only_a_bounded_window_of_pages_is_rendered_ahead_of_ocr():
                 side_effect=_fake_gate,
             ),
             patch(
-                "app.services.ingestion.chandra_extractor.ocr_slot",
+                "app.services.ingestion.chandra_extractor.request_slot",
                 side_effect=_fake_gate,
             ),
         ):
@@ -278,7 +279,7 @@ def test_pages_not_started_before_the_deadline_are_reported_incomplete():
                 side_effect=_fake_gate,
             ),
             patch(
-                "app.services.ingestion.chandra_extractor.ocr_slot",
+                "app.services.ingestion.chandra_extractor.request_slot",
                 side_effect=_fake_gate,
             ),
             pytest.raises(Exception, match="All 6 pages failed"),
@@ -448,7 +449,8 @@ def _run_with_transport(handler, *, page_count=1, backoff=0.01, **kwargs):
             side_effect=_fake_gate,
         ),
         patch(
-            "app.services.ingestion.chandra_extractor.ocr_slot", side_effect=_fake_gate
+            "app.services.ingestion.chandra_extractor.request_slot",
+            side_effect=_fake_gate,
         ),
         patch(
             "app.services.ingestion.chandra_extractor."
@@ -569,7 +571,7 @@ def test_ocr_slot_is_released_while_waiting_to_retry():
     events: list[str] = []
 
     @contextlib.contextmanager
-    def _slot(**_k):
+    def _slot(*_a, **_k):
         events.append("acquire")
         try:
             yield
@@ -594,7 +596,7 @@ def test_ocr_slot_is_released_while_waiting_to_retry():
             ),
         ),
         patch.object(mod, "model_gate", side_effect=_fake_gate),
-        patch.object(mod, "ocr_slot", side_effect=_slot),
+        patch.object(mod, "request_slot", side_effect=_slot),
         patch.object(mod, "CHANDRA_PAGE_RETRY_BACKOFF_SECONDS", 0.01),
         patch(
             "app.services.ingestion.ocr_crosscheck.second_opinion", return_value=None

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -20,12 +21,11 @@ from app.models.database import Case, Document
 from app.models.enums import AuditEventType
 from app.schemas.settings import (
     AiHealth,
+    AiHost,
     AiInstance,
     AiInstanceInput,
     AiRole,
     AiSettingsView,
-    ConcurrencyResult,
-    ConcurrencyUpdate,
     DebugCaptureUpdate,
     DebugLogFacets,
     DebugLogList,
@@ -34,6 +34,8 @@ from app.schemas.settings import (
     EmbedIndex,
     ExtractionEngineUpdate,
     HoldPacketsUpdate,
+    HostLimitResult,
+    HostLimitUpdate,
     ModelsView,
     ReindexJob,
     Role,
@@ -52,10 +54,13 @@ from app.services.ai_config import (
     get_embed_config,
     get_instance,
     get_verifier_settings,
+    hosts_in_use,
     list_instances,
+    publish_host_limits,
     save_instance,
     save_verifier_settings,
     set_active,
+    set_host_limit,
 )
 from app.services.ai_provider import (
     chat_provider,
@@ -86,15 +91,11 @@ from app.services.user_settings_service import (
     get_ai_debug_capture,
     get_extraction_engine,
     get_hold_packets,
-    get_ocr_concurrency,
     get_reindex_job,
-    get_worker_concurrency,
     set_ai_debug_capture,
     set_extraction_engine,
     set_hold_packets,
-    set_ocr_concurrency,
     set_reindex_running,
-    set_worker_concurrency,
 )
 
 logger = logging.getLogger(__name__)
@@ -120,6 +121,7 @@ def _instance(inst: dict[str, Any]) -> AiInstance:
         embed_model=inst.get("embed_model", "") or "",
         embed_dim=inst.get("embed_dim"),
         ocr_model=inst.get("ocr_model", "") or "",
+        host_name=str(inst.get("host_name") or ""),
     )
 
 
@@ -167,6 +169,20 @@ def _reindex_job(db: Session) -> ReindexJob | None:
     return ReindexJob(**job)
 
 
+def _resync_workers(db: Session) -> bool:
+    """Publish the host limits and resize the workers to them (after a limit,
+    an active endpoint or a "Runs on" changed). True when a worker answered."""
+    from app.services.worker_control import apply_pool_sizes
+
+    try:
+        publish_host_limits(db)
+        res = apply_pool_sizes(db)
+    except Exception as exc:  # broker down: the saved value applies at worker start
+        logger.warning("Could not resize the workers: %s", describe_exception(exc))
+        return False
+    return any(r["live"] for r in res.values())
+
+
 def _reload_providers(db: Session) -> None:
     for provider in (chat_provider, embed_provider, ocr_provider):
         provider.reload_from_db(db)
@@ -182,8 +198,7 @@ def ai_settings(db: Session = Depends(get_db)):
         extraction_engine=get_extraction_engine(db),  # type: ignore[arg-type]
         hold_packets=get_hold_packets(db),
         tesseract_available=shutil.which("tesseract") is not None,
-        worker_concurrency=get_worker_concurrency(db),
-        ocr_concurrency=get_ocr_concurrency(db),
+        hosts=[AiHost(**h) for h in hosts_in_use(db)],
         embed_index=_embed_index(db),
         reindex_job=_reindex_job(db),
     )
@@ -211,6 +226,7 @@ def create_instance(body: AiInstanceInput, db: Session = Depends(get_db)):
         "embed_model": "",
         "embed_dim": None,
         "ocr_model": "",
+        "host_name": body.host_name.strip(),
     }
     save_instance(db, instance)
     return _instance(instance)
@@ -232,9 +248,11 @@ def update_instance(
         "base_url": normalize_base_url(body.base_url),
         "provider": "auto",
         "api_key": api_key,
+        "host_name": body.host_name.strip(),
     }
     save_instance(db, instance)
     _reload_providers(db)
+    _resync_workers(db)  # "Runs on" may have moved a role to another host
     return _instance(instance)
 
 
@@ -309,6 +327,7 @@ async def set_role(role: Role, body: RoleUpdate, db: Session = Depends(get_db)):
 
     provider = provider_for(role)
     provider.reload_from_db(db)
+    await run_in_threadpool(_resync_workers, db)  # another host may be active now
     try:
         health = await provider.probe_health()
         if health.get("ok"):
@@ -491,28 +510,15 @@ def hold_packets(body: HoldPacketsUpdate, db: Session = Depends(get_db)):
     return body
 
 
-@router.put("/worker-concurrency", response_model=ConcurrencyResult)
-def worker_concurrency(body: ConcurrencyUpdate, db: Session = Depends(get_db)):
-    from app.services.worker_control import apply_ai_concurrency
-
-    set_worker_concurrency(db, body.concurrency)
-    res = apply_ai_concurrency(body.concurrency)
-    return ConcurrencyResult(
-        concurrency=body.concurrency, applied_live=bool(res["live"])
-    )
-
-
-@router.put("/ocr-concurrency", response_model=ConcurrencyResult)
-def ocr_concurrency(body: ConcurrencyUpdate, db: Session = Depends(get_db)):
-    from app.services.ocr_slots import set_limit as set_ocr_slot_limit
-    from app.services.worker_control import apply_ocr_concurrency
-
-    set_ocr_concurrency(db, body.concurrency)
-    set_ocr_slot_limit(body.concurrency)
-    res = apply_ocr_concurrency(body.concurrency)
-    return ConcurrencyResult(
-        concurrency=body.concurrency, applied_live=bool(res["live"])
-    )
+@router.put("/hosts", response_model=HostLimitResult)
+def host_limit(body: HostLimitUpdate, db: Session = Depends(get_db)):
+    """Set how many requests a host takes at once; its workers follow live."""
+    host = body.host.strip().lower()
+    if host not in {h["host"] for h in hosts_in_use(db)}:
+        raise ApiError(404, "not_found", "No active role runs on that host.")
+    set_host_limit(db, host, body.limit)
+    applied = _resync_workers(db)
+    return HostLimitResult(host=host, limit=body.limit, applied_live=applied)
 
 
 @router.put("/debug-capture", response_model=DebugCaptureUpdate)

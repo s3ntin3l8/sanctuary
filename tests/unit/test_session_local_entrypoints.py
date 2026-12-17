@@ -11,33 +11,23 @@ import pytest
 
 
 @pytest.mark.unit
-def test_ocr_concurrency_main_prints_and_applies_limit(db_session, capsys):
-    from app.cli import ocr_concurrency
+@pytest.mark.parametrize("worker", ["ai", "ingest"])
+def test_worker_pools_main_prints_size_and_publishes_limits(db_session, capsys, worker):
+    from app.cli import worker_pools
 
     with (
         patch("app.config.SessionLocal", lambda: db_session),
         patch.object(db_session, "close"),
-        patch.object(ocr_concurrency, "get_ocr_concurrency", return_value=3),
-        patch.object(ocr_concurrency, "set_limit") as set_limit,
+        patch(
+            "app.services.worker_control.pool_sizes",
+            return_value={"ai": 6, "ingest": 3},
+        ),
+        patch("app.services.ai_config.publish_host_limits") as publish,
     ):
-        ocr_concurrency.main()
+        worker_pools.main([worker])
 
-    set_limit.assert_called_once_with(3)
-    assert capsys.readouterr().out.strip() == "3"
-
-
-@pytest.mark.unit
-def test_worker_concurrency_main_prints_setting(db_session, capsys):
-    from app.cli import worker_concurrency
-
-    with (
-        patch("app.config.SessionLocal", lambda: db_session),
-        patch.object(db_session, "close"),
-        patch.object(worker_concurrency, "get_worker_concurrency", return_value=5),
-    ):
-        worker_concurrency.main()
-
-    assert capsys.readouterr().out.strip() == "5"
+    publish.assert_called_once_with(db_session)
+    assert capsys.readouterr().out.strip() == {"ai": "6", "ingest": "3"}[worker]
 
 
 @pytest.mark.unit
