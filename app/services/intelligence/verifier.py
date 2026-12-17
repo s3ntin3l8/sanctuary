@@ -14,10 +14,13 @@ external endpoint takes no gate. Each call is written to the
 runs index with ``external`` set when the endpoint is public, and its prompt is
 dumped only while ``ai.ai_debug_capture`` is on (encrypted, like every dump).
 
-The model's answer is a list of findings on the numbered items it was given.
-Only items that were actually offered are recorded (a made-up id is dropped),
-each through ``ai_review_service.record_finding`` as ``reviewer_kind=verifier``;
-a finding the service refuses (a bad proposed value) is skipped, not fatal.
+The model's answer lists the numbers of the items it found correct (``agreed``)
+and gives a finding only for the ones it disputes (``findings``, by number).
+Only items that were actually offered are recorded (an unknown number is
+dropped), each through ``ai_review_service.record_finding`` as
+``reviewer_kind=verifier``; an agreed item is recorded as ``agree`` with a
+constant rationale, and a finding the service refuses (a bad proposed value) is
+skipped, not fatal.
 """
 
 from __future__ import annotations
@@ -124,37 +127,48 @@ _NO_VALUE_KINDS = (ReviewTargetKind.RELATIONSHIP,)
 
 
 class VerifierItem(BaseModel):
-    target_kind: Literal[
-        "document_field",
-        "summary",
-        "relationship",
-        "claim",
-        "action_item",
-        "cost_signal",
-        "case_brief",
-    ]
-    target_id: int | None = None
-    field: str | None = None
-    verdict: Literal["agree", "disagree", "uncertain"]
+    """A finding on one offered item, by its number: only disputes get one."""
+
+    n: int
+    verdict: Literal["disagree", "uncertain"]
     proposed_value: str | None = None
     rationale: str
     cited_excerpt: str | None = None
 
 
 class VerifierFindings(BaseModel):
+    agreed: list[int] = []
     findings: list[VerifierItem] = []
 
 
 Key = tuple[str, int | None, str | None]
 
+# The rationale stored for an item the verifier listed as correct (the service
+# requires a text).
+NO_OBJECTION = "No objection."
+
+
+@dataclass
+class _Checked:
+    """One offered item with the verifier's verdict, looked up by number."""
+
+    kind: str
+    target_id: int | None
+    field: str | None
+    verdict: Literal["agree", "disagree", "uncertain"]
+    proposed_value: str | None = None
+    rationale: str = NO_OBJECTION
+    cited_excerpt: str | None = None
+
 
 @dataclass
 class _Offer:
-    """What one call shows the verifier: the items (keyed as the model must
-    echo them back) and where each one resolves to."""
+    """What one call shows the verifier: the items, each with a number ``n``
+    (1, 2, 3, ... within the call) the answer refers to, and where each number
+    resolves to."""
 
     items: list[dict[str, Any]] = field(default_factory=list)
-    keys: set[Key] = field(default_factory=set)
+    keys: dict[int, Key] = field(default_factory=dict)
 
     def add(
         self,
@@ -164,9 +178,11 @@ class _Offer:
         value: Any,
         **extra: Any,
     ) -> None:
-        self.keys.add((kind.value, target_id, fld))
+        n = len(self.items) + 1
+        self.keys[n] = (kind.value, target_id, fld)
         self.items.append(
             {
+                "n": n,
                 "target_kind": kind.value,
                 "target_id": target_id,
                 "field": fld,
@@ -654,12 +670,48 @@ def _is_noop(
     return isinstance(current, str) and current == proposed.strip()
 
 
-def _verdict(items: list[VerifierItem]) -> ReviewVerdict:
+def _verdict(items: list[_Checked]) -> ReviewVerdict:
     verdicts = {i.verdict for i in items}
     for v in ("disagree", "uncertain"):
         if v in verdicts:
             return ReviewVerdict(v)
     return ReviewVerdict.AGREE
+
+
+def _resolve_answer(
+    offer: _Offer, answer: VerifierFindings
+) -> tuple[list[_Checked], int, int]:
+    """Look the answer's numbers up: (checked items, dropped, left out).
+
+    An unknown number, or a finding number given twice, is dropped (a number
+    repeated in ``agreed`` is read once); a number in both lists counts as
+    the finding; an offered item in neither list is left out.
+    """
+    dropped = 0
+    by_n: dict[int, _Checked] = {}
+    for item in answer.findings:
+        key = offer.keys.get(item.n)
+        if key is None or item.n in by_n:
+            dropped += 1  # not an item it was shown, or judged twice
+            continue
+        kind, target_id, fld = key
+        by_n[item.n] = _Checked(
+            kind,
+            target_id,
+            fld,
+            item.verdict,
+            item.proposed_value,
+            item.rationale,
+            item.cited_excerpt,
+        )
+    for n in dict.fromkeys(answer.agreed):
+        key = offer.keys.get(n)
+        if key is None:
+            dropped += 1
+        elif n not in by_n:
+            by_n[n] = _Checked(*key, "agree")
+    left_out = len(offer.keys) - len(by_n)
+    return [by_n[n] for n in sorted(by_n)], dropped, left_out
 
 
 def _record_all(
@@ -669,16 +721,13 @@ def _record_all(
     *,
     document_id: int | None,
     case_id: str,
-) -> tuple[int, int]:
-    """Record the answer's findings on offered items; return (recorded, dropped)."""
-    recorded = dropped = 0
-    summary_items: list[VerifierItem] = []
-    for item in answer.findings:
-        fld = (item.field or "").strip() or None
-        if (item.target_kind, item.target_id, fld) not in offer.keys:
-            dropped += 1  # not an item it was shown
-            continue
-        kind = ReviewTargetKind(item.target_kind)
+) -> tuple[int, int, int]:
+    """Record the answer on offered items; return (recorded, dropped, left out)."""
+    checked, dropped, left_out = _resolve_answer(offer, answer)
+    recorded = 0
+    summary_items: list[_Checked] = []
+    for item in checked:
+        kind = ReviewTargetKind(item.kind)
         if kind == ReviewTargetKind.SUMMARY:
             summary_items.append(item)
             continue
@@ -691,7 +740,7 @@ def _record_all(
                 else None,
                 case_id=case_id,
                 target_id=item.target_id,
-                field=fld,
+                field=item.field,
             )
         except ai_review_service.ReviewFindingError:
             dropped += 1
@@ -716,7 +765,7 @@ def _record_all(
             db, ReviewTargetKind.SUMMARY, document_id=document_id, case_id=case_id
         )
         proposed_summary = dict(ai_review_service.current_value(db, target) or {})
-        kept: list[VerifierItem] = []
+        kept: list[_Checked] = []
         for i in summary_items:
             current_bullet = proposed_summary.get(i.field or "")
             if (
@@ -730,15 +779,18 @@ def _record_all(
             kept.append(i)
         summary_items = kept
         if not summary_items:
-            return recorded, dropped
+            return recorded, dropped, left_out
         for i in summary_items:
             if i.verdict == "disagree" and i.proposed_value:
                 proposed_summary[i.field or ""] = i.proposed_value
         disputed = [i for i in summary_items if i.verdict != "agree"]
-        rationale = " ".join(
-            f"{(i.field or '').replace('_', ' ')}: {i.rationale.strip()}"
-            for i in disputed
-        ) or " ".join(i.rationale.strip() for i in summary_items)
+        rationale = (
+            " ".join(
+                f"{(i.field or '').replace('_', ' ')}: {i.rationale.strip()}"
+                for i in disputed
+            )
+            or NO_OBJECTION
+        )
         ok = _record(
             db,
             target,
@@ -751,7 +803,7 @@ def _record_all(
         )
         recorded += ok
         dropped += not ok
-    return recorded, dropped
+    return recorded, dropped, left_out
 
 
 # --- Entry points ---------------------------------------------------------------
@@ -795,15 +847,16 @@ def verify_document(db: Session, doc_id: int) -> VerifyResult:
     )
     if answer is None:
         return VerifyResult(called=True, failed=True)
-    recorded, dropped = _record_all(
+    recorded, dropped, left_out = _record_all(
         db, offer, answer, document_id=doc.id, case_id=case_id
     )
     db.commit()
     logger.info(
-        "Doc #%d: verifier recorded %d finding(s), dropped %d",
+        "Doc #%d: verifier recorded %d finding(s), dropped %d, left out %d",
         doc.id,
         recorded,
         dropped,
+        left_out,
     )
     return VerifyResult(called=True, recorded=recorded, dropped=dropped)
 
@@ -862,15 +915,16 @@ def verify_case_brief(db: Session, case_id: str) -> VerifyResult:
     )
     if answer is None:
         return VerifyResult(called=True)
-    recorded, dropped = _record_all(
+    recorded, dropped, left_out = _record_all(
         db, offer, answer, document_id=None, case_id=case.id
     )
     db.commit()
     logger.info(
-        "Case %s: verifier recorded %d brief finding(s), dropped %d",
+        "Case %s: verifier recorded %d brief finding(s), dropped %d, left out %d",
         case.id,
         recorded,
         dropped,
+        left_out,
     )
     return VerifyResult(called=True, recorded=recorded, dropped=dropped)
 

@@ -56,17 +56,52 @@ BASE = "https://api.anthropic.com"
 MODEL = "claude-test-verifier"
 
 
+_IDENTITY = ("target_kind", "target_id", "field")
+
+
 class FakeAnthropic:
     """Answers httpx requests like the Anthropic API and records every one."""
 
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
+        # Verdicts by item identity (target_kind, target_id, field); the fake
+        # turns them into the numbered answer the verifier asks for.
         self.findings: list[dict] = []
+        # A numbered answer sent as it is, e.g. {"agreed": [1], "findings": []}.
+        self.answer: dict | None = None
         self.raw: str | None = None
         self.status = 200
 
     def messages(self) -> list[httpx.Request]:
         return [r for r in self.requests if r.url.path == "/v1/messages"]
+
+    def answer_for(self, request: httpx.Request) -> dict:
+        if self.answer is not None:
+            return self.answer
+        prompt = json.loads(request.content)["messages"][0]["content"]
+        prompt = prompt if isinstance(prompt, str) else prompt[0]["text"]
+        offered = json.loads(
+            prompt.split("<ai_extracted>")[1].split("</ai_extracted>")[0]
+        )
+        numbers = {
+            (i["target_kind"], i["target_id"], i["field"]): i["n"] for i in offered
+        }
+        agreed: list[int] = []
+        findings: list[dict] = []
+        for f in self.findings:
+            # An item that was never offered gets a number nobody was shown.
+            n = numbers.get((f["target_kind"], f["target_id"], f["field"]), 999)
+            if f["verdict"] == "agree":
+                agreed.append(n)
+                continue
+            findings.append(
+                {
+                    "n": n,
+                    **{k: v for k, v in f.items() if k not in _IDENTITY + ("verdict",)},
+                    "verdict": f["verdict"],
+                }
+            )
+        return {"agreed": agreed, "findings": findings}
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -81,7 +116,7 @@ class FakeAnthropic:
             text = (
                 self.raw
                 if self.raw is not None
-                else json.dumps({"findings": self.findings})
+                else json.dumps(self.answer_for(request))
             )
             events = [
                 {
@@ -373,6 +408,152 @@ def test_offered_items_only_and_bad_values_dropped(db_session, sample_case, fake
         "required_action": "Stellungnahme binnen 2 Wochen.",
         "financial_impact": "Keine.",
     }
+
+
+def _numbers(fake_api, doc_items=None) -> dict[tuple, int]:
+    """The number each offered item got in the latest request."""
+    body = json.loads(fake_api.messages()[-1].content)
+    prompt = body["messages"][0]["content"]
+    prompt = prompt if isinstance(prompt, str) else prompt[0]["text"]
+    items = json.loads(prompt.split("<ai_extracted>")[1].split("</ai_extracted>")[0])
+    return {(i["target_kind"], i["target_id"], i["field"]): i["n"] for i in items}
+
+
+def test_items_are_numbered_and_agreed_ones_stored_without_a_rationale(
+    db_session, sample_case, fake_api
+):
+    _configure(db_session, groups=("document_fields",))
+    doc = _doc(db_session, sample_case.id)
+    fake_api.answer = {"agreed": [], "findings": []}
+    verifier.verify_document(db_session, doc.id)
+    numbers = _numbers(fake_api)
+    assert sorted(numbers.values()) == list(range(1, len(numbers) + 1))
+    sender = numbers[("document_field", None, "sender")]
+    title = numbers[("document_field", None, "title")]
+    fake_api.answer = {
+        "agreed": [sender],
+        "findings": [
+            {
+                "n": title,
+                "verdict": "disagree",
+                "proposed_value": "Zurückweisungsbeschluss",
+                "rationale": "Too vague.",
+                "cited_excerpt": "Der Antrag wird zurückgewiesen.",
+            }
+        ],
+    }
+    result = verifier.verify_document(db_session, doc.id)
+    assert result.recorded == 2 and result.dropped == 0
+    by_field = {f.field: f for f in _findings(db_session)}
+    agreed = by_field["sender"]
+    assert agreed.verdict == ReviewVerdict.AGREE
+    assert agreed.status == ReviewFindingStatus.NOTED
+    assert agreed.rationale == verifier.NO_OBJECTION
+    assert agreed.cited_excerpt is None
+    disputed = by_field["title"]
+    assert disputed.status == ReviewFindingStatus.PENDING
+    assert disputed.proposed_value == "Zurückweisungsbeschluss"
+    assert disputed.rationale == "Too vague."
+
+
+def test_unknown_number_dropped_both_lists_is_a_finding_unlisted_is_left_out(
+    db_session, sample_case, fake_api, caplog
+):
+    _configure(db_session, groups=("document_fields",))
+    doc = _doc(db_session, sample_case.id)
+    fake_api.answer = {"agreed": [], "findings": []}
+    verifier.verify_document(db_session, doc.id)
+    numbers = _numbers(fake_api)
+    total = len(numbers)
+    sender = numbers[("document_field", None, "sender")]
+    title = numbers[("document_field", None, "title")]
+    fake_api.answer = {
+        "agreed": [sender, title, total + 40],  # title is also a finding
+        "findings": [
+            {
+                "n": title,
+                "verdict": "uncertain",
+                "proposed_value": None,
+                "rationale": "The text does not say.",
+                "cited_excerpt": None,
+            },
+            {
+                "n": total + 41,
+                "verdict": "disagree",
+                "proposed_value": "x",
+                "rationale": "Made up.",
+                "cited_excerpt": None,
+            },
+        ],
+    }
+    with caplog.at_level(logging.INFO):
+        result = verifier.verify_document(db_session, doc.id)
+    # Two unknown numbers dropped; sender and title recorded; the rest left out.
+    assert result.recorded == 2 and result.dropped == 2
+    by_field = {f.field: f for f in _findings(db_session)}
+    assert set(by_field) == {"sender", "title"}
+    assert by_field["title"].verdict == ReviewVerdict.UNCERTAIN
+    assert by_field["title"].status == ReviewFindingStatus.PENDING
+    assert by_field["sender"].verdict == ReviewVerdict.AGREE
+    assert f"left out {total - 2}" in caplog.text
+
+
+def test_summary_with_one_disputed_and_two_agreed_bullets_is_one_finding(
+    db_session, sample_case, fake_api
+):
+    _configure(db_session, groups=("summary",))
+    doc = _doc(db_session, sample_case.id)
+    fake_api.answer = {"agreed": [], "findings": []}
+    verifier.verify_document(db_session, doc.id)
+    numbers = _numbers(fake_api)
+    fake_api.answer = {
+        "agreed": [
+            numbers[("summary", None, "legal_significance")],
+            numbers[("summary", None, "financial_impact")],
+        ],
+        "findings": [
+            {
+                "n": numbers[("summary", None, "required_action")],
+                "verdict": "disagree",
+                "proposed_value": "Stellungnahme binnen 2 Wochen.",
+                "rationale": "The order sets a deadline.",
+                "cited_excerpt": "Frist zur Stellungnahme: 2 Wochen.",
+            }
+        ],
+    }
+    verifier.verify_document(db_session, doc.id)
+    (finding,) = _findings(db_session)
+    assert finding.target_kind == ReviewTargetKind.SUMMARY
+    assert finding.verdict == ReviewVerdict.DISAGREE
+    assert finding.proposed_value == {
+        "legal_significance": "Der Antrag wird zurückgewiesen.",
+        "required_action": "Stellungnahme binnen 2 Wochen.",
+        "financial_impact": "Keine.",
+    }
+    assert finding.rationale == "required action: The order sets a deadline."
+
+
+def test_summary_all_agreed_is_one_agreement(db_session, sample_case, fake_api):
+    _configure(db_session, groups=("summary",))
+    doc = _doc(db_session, sample_case.id)
+    fake_api.answer = {"agreed": [1, 2, 3], "findings": []}
+    verifier.verify_document(db_session, doc.id)
+    (finding,) = _findings(db_session)
+    assert finding.verdict == ReviewVerdict.AGREE
+    assert finding.status == ReviewFindingStatus.NOTED
+    assert finding.rationale == verifier.NO_OBJECTION
+
+
+def test_all_agreed_brief_counts_as_checked(db_session, sample_case, fake_api):
+    _configure(db_session, groups=("brief",))
+    sample_case.ai_brief = {"posture": "Defensive.", "next_move": "Wait."}
+    db_session.commit()
+    assert verifier.brief_already_checked(db_session, sample_case.id) is False
+    fake_api.answer = {"agreed": [1, 2], "findings": []}
+    result = verifier.verify_case_brief(db_session, sample_case.id)
+    assert result.recorded == 2
+    assert {f.rationale for f in _findings(db_session)} == {verifier.NO_OBJECTION}
+    assert verifier.brief_already_checked(db_session, sample_case.id) is True
 
 
 def test_unusable_answer_records_nothing(db_session, sample_case, fake_api):
