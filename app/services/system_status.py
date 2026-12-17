@@ -14,6 +14,7 @@ import redis
 from app.config import REDIS_URL
 from app.core.safe_error import describe_exception
 from app.services.model_gate import gate_snapshot
+from app.tasks.celery_app import TASK_QUEUES
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,8 @@ logger = logging.getLogger(__name__)
 # seconds, so worker liveness is remembered for a while.
 _WORKER_CACHE_SECONDS = 30.0
 # Node names are `<queue>@<host>` (see the Makefile / compose worker commands).
+# Not every queue has a worker named after it: `interactive` is served by the
+# ingest and ai workers.
 WORKER_QUEUES = ("ingest", "ai", "maintenance")
 
 _worker_cache: tuple[float, list[dict] | None] | None = None
@@ -65,7 +68,7 @@ def queue_depth() -> dict[str, int] | None:
             REDIS_URL, socket_timeout=0.5, socket_connect_timeout=0.5
         )
         try:
-            return {name: int(client.llen(name)) for name in WORKER_QUEUES}
+            return {name: int(client.llen(name)) for name in TASK_QUEUES}
         finally:
             client.close()
     except (redis.RedisError, OSError) as exc:

@@ -132,14 +132,19 @@ services:
 
   # --- Alternative: single combined worker ----------------------------------
   # For a lighter single-box deployment, replace worker-ingest + worker-ai +
-  # worker-maintenance above with ONE service consuming all three queues plus beat (keep the same
+  # worker-maintenance above with ONE service consuming all queues plus beat (keep the same
   # env_file/environment/volumes/depends_on as above):
   #
   #   worker:
   #     command: >
   #       python -m celery -A app.tasks.celery_app worker -B
-  #       -n worker@%h --loglevel=INFO -Q ingest,ai,maintenance --concurrency=4
+  #       -n worker@%h --loglevel=INFO -Q interactive,maintenance,ingest,ai --concurrency=4
   #       --without-gossip --without-mingle --without-heartbeat
+  #
+  # The order matters: a free slot takes from the first queue that has a job, so
+  # split jobs a person is waiting for (`interactive`) go ahead of everything, and
+  # analyses (`ai`) wait while OCR (`ingest`) is queued. The order is fixed by
+  # TASK_QUEUES in app/tasks/celery_app.py; keep -Q written the same way.
   #
   # Trade-off: --concurrency is a fixed value here, not the DB-driven
   # per-queue default the entrypoint scripts resolve, and the Settings UI's

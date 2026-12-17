@@ -7,10 +7,10 @@ PYTEST := $(PYTHON) -m pytest
 PRECOMMIT := .venv/bin/pre-commit
 ALEMBIC := .venv/bin/alembic
 
-# Single source of truth for the three-queue Celery split (see app/tasks/celery_app.py).
+# Single source of truth for the Celery queue split (see app/tasks/celery_app.py).
 CELERY := $(PYTHON) -m celery -A app.tasks.celery_app
-INGEST_WORKER := $(CELERY) worker -n ingest@%h --loglevel=INFO -Q ingest --concurrency=4
-AI_WORKER := $(CELERY) worker -n ai@%h --loglevel=INFO -Q ai --concurrency=3
+INGEST_WORKER := $(CELERY) worker -n ingest@%h --loglevel=INFO -Q interactive,ingest --concurrency=4
+AI_WORKER := $(CELERY) worker -n ai@%h --loglevel=INFO -Q interactive,ai --concurrency=3
 MAINTENANCE_WORKER := $(CELERY) worker -n maintenance@%h --loglevel=INFO -Q maintenance --concurrency=2
 BEAT := $(CELERY) beat --loglevel=INFO
 

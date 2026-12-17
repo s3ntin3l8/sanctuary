@@ -64,8 +64,12 @@ def clear_all_data(db: Session) -> tuple[int, int]:
     """Wipe every domain table and file artifact. Returns (rows_deleted, disk_items)."""
     # Purge queued Celery tasks so in-flight jobs don't repopulate rows.
     try:
-        from app.tasks.celery_app import celery_app  # noqa: PLC0415
+        from app.tasks.celery_app import TASK_QUEUES, celery_app  # noqa: PLC0415
 
+        # purge() empties only the queues this process has declared, which is
+        # the default one plus those it happened to route a task to.
+        for name in TASK_QUEUES:
+            celery_app.amqp.queues[name]
         celery_app.control.purge()
     except Exception as exc:
         logger.warning("Could not purge Celery queue: %s", describe_exception(exc))

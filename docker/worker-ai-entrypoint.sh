@@ -12,7 +12,7 @@ CONCURRENCY="$(python -m app.cli.worker_concurrency 2>/dev/null || echo 2)"
 echo "worker-ai: starting with --concurrency=${CONCURRENCY}"
 
 exec python -m celery -A app.tasks.celery_app worker -B \
-    -n ai@%h --loglevel=INFO -Q ai \
+    -n ai@%h --loglevel=INFO -Q interactive,ai \
     --concurrency="${CONCURRENCY}" \
     --max-tasks-per-child=50 \
     --without-gossip --without-mingle --without-heartbeat

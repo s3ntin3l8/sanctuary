@@ -113,7 +113,7 @@ test('queue: system strip shows workers, backlog and the GPU gate, and tolerates
             { name: 'ai', up: false, concurrency: 0 },
             { name: 'maintenance', up: true, concurrency: 1 },
           ],
-          queue_depth: { ingest: 3, ai: 12, maintenance: 0 },
+          queue_depth: { interactive: 1, ingest: 3, ai: 12, maintenance: 0 },
           gpu_gate: { holders: ['qwen'], waiting: 2 },
         },
       },
@@ -124,7 +124,9 @@ test('queue: system strip shows workers, backlog and the GPU gate, and tolerates
   await user.click(await screen.findByRole('button', { name: /^Processing queue/ }))
   const strip = await screen.findByLabelText('System status')
   expect(within(strip).getByText('ai down')).toBeVisible()
-  expect(within(strip).getByText('backlog 3 ingest · 12 ai · 0 maint')).toBeVisible()
+  expect(
+    within(strip).getByText('backlog 1 interactive · 3 ingest · 12 ai · 0 maint'),
+  ).toBeVisible()
   expect(within(strip).getByText(/GPU qwen · 2 waiting/)).toBeVisible()
   expect(screen.getByText('All document pipelines idle.')).toBeVisible()
 })

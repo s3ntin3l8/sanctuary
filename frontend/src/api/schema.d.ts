@@ -6394,6 +6394,8 @@ export interface components {
             ai: number;
             /** Ingest */
             ingest: number;
+            /** Interactive */
+            interactive: number;
             /** Maintenance */
             maintenance: number;
         };

@@ -17,7 +17,7 @@ CONCURRENCY="$(python -m app.cli.ocr_concurrency 2>/dev/null || echo 4)"
 echo "worker-ingest: starting with --concurrency=${CONCURRENCY}"
 
 exec python -m celery -A app.tasks.celery_app worker \
-    -n ingest@%h --loglevel=INFO -Q ingest \
+    -n ingest@%h --loglevel=INFO -Q interactive,ingest \
     --concurrency="${CONCURRENCY}" \
     --max-tasks-per-child=20 \
     --without-gossip --without-mingle --without-heartbeat

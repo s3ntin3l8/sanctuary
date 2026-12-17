@@ -74,6 +74,7 @@ class WorkerStatus(BaseModel):
 
 
 class QueueDepth(BaseModel):
+    interactive: int
     ingest: int
     ai: int
     maintenance: int
