@@ -300,3 +300,37 @@ def test_task_does_not_retry_other_proxy_503s(db_session, monkeypatch):
     out = generate_home_briefing_task.apply(args=(admin.id, day.isoformat())).get()
     assert len(calls) == 1
     assert out["status"] == "failed"
+
+
+def test_task_retries_a_cut_off_stream_once_then_fails_readably(
+    db_session, monkeypatch
+):
+    from celery.exceptions import Retry
+
+    from app.services.ai_provider import AiStreamError
+    from app.tasks.generate_home_briefing import generate_home_briefing_task
+
+    admin = _admin(db_session)
+    day = gen.today_for_user()
+    assert gen.claim_for_dispatch(db_session, admin.id, day)
+
+    def boom(*_):
+        raise AiStreamError("AI stream error: Model unloaded.")
+
+    monkeypatch.setattr(gen, "generate", boom)
+    with pytest.raises(Retry):
+        generate_home_briefing_task.apply(args=(admin.id, day.isoformat())).get()
+    row = db_session.query(HomeBriefing).filter_by(user_id=admin.id, day=day).one()
+    assert row.queued_at is not None  # claim kept during the retry
+
+    generate_home_briefing_task.request.update(
+        {"retries": generate_home_briefing_task.max_retries}
+    )
+    try:
+        out = generate_home_briefing_task.run(admin.id, day.isoformat())
+    finally:
+        generate_home_briefing_task.request.clear()
+    assert out["status"] == "failed"
+    db_session.expire_all()
+    body = client.get("/api/v1/home/briefing").json()
+    assert body["error"] == "The model stopped answering midway. Try again."

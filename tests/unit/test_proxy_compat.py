@@ -11,6 +11,7 @@ import pytest
 from app.services import ai_settings_service
 from app.services.ai_provider import AIProvider, ProviderType, detect_provider
 
+_REAL_ASYNC_CLIENT = httpx.AsyncClient
 _BASE = "http://turnstile:8080"
 _KEY = "app-key"  # pragma: allowlist secret
 
@@ -192,3 +193,82 @@ async def test_test_connection_still_reports_other_503s_by_status(monkeypatch):
         {"base_url": _BASE, "provider": "openai", "api_key": _KEY}
     )
     assert out == {"ok": False, "provider": "openai", "detail": "HTTP 503"}
+
+
+def _proxy_503(code):
+    return httpx.Response(
+        503,
+        headers={"Retry-After": "5"},
+        json={"error": {"message": "m", "type": "server_error", "code": code}},
+    )
+
+
+def _serve(monkeypatch, models_answer):
+    def handler(request):
+        if request.url.path == "/v1/models":
+            return models_answer
+        return _error(404, "not_found", "unknown endpoint")
+
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kw: _REAL_ASYNC_CLIENT(transport=httpx.MockTransport(handler), **kw),
+    )
+
+
+@pytest.mark.unit
+async def test_detection_names_a_proxy_whose_model_server_is_off(monkeypatch):
+    from app.services.ai_provider import ProxyBackendUnavailable
+
+    _serve(monkeypatch, _proxy_503("backend_unavailable"))
+    with pytest.raises(ProxyBackendUnavailable, match="model server behind it"):
+        await detect_provider(_BASE, _KEY)
+
+
+@pytest.mark.unit
+async def test_other_503s_stay_the_generic_unreachable_error(monkeypatch):
+    from app.services.ai_provider import ProxyBackendUnavailable
+
+    _serve(monkeypatch, _proxy_503("overloaded"))
+    with pytest.raises(RuntimeError, match="unreachable") as info:
+        await detect_provider(_BASE, _KEY)
+    assert not isinstance(info.value, ProxyBackendUnavailable)
+
+
+@pytest.mark.unit
+async def test_a_proxy_that_is_down_is_not_cached_as_a_provider(monkeypatch):
+    """get_type must keep detecting once the model server is back."""
+    _serve(monkeypatch, _proxy_503("backend_unavailable"))
+    provider = AIProvider.for_endpoint(
+        "chat", base_url=_BASE, provider="auto", api_key=_KEY
+    )
+    with pytest.raises(RuntimeError):
+        await provider.get_type()
+    assert provider._detected_type is None
+    _serve(
+        monkeypatch,
+        httpx.Response(200, json={"object": "list", "data": [{"id": "m"}]}),
+    )
+    assert await provider.get_type() == ProviderType.LMSTUDIO
+
+
+@pytest.mark.unit
+async def test_model_discovery_behind_a_down_proxy_is_empty_not_an_error(monkeypatch):
+    _serve(monkeypatch, _proxy_503("backend_unavailable"))
+    models = await ai_settings_service.fetch_models(
+        {"base_url": _BASE, "provider": "auto", "api_key": _KEY}
+    )
+    assert models == {"chat": [], "embed": [], "ocr": []}
+
+
+@pytest.mark.unit
+async def test_test_connection_with_auto_names_the_down_model_server(monkeypatch):
+    _serve(monkeypatch, _proxy_503("backend_unavailable"))
+    out = await AIProvider().probe_health(
+        {"base_url": _BASE, "provider": "auto", "api_key": _KEY}
+    )
+    assert out == {
+        "ok": False,
+        "provider": "unknown",
+        "detail": "The proxy answers, but the model server behind it cannot be reached.",
+    }

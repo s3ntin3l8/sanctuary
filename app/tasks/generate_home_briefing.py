@@ -5,6 +5,7 @@ import httpx
 from celery.exceptions import SoftTimeLimitExceeded
 
 from app.core.safe_error import describe_exception
+from app.services.ai_provider import AiStreamError
 from app.services.transient_errors import is_backend_unavailable
 from app.tasks.celery_app import celery_app
 
@@ -62,11 +63,14 @@ def generate_home_briefing_task(self, user_id: int, day_iso: str):
         )
         mark_failed(user_id, day, "The model returned an unusable answer. Try again.")
         return {"status": "failed", "user_id": user_id, "error": str(e)}
-    except (httpx.ReadTimeout, httpx.ConnectError) as e:
+    except (httpx.ReadTimeout, httpx.ConnectError, AiStreamError) as e:
         if self.request.retries < self.max_retries:
             terminal = False
             raise self.retry(exc=e, countdown=60) from e
-        mark_failed(user_id, day, f"provider unreachable: {e}")
+        if isinstance(e, AiStreamError):
+            mark_failed(user_id, day, "The model stopped answering midway. Try again.")
+        else:
+            mark_failed(user_id, day, f"provider unreachable: {e}")
         return {"status": "failed", "user_id": user_id, "error": str(e)}
     except SoftTimeLimitExceeded as e:
         mark_failed(user_id, day, f"soft time limit exceeded: {e}")

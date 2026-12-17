@@ -63,6 +63,18 @@ class AiStreamError(RuntimeError):
     request is worth sending again, like a 5xx before the first token."""
 
 
+PROXY_BACKEND_UNAVAILABLE_TEXT = (
+    "The proxy answers, but the model server behind it cannot be reached."
+)
+
+
+class ProxyBackendUnavailable(RuntimeError):
+    """A queueing proxy answered, but the model server behind it is off (503
+    ``backend_unavailable``). A RuntimeError like every "no endpoint
+    responded" failure of ``detect_provider``, so callers that handle that
+    handle this the same way; nothing is detected, so nothing is cached."""
+
+
 def with_interactive_priority(headers: dict[str, str], base_url: str) -> dict[str, str]:
     """``headers`` plus the priority header, for a request a person waits for.
 
@@ -278,6 +290,7 @@ async def detect_provider(base_url: str, api_key: str | None = None) -> Provider
     surface; auth will be supplied at request time.
     """
     headers = openai_compat_headers(api_key)
+    proxy_down = False
     async with httpx.AsyncClient(timeout=5.0) as client:
         # Ollama first: it also serves an OpenAI-compatible /v1/models, so
         # probing that first would label every Ollama server "lmstudio".
@@ -323,9 +336,12 @@ async def detect_provider(base_url: str, api_key: str | None = None) -> Provider
                 if isinstance(body, dict) and body.get("type") == "error":
                     return ProviderType.ANTHROPIC
                 return ProviderType.LMSTUDIO
+            proxy_down = is_backend_unavailable_response(resp)
         except Exception as e:
             logger.debug(f"OpenAI probe failed at {base_url}: {describe_exception(e)}")
 
+    if proxy_down:
+        raise ProxyBackendUnavailable(PROXY_BACKEND_UNAVAILABLE_TEXT)
     raise RuntimeError(
         f"AI provider unreachable: no endpoint responded at {base_url} "
         "(tried /v1/models for LM Studio / llama.cpp and /api/tags for Ollama "
@@ -621,6 +637,12 @@ class AIProvider:
                     if provider != "auto"
                     else await detect_provider(base_url, api_key)
                 )
+            except ProxyBackendUnavailable:
+                return {
+                    "ok": False,
+                    "provider": "unknown",
+                    "detail": PROXY_BACKEND_UNAVAILABLE_TEXT,
+                }
             except Exception as e:
                 logger.debug(
                     f"probe_health: detect_provider failed at {base_url}: {describe_exception(e)}"
@@ -652,8 +674,7 @@ class AIProvider:
                 return {
                     "ok": False,
                     "provider": str(ptype),
-                    "detail": "The proxy answers, but the model server behind it "
-                    "cannot be reached.",
+                    "detail": PROXY_BACKEND_UNAVAILABLE_TEXT,
                 }
             return {
                 "ok": False,
