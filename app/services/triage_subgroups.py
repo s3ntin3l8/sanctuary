@@ -5,6 +5,11 @@ Free-function module (no class). Owns the batch sub-group lifecycle:
 - create/rename/reorder/delete/reset sub-groups
 - set_cover_letter (lives here because cover-letter is a sub-group-scoped role)
 
+A document's parent, role and `encloses` edge are one fact: `_set_parent` is
+the only writer here, so they never disagree. A cover letter the user marked
+carries ``extraction_confidence["role"] = "user_set"`` and keeps its role
+without children.
+
 Sub-groups are explicit BatchSubGroup rows that override the automatic
 grouping when the user manually reorganises a bundle. The lazy initialisation
 pattern means: until the user touches a bundle, it stays in "auto mode" (no
@@ -106,31 +111,26 @@ def set_cover_letter(db: Session, doc_id: int, batch_id: int) -> Document:
         .filter(group, Document.status != DocumentStatus.DISMISSED)
         .all()
     )
-    member_ids = {m.id for m in members}
+    previous = _group_heading(members)
+    # Only the top level and the old cover's own enclosures follow the new
+    # cover; deeper levels stay with their letter. The new cover is detached
+    # first, so no cycle can arise.
+    followers = {m.id for m in group_roots(members)}
+    if previous is not None:
+        followers.update(m.id for m in members if m.parent_id == previous.id)
+    followers.discard(doc.id)
 
     for m in members:
-        if m.role == DocumentRole.COVER_LETTER and m.id != doc.id:
-            m.role = DocumentRole.ENCLOSURE
+        _mark_user_cover(m, m.id == doc.id)
     doc.role = DocumentRole.COVER_LETTER
-    doc.parent_id = None
-
-    # The cover→enclosure structure follows the cover: enclosures point at the
-    # new cover, and the old cover's ENCLOSES edges give way to the new one's.
-    db.query(DocumentRelationship).filter(
-        DocumentRelationship.relationship_type == RelationshipType.ENCLOSES,
-        DocumentRelationship.from_document_id.in_(member_ids),
-        DocumentRelationship.to_document_id.in_(member_ids),
-    ).delete(synchronize_session=False)
+    _set_parent(db, doc, None)
     for m in members:
-        if m.id != doc.id:
-            m.parent_id = doc.id
-            insert_edge_if_absent(
-                db,
-                from_document_id=doc.id,
-                to_document_id=m.id,
-                relationship_type=RelationshipType.ENCLOSES,
-                notes="user-chosen cover letter",
-            )
+        if family_context.is_email_body(m):
+            _set_parent(db, m, None)
+        elif m.id in followers:
+            _set_parent(db, m, doc)
+    for m in members:
+        _sync_role(db, m)
     db.flush()
     # The promoted cover heads its group: it takes the first slot, the rest
     # keep their relative order, so the demoted cover lands right below it.
@@ -245,55 +245,162 @@ def reorder_documents(
         if not target_sub_group_id:
             raise ValueError(f"No sub-groups in batch {batch_id}")
 
+    listed = {
+        d.id: d
+        for d in db.query(Document).filter(
+            Document.id.in_(ordered_doc_ids), Document.ingest_batch_id == batch_id
+        )
+    }
+    ordered = [listed[i] for i in dict.fromkeys(ordered_doc_ids) if i in listed]
+    # A document without a group is shown in the first one (see `triage_view`).
+    moving = [
+        d for d in ordered if (d.sub_group_id or groups[0].id) != target_sub_group_id
+    ]
+    moved = _move_into_group(db, batch_id, moving, target_sub_group_id)
+    ordered += [d for d in moved if d.id not in listed]
+
+    for d in ordered:
+        d.sub_group_id = target_sub_group_id
+    db.flush()
     # The group's heading — its cover letter — always leads the list, so the
     # stored order mirrors the tree and the rendered hierarchy stays true.
-    ordered_doc_ids = _heading_first_order(
-        db, batch_id, target_sub_group_id, ordered_doc_ids
-    )
-
-    for order, doc_id in enumerate(ordered_doc_ids):
-        db.query(Document).filter(
-            Document.id == doc_id,
-            Document.ingest_batch_id == batch_id,
-        ).update({"sub_group_id": target_sub_group_id, "sub_group_sort_order": order})
+    heading = _group_heading(_group_documents(db, target_sub_group_id))
+    if heading is not None:
+        ordered.sort(key=lambda d: d.id != heading.id)
+    for order, d in enumerate(ordered):
+        d.sub_group_sort_order = order
 
     db.flush()
+    for d in moved:
+        apply_review_reasons(d)
     # A document moved into a group takes that group's case.
     family_context.propagate_batch(db, batch_id)
     db.flush()
 
 
-def _heading_first_order(
-    db: Session,
-    batch_id: int,
-    sub_group_id: int | None,
-    ordered_doc_ids: list[int],
-) -> list[int]:
-    """The group's order with its heading first.
+def _move_into_group(
+    db: Session, batch_id: int, docs: list[Document], target_id: int
+) -> list[Document]:
+    """Move ``docs`` and everything below them into the group ``target_id``.
 
-    The heading is the cover letter that heads the group — the group's own
-    cover letter, or a cover letter that moves in (its parent stays in the
-    group it came from, so it heads the one it joins).
+    The structure among the moved documents stays. The topmost ones become
+    enclosures of the group's cover letter when it has one, else they have no
+    parent. Returns the moved documents; their sort order is the caller's.
     """
-    members = _group_documents(db, sub_group_id)
-    member_ids = {d.id for d in members}
-    heading = _group_heading(members)
-    if heading is None:
-        incoming = (
+    heading = _group_heading(_group_documents(db, target_id))
+    moved = {d.id: d for d in docs}
+    frontier = list(moved)
+    seen = set(frontier)
+    while frontier:
+        children = (
             db.query(Document)
             .filter(
-                Document.id.in_(ordered_doc_ids),
+                Document.parent_id.in_(frontier),
                 Document.ingest_batch_id == batch_id,
-                Document.status != DocumentStatus.DISMISSED,
             )
+            .order_by(Document.sub_group_sort_order, Document.id)
             .all()
         )
-        heading = _group_heading(
-            [d for d in incoming if d.id not in member_ids] + members
+        frontier = [c.id for c in children if c.id not in seen]
+        seen.update(frontier)
+        moved.update({c.id: c for c in children if c.sub_group_id != target_id})
+
+    tops = {d.id for d in moved.values() if d.parent_id not in moved}
+    for d in moved.values():
+        d.sub_group_id = target_id
+    db.flush()
+    for d in moved.values():
+        if family_context.is_email_body(d):
+            _set_parent(db, d, None)
+        elif d.id in tops:
+            _set_parent(db, d, heading)
+    for d in moved.values():
+        _sync_role(db, d)
+    return list(moved.values())
+
+
+def _set_parent(db: Session, doc: Document, parent: Document | None) -> None:
+    """Set or clear ``doc``'s parent, with its `encloses` edge and the roles.
+
+    Edges from any other document of the bundle go, also a user-created one:
+    the user has just changed the structure. That is not a rejection. The mail
+    text never gets a parent, and a parent below ``doc`` is refused.
+    """
+    if family_context.is_email_body(doc):
+        parent = None
+    ancestor, seen = parent, set()
+    while ancestor is not None and ancestor.id not in seen:
+        if ancestor.id == doc.id:
+            parent = None
+            break
+        seen.add(ancestor.id)
+        ancestor = db.get(Document, ancestor.parent_id) if ancestor.parent_id else None
+
+    old = db.get(Document, doc.parent_id) if doc.parent_id else None
+    # The column, never the relationship: `children` cascades delete-orphan.
+    doc.parent_id = parent.id if parent else None
+    stale = db.query(DocumentRelationship).filter(
+        DocumentRelationship.relationship_type == RelationshipType.ENCLOSES,
+        DocumentRelationship.to_document_id == doc.id,
+        DocumentRelationship.from_document_id.in_(
+            db.query(Document.id).filter(
+                Document.ingest_batch_id == doc.ingest_batch_id
+            )
+        ),
+    )
+    if parent is not None:
+        stale = stale.filter(DocumentRelationship.from_document_id != parent.id)
+    stale.delete(synchronize_session=False)
+    if parent is not None:
+        # Placed under another cover, it is no longer the cover the user
+        # marked: the mark goes, so moving it out again does not restore it.
+        _mark_user_cover(doc, False)
+        insert_edge_if_absent(
+            db,
+            from_document_id=parent.id,
+            to_document_id=doc.id,
+            relationship_type=RelationshipType.ENCLOSES,
+            notes="user-chosen cover letter",
         )
-    if heading is None or heading.id not in ordered_doc_ids:
-        return ordered_doc_ids
-    return [heading.id, *[doc_id for doc_id in ordered_doc_ids if doc_id != heading.id]]
+    db.flush()
+    db.expire(doc, ["parent"])
+    for d in (doc, parent, old):
+        if d is not None:
+            _sync_role(db, d)
+    if old is not None:
+        apply_review_reasons(old)
+
+
+def _sync_role(db: Session, doc: Document) -> None:
+    """The role follows the structure."""
+    if doc.parent_id:
+        doc.role = DocumentRole.ENCLOSURE
+        return
+    has_children = (
+        db.query(Document.id)
+        .filter(
+            Document.parent_id == doc.id,
+            Document.status != DocumentStatus.DISMISSED,
+        )
+        .first()
+        is not None
+    )
+    marked = (doc.extraction_confidence or {}).get("role") == "user_set"
+    if has_children:
+        doc.role = DocumentRole.COVER_LETTER
+    elif not (marked and doc.role == DocumentRole.COVER_LETTER):
+        doc.role = DocumentRole.STANDALONE
+
+
+def _mark_user_cover(doc: Document, marked: bool) -> None:
+    """Record or drop that the user chose this document as a cover letter."""
+    # A fresh dict, so SQLAlchemy sees the JSON column change.
+    conf = dict(doc.extraction_confidence or {})
+    if marked:
+        conf["role"] = "user_set"
+    elif conf.pop("role", None) is None:
+        return
+    doc.extraction_confidence = conf
 
 
 def _group_documents(db: Session, sub_group_id: int | None) -> list[Document]:
@@ -356,6 +463,7 @@ def delete_sub_group(
 
     remaining = sorted((g for g in groups if g.id != sg.id), key=lambda g: g.sort_order)
     target = remaining[0] if remaining else None
+    moved: list[Document] = []
     if target is not None:
         max_row = (
             db.query(Document.sub_group_sort_order)
@@ -364,18 +472,28 @@ def delete_sub_group(
             .first()
         )
         next_order = (max_row[0] + 1) if max_row and max_row[0] is not None else 0
-        moved = (
+        in_group = Document.sub_group_id == sg.id
+        # A document without a group is shown in the first one (see `triage_view`).
+        if sg.id == groups[0].id:
+            in_group |= Document.sub_group_id.is_(None) & (
+                Document.status != DocumentStatus.DISMISSED
+            )
+        docs = (
             db.query(Document)
-            .filter(Document.sub_group_id == sg.id)
-            .order_by(Document.sub_group_sort_order)
+            .filter(Document.ingest_batch_id == batch_id, in_group)
+            .order_by(Document.sub_group_sort_order, Document.id)
             .all()
         )
+        moved = _move_into_group(db, batch_id, docs, target.id)
         for offset, doc in enumerate(moved):
-            doc.sub_group_id = target.id
             doc.sub_group_sort_order = next_order + offset
         db.flush()
 
     db.delete(sg)
+    db.flush()
+    for doc in moved:
+        apply_review_reasons(doc)
+    family_context.propagate_batch(db, batch_id)
     db.flush()
 
 
