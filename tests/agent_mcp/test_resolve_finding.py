@@ -7,14 +7,27 @@ and the sealed `requestState`.
 
 import json
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 
-from app.models.database import AiReviewFinding, AuditLog, Document
+from app.mcp.tools_review import action_labels
+from app.models.database import (
+    AiReviewFinding,
+    AuditLog,
+    Document,
+    DocumentRelationship,
+    LegalCost,
+    RejectedRelationship,
+)
 from app.models.enums import (
     ApiTokenAccess,
     AuditEventType,
+    CostCategory,
+    CostStatus,
     OriginatorType,
+    RelationshipConfidence,
+    RelationshipType,
     ReviewerKind,
     ReviewFindingStatus,
     ReviewTargetKind,
@@ -72,13 +85,16 @@ class ModernCall:
         return resp.json()
 
 
-def _answer(first: dict, decision: str | None, *, action: str = "accept") -> dict:
-    """The retry params answering the one question in ``first``."""
+def _answer(
+    first: dict, decision: str | None, *, action: str = "accept", **ticks: bool
+) -> dict:
+    """The retry params answering the one question in ``first``; ``ticks`` are
+    the group form's ``f_<id>`` checkboxes."""
     result = first["result"]
     [key] = result["inputRequests"]
-    response = {"action": action}
+    response: dict = {"action": action}
     if action == "accept":
-        response["content"] = {"decision": decision}
+        response["content"] = {"decision": decision, **ticks}
     return {"inputResponses": {key: response}, "requestState": result["requestState"]}
 
 
@@ -401,6 +417,18 @@ def _message(first: dict) -> str:
     return request["params"]["message"]
 
 
+def _schema(first: dict) -> dict:
+    [request] = first["result"]["inputRequests"].values()
+    return request["params"]["requestedSchema"]
+
+
+def _options(first: dict) -> dict[str, str]:
+    """The decision field's titled options, ``const`` -> ``title``."""
+    decision = _schema(first)["properties"]["decision"]
+    assert "enum" not in decision
+    return {o["const"]: o["title"] for o in decision["oneOf"]}
+
+
 def _results(done: dict) -> list[dict]:
     return done["result"]["structuredContent"]["results"]
 
@@ -425,12 +453,17 @@ def test_one_form_confirms_all(mcp_client, make_token, alice, payslips, db_sessi
     args = {"finding_ids": [f.id for f in payslips]}
     first = session.call(MANY, args)
     assert first["result"]["resultType"] == "input_required"
-    lines = [x for x in _message(first).split("\n") if x.startswith("- #")]
-    assert len(lines) == 3
-    for month, (line, f) in enumerate(zip(lines, payslips, strict=True), 1):
-        assert line.startswith(f"- #{f.id} ")
-        assert f"Payslip {month} - #999 fake line" in line
-        assert "1980-05-01" in line and f"Proposed: 2026-0{month}-28" in line
+    props = _schema(first)["properties"]
+    assert set(props) == {"decision", *(f"f_{i}" for i in args["finding_ids"])}
+    for month, f in enumerate(payslips, 1):
+        field = props[f"f_{f.id}"]
+        assert field["type"] == "boolean" and field["default"] is True
+        title = field["title"]
+        assert title.startswith(f"#{f.id} ") and "\n" not in title
+        assert f"Payslip {month} - #999 fake line" in title
+        assert "1980-05-01" in title and f"2026-0{month}-28" in title
+    message = _message(first)
+    assert "Payslip" not in message and "Cancelling or declining" in message
 
     done = session.call(MANY, args, **_answer(first, "confirm"))
     assert [r["finding_id"] for r in _results(done)] == args["finding_ids"]
@@ -634,3 +667,317 @@ def test_findings_of_different_kinds_are_refused(
     db_session.commit()
     session = _writer(mcp_client, make_token, alice)
     assert "target_kind" in _refused(session, [payslips[0].id, other.id])
+
+
+# --- The form says what each choice does ---------------------------------------
+
+LATER = "Decide later – stays open"
+CLOSING = "Cancelling or declining this form changes nothing."
+
+
+def test_a_single_form_offers_titled_options(
+    mcp_client, make_token, alice, finding, db_session
+):
+    first = _writer(mcp_client, make_token, alice).call(
+        "resolve_review_finding", {"finding_id": finding.id}
+    )
+    assert _options(first) == {
+        "confirm": "Set significance tier to critical",
+        "dismiss": "Keep significance tier as informational",
+        "later": LATER,
+    }
+    message = _message(first)
+    assert "it disagrees with Sanctuary's AI" in message
+    assert f"Pick an option and submit. {CLOSING}" in message
+    assert "Confirm applies" not in message
+
+
+def test_a_relationship_form_says_remove_the_link(
+    mcp_client, make_token, alice, finding, db_session
+):
+    other = Document(title="Motion", case_id="A-1", owner_id=alice.id, content="Antrag")
+    db_session.add(other)
+    db_session.commit()
+    rel = DocumentRelationship(
+        from_document_id=finding.document_id,
+        to_document_id=other.id,
+        relationship_type=RelationshipType.REPLIES_TO,
+        confidence=RelationshipConfidence.AI_DETECTED,
+    )
+    db_session.add(rel)
+    db_session.commit()
+    rel_id, from_id, to_id = rel.id, rel.from_document_id, rel.to_document_id
+    target = ai_review_service.resolve_target(
+        db_session, ReviewTargetKind.RELATIONSHIP, target_id=rel_id
+    )
+    f = ai_review_service.record_finding(
+        db_session,
+        target,
+        reviewer_kind=ReviewerKind.VERIFIER,
+        agent_token_id=None,
+        verdict=ReviewVerdict.DISAGREE,
+        rationale="It does not reply to it.",
+        can_edit_case=lambda _c: True,
+    )
+    db_session.commit()
+
+    session = _writer(mcp_client, make_token, alice)
+    first = session.call("resolve_review_finding", {"finding_id": f.id})
+    assert _options(first) == {
+        "confirm": "Remove the link",
+        "dismiss": "Keep the link",
+        "later": LATER,
+    }
+    done = session.call(
+        "resolve_review_finding", {"finding_id": f.id}, **_answer(first, "confirm")
+    )
+    assert done["result"]["structuredContent"]["outcome"] == "confirmed"
+    db_session.expire_all()
+    assert db_session.query(DocumentRelationship).filter_by(id=rel_id).count() == 0
+    assert (
+        db_session.query(RejectedRelationship)
+        .filter_by(from_document_id=from_id, to_document_id=to_id)
+        .count()
+        == 1
+    )
+
+
+def test_a_booked_cost_that_is_not_a_cost_says_remove(
+    mcp_client, make_token, alice, finding, db_session
+):
+    cost = LegalCost(
+        case_id="A-1",
+        category=CostCategory.ANWALTSKOSTEN,
+        status=CostStatus.OFFEN,
+        title="Reminder fee",
+        amount_net=10.0,
+        amount_gross=11.9,
+        auto_created=True,
+    )
+    db_session.add(cost)
+    db_session.commit()
+    target = ai_review_service.resolve_target(
+        db_session,
+        ReviewTargetKind.LEGAL_COST,
+        target_id=cost.id,
+        field="existence",
+    )
+    f = ai_review_service.record_finding(
+        db_session,
+        target,
+        reviewer_kind=ReviewerKind.VERIFIER,
+        agent_token_id=None,
+        verdict=ReviewVerdict.DISAGREE,
+        rationale="A reminder, not a bill.",
+        proposed_value=None,
+        can_edit_case=lambda _c: True,
+    )
+    db_session.commit()
+    first = _writer(mcp_client, make_token, alice).call(
+        "resolve_review_finding", {"finding_id": f.id}
+    )
+    assert _options(first) == {
+        "confirm": "Remove the booked cost",
+        "dismiss": "Keep the booked cost",
+        "later": LATER,
+    }
+
+
+def test_an_uncertain_finding_is_noted_and_changes_nothing(
+    mcp_client, make_token, alice, finding, db_session
+):
+    uncertain = _record(
+        db_session, finding.document_id, "document_type", None, ReviewVerdict.UNCERTAIN
+    )
+    session = _writer(mcp_client, make_token, alice)
+    args = {"finding_id": uncertain.id}
+    first = session.call("resolve_review_finding", args)
+    assert _options(first) == {
+        "confirm": "Noted – change nothing",
+        "dismiss": "Close it – change nothing",
+        "later": LATER,
+    }
+    message = _message(first)
+    assert "it is unsure about Sanctuary's AI" in message
+    assert "uncertains" not in message
+
+    doc = db_session.get(Document, uncertain.document_id)
+    before = (doc.document_type, doc.title, doc.significance_tier)
+    done = session.call("resolve_review_finding", args, **_answer(first, "confirm"))
+    assert done["result"]["structuredContent"]["outcome"] == "confirmed"
+    db_session.expire_all()
+    doc = db_session.get(Document, uncertain.document_id)
+    assert (doc.document_type, doc.title, doc.significance_tier) == before
+
+
+def test_the_group_form_has_one_set_of_options_and_a_row_per_finding(
+    mcp_client, make_token, alice, payslips, db_session
+):
+    session = _writer(mcp_client, make_token, alice)
+    ids = [f.id for f in payslips]
+    first = session.call(MANY, {"finding_ids": ids})
+    # The findings propose different dates, so that option names no value; the
+    # AI read the same date on all of them, so the other does.
+    assert _options(first) == {
+        "confirm": "Set issued date to the proposed value",
+        "dismiss": "Keep issued date as 1980-05-01",
+        "later": LATER,
+    }
+    message = _message(first)
+    assert "3 second opinions in case A-1 that disagree with Sanctuary's AI" in message
+    assert message.rstrip().endswith(CLOSING)
+    assert "uncertain" not in message
+
+
+def test_a_group_of_identical_proposals_names_the_value(
+    mcp_client, make_token, alice, payslips, db_session
+):
+    ids = []
+    for f in payslips[:2]:
+        ids.append(_record(db_session, f.document_id, "title", "Payslip").id)
+    first = _writer(mcp_client, make_token, alice).call(MANY, {"finding_ids": ids})
+    options = _options(first)
+    assert options["confirm"] == "Set title to Payslip"
+    assert options["dismiss"] == "Keep title as the AI's value"
+
+
+def test_a_group_of_uncertain_findings_reads_correctly(
+    mcp_client, make_token, alice, payslips, db_session
+):
+    ids = [
+        _record(db_session, f.document_id, "sender", None, ReviewVerdict.UNCERTAIN).id
+        for f in payslips
+    ]
+    first = _writer(mcp_client, make_token, alice).call(MANY, {"finding_ids": ids})
+    message = _message(first)
+    assert "are unsure about Sanctuary's AI" in message
+    assert "uncertains" not in message
+    assert _options(first)["confirm"] == "Noted – change nothing"
+    props = _schema(first)["properties"]
+    assert all(props[f"f_{i}"]["title"].startswith(f"#{i} ") for i in ids)
+
+
+def test_an_unticked_finding_stays_open(
+    mcp_client, make_token, alice, payslips, db_session
+):
+    session = _writer(mcp_client, make_token, alice)
+    args = {"finding_ids": [f.id for f in payslips]}
+    first = session.call(MANY, args)
+    skipped = payslips[1]
+    done = session.call(
+        MANY, args, **_answer(first, "confirm", **{f"f_{skipped.id}": False})
+    )
+    assert [r["outcome"] for r in _results(done)] == [
+        "confirmed",
+        "unchanged",
+        "confirmed",
+    ]
+    assert _results(done)[1]["status"] == "pending"
+    assert _status(db_session, skipped.id) == ReviewFindingStatus.PENDING
+    assert _issued(db_session, skipped) == "1980-05-01"
+    assert _issued(db_session, payslips[0]) == "2026-01-28"
+    assert _issued(db_session, payslips[2]) == "2026-03-28"
+    assert len(_audits(db_session)) == 2
+
+
+def test_the_form_is_the_same_on_the_retry(
+    mcp_client, make_token, alice, payslips, db_session
+):
+    """Text and schema do not depend on the status: a finding settled after the
+    question must not make the SDK discard the answer and ask again."""
+    session = _writer(mcp_client, make_token, alice)
+    args = {"finding_ids": [f.id for f in payslips]}
+    first = session.call(MANY, args)
+    ai_review_service.dismiss(
+        db_session, db_session.get(AiReviewFinding, payslips[0].id)
+    )
+    done = session.call(MANY, args, **_answer(first, "confirm"))
+    assert done["result"].get("resultType") != "input_required"
+    results = _results(done)
+    assert results[0]["outcome"] == "failed"
+    assert [r["outcome"] for r in results[1:]] == ["confirmed", "confirmed"]
+
+
+@pytest.mark.parametrize("kind", list(ReviewTargetKind))
+@pytest.mark.parametrize("verdict", [ReviewVerdict.DISAGREE, ReviewVerdict.UNCERTAIN])
+def test_every_target_kind_has_labels(kind, verdict):
+    finding = AiReviewFinding(
+        target_kind=kind,
+        field=None,
+        verdict=verdict,
+        ai_value="x" * 200,
+        proposed_value="y" * 200,
+    )
+    labels = action_labels(finding, SimpleNamespace(duplicate_of_title=None))
+    assert set(labels) == {"confirm", "dismiss", "later"}
+    assert labels["later"] == LATER
+    assert all(labels.values())
+    assert all(len(v) <= 140 for v in labels.values())
+    if verdict == ReviewVerdict.UNCERTAIN:
+        assert labels["confirm"] == "Noted – change nothing"
+
+
+@pytest.mark.parametrize(
+    ("kind", "field", "proposed", "confirm", "dismiss"),
+    [
+        (ReviewTargetKind.CLAIM, "text", None, "Dismiss the claim", "Keep the claim"),
+        (
+            ReviewTargetKind.ACTION_ITEM,
+            "due_date",
+            None,
+            "Dismiss the deadline",
+            "Keep the deadline",
+        ),
+        (
+            ReviewTargetKind.ACTION_ITEM,
+            "title",
+            "Reply",
+            "Change title to Reply",
+            "Keep title as x",
+        ),
+        (
+            ReviewTargetKind.CASE_BRIEF,
+            "detected_status",
+            "closed",
+            "Close the case",
+            "Keep the brief",
+        ),
+        (
+            ReviewTargetKind.CASE_BRIEF,
+            "posture",
+            "New text",
+            "Refresh the case brief",
+            "Keep the brief",
+        ),
+        (
+            ReviewTargetKind.LEGAL_COST,
+            "due_at",
+            None,
+            "Clear the due date",
+            "Keep the due date x",
+        ),
+    ],
+)
+def test_labels_follow_what_confirming_does(kind, field, proposed, confirm, dismiss):
+    finding = AiReviewFinding(
+        target_kind=kind,
+        field=field,
+        verdict=ReviewVerdict.DISAGREE,
+        ai_value="x",
+        proposed_value=proposed,
+    )
+    labels = action_labels(finding, SimpleNamespace(duplicate_of_title=None))
+    assert (labels["confirm"], labels["dismiss"]) == (confirm, dismiss)
+
+
+def test_long_values_are_capped_in_a_label():
+    finding = AiReviewFinding(
+        target_kind=ReviewTargetKind.DOCUMENT_FIELD,
+        field="title",
+        verdict=ReviewVerdict.DISAGREE,
+        ai_value="a\nb " * 100,
+        proposed_value="z" * 500,
+    )
+    labels = action_labels(finding, SimpleNamespace(duplicate_of_title=None))
+    assert "\n" not in labels["dismiss"]
+    assert labels["confirm"].endswith("…") and len(labels["confirm"]) < 100
