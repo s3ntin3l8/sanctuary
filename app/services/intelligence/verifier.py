@@ -464,27 +464,28 @@ def _call(
     usage: dict = {}
     error: str | None = None
     try:
-        ptype = run_async(provider.get_type())
-        ptype_label = str(ptype)
-        params = run_async(
-            provider.get_generate_params(
-                model=cfg.model,
-                prompt=user_prompt,
-                system_prompt=system_prompt,
-                stream=True,
-                options={
-                    **VERIFIER_OPTIONS,
-                    "_response_schema": VerifierFindings.model_json_schema(),
-                    "_schema_name": "VerifierFindings",
-                },
-            )
-        )
         # The verifier's host takes its own request limit (shared with the chat
         # model when it is the same host); waits in place unless the task
-        # already holds the slot (the `remote` queue).
+        # already holds the slot (the `remote` queue). The slot also covers the
+        # provider detection (probe requests to the same host).
         # (A wait for a slot never sits in the caller's read transaction.)
         _release_read_transaction(db)
         with request_slot(config_host_key(cfg), label=label):
+            ptype = run_async(provider.get_type())
+            ptype_label = str(ptype)
+            params = run_async(
+                provider.get_generate_params(
+                    model=cfg.model,
+                    prompt=user_prompt,
+                    system_prompt=system_prompt,
+                    stream=True,
+                    options={
+                        **VERIFIER_OPTIONS,
+                        "_response_schema": VerifierFindings.model_json_schema(),
+                        "_schema_name": "VerifierFindings",
+                    },
+                )
+            )
             text, usage = _stream(provider, ptype, params)
     except Exception as exc:
         error = describe_exception(exc)

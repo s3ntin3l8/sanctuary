@@ -339,6 +339,31 @@ def mark_started(doc_id: int, stage: PipelineStage, db: Session) -> None:
     )
 
 
+def touch_dispatch_claim(doc_id: int, stage: PipelineStage, db: Session) -> None:
+    """Date a claimed (RUNNING, not yet started) stage as of now.
+
+    A task put back for a full host keeps its claim but is not started, and a
+    claim without ``started_at`` has no age: ``recover_orphaned_running_stages``
+    would reset it at once. Stamping it makes the sweep's min-age gate cover
+    the wait; every put-back stamps again. Only a stage that is still RUNNING.
+    """
+    sk = stage.value
+    assert sk.isidentifier(), f"pipeline_status: invalid stage key {sk!r}"
+    db.execute(
+        text(
+            "UPDATE document_pipeline_stages SET started_at = :now "
+            "WHERE document_id = :doc_id AND stage = :stage AND status = :running"
+        ),
+        {
+            "now": now_utc(),
+            "doc_id": doc_id,
+            "stage": sk,
+            "running": StageStatus.RUNNING.value,
+        },
+    )
+    db.commit()
+
+
 def claim_stage_for_dispatch(doc_id: int, stage: PipelineStage, db: Session) -> bool:
     """Atomically transition a stage from pending→running; return True if claimed.
 

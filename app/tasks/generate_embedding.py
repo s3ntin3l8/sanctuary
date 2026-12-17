@@ -75,8 +75,22 @@ def generate_embedding_task(self, doc_id: int, put_back_since: float | None = No
     # full host still shows as waiting.
     with admitted(self, host_for_task(self.name), (doc_id,), put_back_since) as go:
         if not go:
+            # The claim stays; dating it keeps the recovery sweep from
+            # resetting and dispatching it a second time while it waits.
+            _touch_claim(doc_id)
             return {"status": "put_back", "doc_id": doc_id}
         return _embed_document(self, doc_id)
+
+
+def _touch_claim(doc_id: int) -> None:
+    from app.dependencies import get_db_session
+    from app.services.pipeline_status import touch_dispatch_claim
+
+    db = get_db_session()
+    try:
+        touch_dispatch_claim(doc_id, PipelineStage.EMBEDDINGS, db)
+    finally:
+        db.close()
 
 
 def _embed_document(self, doc_id: int) -> dict:
@@ -142,7 +156,7 @@ def _embed_document(self, doc_id: int) -> dict:
     bind=True,
     name="app.tasks.generate_embedding.reindex_all_embeddings_task",
 )
-def reindex_all_embeddings_task(self):
+def reindex_all_embeddings_task(self, put_back_since: float | None = None):
     """Regenerate embeddings for every doc with content, then every claim
     with text. Writes doc progress to UserSettings.reindex_job so the HTMX
     poller in Settings → AI can render a live bar — claims have no such bar
@@ -153,14 +167,25 @@ def reindex_all_embeddings_task(self):
     document_chunks and claims synchronously before dispatching this task,
     so this task only loops over rows.
 
-    Its requests wait for their slot in place; a task started on the wrong
-    queue for the current settings is only sent to the right one.
+    On ``ai`` its requests wait for their slot in place; on ``remote`` the task
+    takes one slot for the whole job or is put back. A task started on the
+    wrong queue for the current settings is only sent to the right one.
     """
-    from app.tasks.host_routing import moved_to_right_queue
+    from app.tasks.host_routing import admitted, host_for_task, moved_to_right_queue
 
-    if moved_to_right_queue(self, (), None):
+    if moved_to_right_queue(self, (), put_back_since):
         return {"status": "moved"}
 
+    # On ``remote`` a full host puts the bulk job back instead of holding an
+    # ingest process while it waits; once admitted it holds one slot for the
+    # whole job (its requests use it).
+    with admitted(self, host_for_task(self.name), (), put_back_since) as go:
+        if not go:
+            return {"status": "put_back"}
+        return _reindex_all(self)
+
+
+def _reindex_all(self) -> dict:
     from app.dependencies import get_db_session
     from app.services.claim_embedding import reindex_all_claims
     from app.services.embeddings import reindex_all_docs

@@ -17,7 +17,8 @@ it never holds an ``ai`` process that should feed the chat model.
   marks anything started. A full host puts the task back with a short delay
   instead of holding a process; after ``PUT_BACK_LIMIT_SECONDS`` of being put
   back it runs and waits for its requests in place, so a busy host cannot starve
-  it. The put-back is a new message with the same arguments (never
+  it; at most ``INGEST_WORKER_EXTRA_PROCESSES`` tasks do that at once (the rest
+  stay put back with a growing, jittered delay), so OCR keeps its processes. The put-back is a new message with the same arguments (never
   ``Task.retry``, which counts as an attempt), and nothing about the document
   or its markers changes.
 """
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import random
 import time
 from collections.abc import Generator
 from typing import Any
@@ -43,6 +45,14 @@ PUT_BACK_KEY = "put_back_since"
 PUT_BACK_DELAY_SECONDS = 15
 # After this long of being put back a task waits for its slot in place.
 PUT_BACK_LIMIT_SECONDS = 5 * 60
+# The delay grows with the time spent put back (a quarter of it) up to this, and
+# is jittered, so a backlog of waiting tasks does not all come back at once.
+PUT_BACK_DELAY_MAX_SECONDS = 60
+# Pseudo host that counts the tasks waiting in place on ``remote``. Its default
+# limit (``DEFAULT_HOST_LIMIT``, 2) equals the ingest worker's processes beyond
+# the OCR host's limit (``INGEST_WORKER_EXTRA_PROCESSES``), so OCR always keeps
+# its own processes however many tasks are overdue.
+_WAITERS_HOST = "remote-waiters"
 
 _QUEUES = ("ai", REMOTE_QUEUE)
 
@@ -99,6 +109,16 @@ def _current_queue(task: Any) -> str | None:
     return queue if queue in _QUEUES else None
 
 
+def put_back_delay(since: float | None, now: float) -> int:
+    """Seconds until a put-back task asks again: 15 s at first, growing to
+    ``PUT_BACK_DELAY_MAX_SECONDS``, jittered by up to a quarter."""
+    elapsed = 0.0 if since is None else max(0.0, now - since)
+    base = min(PUT_BACK_DELAY_MAX_SECONDS, PUT_BACK_DELAY_SECONDS + elapsed / 4)
+    return min(
+        PUT_BACK_DELAY_MAX_SECONDS, max(1, round(base * random.uniform(0.75, 1.25)))
+    )
+
+
 def _kwargs(since: float | None) -> dict[str, float]:
     return {} if since is None else {PUT_BACK_KEY: since}
 
@@ -135,24 +155,27 @@ def admitted(
     if host is None or _current_queue(task) != REMOTE_QUEUE:
         yield True
         return
-    with task_slot(host) as got:
-        if got:
-            yield True
+    with contextlib.ExitStack() as stack:
+        if not stack.enter_context(task_slot(host)):
+            now = time.time()
+            # Overdue: wait in place, but only as many tasks at once as the
+            # ingest worker has processes beyond the OCR host's limit; the
+            # others keep being put back.
+            if (
+                since is not None
+                and now - since >= PUT_BACK_LIMIT_SECONDS
+                and stack.enter_context(task_slot(_WAITERS_HOST))
+            ):
+                yield True
+                return
+            delay = put_back_delay(since, now)
+            task.apply_async(
+                args=args,
+                kwargs=_kwargs(since if since is not None else now),
+                queue=REMOTE_QUEUE,
+                countdown=delay,
+            )
+            logger.info("%s: %s is full, put back for %ds", task.name, host, delay)
+            yield False
             return
-        now = time.time()
-        if since is not None and now - since >= PUT_BACK_LIMIT_SECONDS:
-            yield True
-            return
-        task.apply_async(
-            args=args,
-            kwargs=_kwargs(since if since is not None else now),
-            queue=REMOTE_QUEUE,
-            countdown=PUT_BACK_DELAY_SECONDS,
-        )
-        logger.info(
-            "%s: %s is full, put back for %ds",
-            task.name,
-            host,
-            PUT_BACK_DELAY_SECONDS,
-        )
-        yield False
+        yield True

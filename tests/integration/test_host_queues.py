@@ -492,6 +492,97 @@ def test_after_five_minutes_of_put_backs_the_task_waits_in_place(db_session, hos
         _release(hold)
 
 
+def test_overdue_tasks_wait_in_place_only_up_to_the_spare_processes(db_session, hosts):
+    """Many tasks past the put-back limit must not occupy every ingest process:
+    only INGEST_WORKER_EXTRA_PROCESSES wait in place, the others stay put back."""
+    _setup(
+        db_session,
+        chat=hosts["chat"],
+        embed=hosts["other"],
+        verifier_host=hosts["other"],
+    )
+    rs.set_limit(hosts["other"], 1)
+    hold = _hold_all_slots(hosts["other"], 1)
+    from app.services.ai_config import INGEST_WORKER_EXTRA_PROCESSES
+    from app.tasks.verify import verify_document_task
+
+    task = _on_queue(verify_document_task, REMOTE_QUEUE)
+    waiting = threading.Barrier(INGEST_WORKER_EXTRA_PROCESSES + 1)
+    release = threading.Event()
+    statuses: list[str] = []
+
+    def _run_in_thread(i):
+        _on_queue(task, REMOTE_QUEUE)  # the request stack is per thread
+        try:
+            statuses.append(task.run(i, put_back_since=since)["status"])
+        finally:
+            task.pop_request()
+
+    def _verify(*_a, **_kw):
+        waiting.wait(timeout=10)
+        release.wait(timeout=10)
+        return MagicMock(called=True, failed=False, recorded=0)
+
+    since = time.time() - host_routing.PUT_BACK_LIMIT_SECONDS - 1
+    try:
+        with (
+            patch.object(task, "apply_async") as resend,
+            patch("app.services.intelligence.verifier.verify_document", _verify),
+        ):
+            threads = [
+                threading.Thread(target=_run_in_thread, args=(i,))
+                for i in range(INGEST_WORKER_EXTRA_PROCESSES)
+            ]
+            for t in threads:
+                t.start()
+            waiting.wait(timeout=10)  # all spare processes are in place
+            # One more overdue task: put back again, no wait.
+            assert task.run(99, put_back_since=since)["status"] == "put_back"
+            kwargs = resend.call_args.kwargs
+            assert kwargs["kwargs"] == {"put_back_since": since}
+            assert kwargs["queue"] == REMOTE_QUEUE
+            release.set()
+            for t in threads:
+                t.join(timeout=10)
+        assert statuses == ["done"] * INGEST_WORKER_EXTRA_PROCESSES
+    finally:
+        release.set()
+        task.pop_request()
+        _release(hold)
+
+
+def test_put_back_delay_grows_with_the_wait_and_is_capped():
+    now = time.time()
+    first = [host_routing.put_back_delay(None, now) for _ in range(50)]
+    assert all(11 <= d <= 19 for d in first)
+    assert len(set(first)) > 1  # jittered
+    late = [host_routing.put_back_delay(now - 280, now) for _ in range(50)]
+    assert all(
+        min(late) >= 60 * 0.75 - 1 and d <= host_routing.PUT_BACK_DELAY_MAX_SECONDS
+        for d in late
+    )
+
+
+def test_a_full_host_puts_the_bulk_reindex_back_without_a_request(db_session, hosts):
+    _setup(db_session, chat=hosts["chat"], embed=hosts["other"])
+    rs.set_limit(hosts["other"], 1)
+    hold = _hold_all_slots(hosts["other"], 1)
+    from app.tasks.generate_embedding import reindex_all_embeddings_task
+
+    task = _on_queue(reindex_all_embeddings_task, REMOTE_QUEUE)
+    try:
+        with (
+            patch.object(task, "apply_async") as resend,
+            patch("app.services.embeddings.reindex_all_docs") as run,
+        ):
+            assert task.run()["status"] == "put_back"
+        resend.assert_called_once()
+        run.assert_not_called()
+    finally:
+        task.pop_request()
+        _release(hold)
+
+
 def test_on_ai_a_full_host_makes_the_task_wait_in_place(db_session, hosts):
     host = hosts["chat"]
     _setup(db_session, chat=host, embed=host, verifier_host=host)
@@ -578,7 +669,15 @@ def test_a_put_back_task_keeps_its_claim_and_its_marker(db_session, hosts, task_
         db_session.expire_all()
         stage = stages_dict(db_session.get(Document, task_doc.id))["embeddings"]
         assert stage["status"] == StageStatus.RUNNING.value  # still claimed
-        assert not stage.get("started_at")  # shown as waiting
+        # Dated, so the recovery sweep's min-age gate covers the wait.
+        assert stage.get("started_at")
+        from app.services.pipeline_status import recover_orphaned_running_stages
+
+        stats = recover_orphaned_running_stages(db_session)
+        assert stats["stages_reset"] == 0
+        db_session.expire_all()
+        stage = stages_dict(db_session.get(Document, task_doc.id))["embeddings"]
+        assert stage["status"] == StageStatus.RUNNING.value
         doc = db_session.get(Document, task_doc.id)
         assert doc.meta["verification_queued_for"] == "2026-03-02T00:00:00+00:00"
 
@@ -699,6 +798,53 @@ def test_the_verifier_gate_is_checked_again_after_a_put_back_or_a_move(
             patch.object(verifier, "_call") as call,
         ):
             out = verify_document_task.run(task_doc.id, put_back_since=time.time() - 20)
+    finally:
+        verify_document_task.pop_request()
+    assert out["status"] == "skipped"
+    stream.assert_not_called()
+    call.assert_not_called()
+
+
+def test_the_verifier_gate_is_checked_again_after_a_move(db_session, hosts, task_doc):
+    """Started on ai, the verifier moved to another host (resent to remote), then
+    was switched off: the resent task makes no request."""
+    from app.tasks.verify import verify_document_task
+
+    _setup(
+        db_session,
+        chat=hosts["chat"],
+        embed=hosts["chat"],
+        verifier_host=hosts["other"],
+    )
+    _on_queue(verify_document_task, "ai")
+    try:
+        with patch.object(verify_document_task, "apply_async") as resend:
+            assert verify_document_task.run(task_doc.id)["status"] == "moved"
+        assert resend.call_args.kwargs["queue"] == REMOTE_QUEUE
+    finally:
+        verify_document_task.pop_request()
+
+    ai_config.save_verifier_settings(
+        db_session,
+        VerifierSettings(
+            enabled=False,
+            instance_id="i_ver",
+            model="vm",
+            groups=ai_config.VERIFIER_GROUPS,
+            all_cases=True,
+            case_ids=(),
+        ),
+    )
+    _on_queue(verify_document_task, REMOTE_QUEUE)
+    try:
+        with (
+            patch.object(verifier, "_stream") as stream,
+            patch.object(verifier, "_call") as call,
+        ):
+            out = verify_document_task.run(
+                task_doc.id,
+                put_back_since=resend.call_args.kwargs["kwargs"].get("put_back_since"),
+            )
     finally:
         verify_document_task.pop_request()
     assert out["status"] == "skipped"
