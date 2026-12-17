@@ -13,6 +13,7 @@ from celery.signals import (
     worker_init,
     worker_process_init,
 )
+from kombu.utils.scheduling import priority_cycle
 
 
 def _suppress_httpx_noise(logger, **kwargs):
@@ -129,6 +130,37 @@ MAINTENANCE_TASKS = (
     "app.tasks.thread_open_scan.thread_open_scan_task",
 )
 
+# Work a person is waiting for (the split review polls until its task is done).
+# No worker of its own: the ingest and ai workers both consume it first, so
+# whichever has a free slot next takes the job.
+INTERACTIVE_QUEUE = "interactive"
+INTERACTIVE_TASKS = (
+    "app.tasks.prepare_slicing.prepare_document_slicing_task",
+    "app.tasks.prepare_slicing.prepare_slicing_task",
+)
+
+# Every task queue, the one a worker takes from first at the front. The -Q lists
+# (Makefile, docker/, the compose examples) are written in the same order.
+TASK_QUEUES = (INTERACTIVE_QUEUE, MAINTENANCE_QUEUE, "ingest", "ai")
+
+
+class QueuePriorityCycle(priority_cycle):
+    """A worker asks Redis for its queues in ``TASK_QUEUES`` order.
+
+    kombu's own "priority" strategy does not keep the -Q order: the Redis
+    transport hands the queue names over as a set, so their order changes with
+    each process's hash seed.
+    """
+
+    def consume(self, n):
+        def rank(queue: str) -> int:
+            return (
+                TASK_QUEUES.index(queue) if queue in TASK_QUEUES else len(TASK_QUEUES)
+            )
+
+        return sorted(self.items, key=rank)[:n]
+
+
 celery_app.conf.beat_schedule = {
     "sync-gmail-every-5-minutes": {
         "task": "app.tasks.gmail_sync.sync_gmail_incremental",
@@ -187,6 +219,8 @@ celery_app.conf.update(
     # relationship if either was ever tuned independently.
     broker_transport_options={
         "visibility_timeout": CELERY_BROKER_VISIBILITY_TIMEOUT,
+        # Strict order between queues; the default is round robin.
+        "queue_order_strategy": QueuePriorityCycle,
     },
     task_always_eager=os.getenv("CELERY_TASK_ALWAYS_EAGER", "false").lower() == "true",
     # Propagate exceptions from eagerly-executed tasks so cascade failures are
@@ -194,7 +228,7 @@ celery_app.conf.update(
     # when task_always_eager is False.
     task_eager_propagates=os.getenv("CELERY_TASK_ALWAYS_EAGER", "false").lower()
     == "true",
-    # Three-queue split: heavy Docling/Tesseract OCR is pinned to the `ingest`
+    # Queue split: heavy Docling/Tesseract OCR is pinned to the `ingest`
     # queue (concurrency UI-controlled, default 4 — see get_ocr_concurrency /
     # app/services/ocr_slots.py for the matching per-page semaphore),
     # everything else (LLM calls, embeddings, light I/O) lands on `ai`
@@ -203,11 +237,14 @@ celery_app.conf.update(
     # starts 3 — see get_worker_concurrency). The periodic recovery sweep and
     # other short DB-only housekeeping run on `maintenance`, on a worker of
     # their own: the sweep is what catches a worker stuck on a long model_gate
-    # wait, so it must never queue behind one (#144).
+    # wait, so it must never queue behind one (#144). `interactive` is consumed
+    # by the ingest and ai workers ahead of their own queue (see above), so a
+    # split someone is waiting for does not sit behind queued analyses.
     task_default_queue="ai",
     task_routes={
         "app.tasks.document_processing.process_document_task": {"queue": "ingest"},
         **{name: {"queue": MAINTENANCE_QUEUE} for name in MAINTENANCE_TASKS},
+        **{name: {"queue": INTERACTIVE_QUEUE} for name in INTERACTIVE_TASKS},
     },
 )
 

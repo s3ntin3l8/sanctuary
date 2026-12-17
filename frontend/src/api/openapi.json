@@ -9359,12 +9359,17 @@
             "title": "Ingest",
             "type": "integer"
           },
+          "interactive": {
+            "title": "Interactive",
+            "type": "integer"
+          },
           "maintenance": {
             "title": "Maintenance",
             "type": "integer"
           }
         },
         "required": [
+          "interactive",
           "ingest",
           "ai",
           "maintenance"
