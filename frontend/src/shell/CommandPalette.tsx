@@ -5,6 +5,7 @@ import { useSearch } from '../api/shell'
 import { Button } from '../ui/Button'
 import { useOverlay } from '../ui/useOverlay'
 import { leaveTo } from '../navigation'
+import { formatBundleNumber, formatDocNumber, pluralize } from '../format'
 import { useThemeControl } from '../theme'
 import { Icon } from '../ui/Icon'
 
@@ -89,17 +90,37 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
     }
     const data = waiting || results.isPlaceholderData || results.error ? undefined : results.data
     if (!data) return []
+    const documents: Group = {
+      label: 'Documents',
+      items: data.documents.map((d) => ({
+        key: `doc-${d.id}`,
+        icon: 'description',
+        title: d.title,
+        sub: [
+          formatDocNumber(d.id),
+          d.triage_key && d.batch_id != null ? formatBundleNumber(d.batch_id) : null,
+          d.case_id ?? 'Triage',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        run: () => go(`/document/${d.id}`, true),
+      })),
+    }
+    const bundles: Group = {
+      label: 'Bundles',
+      items: data.bundles.map((b) => ({
+        key: `bundle-${b.batch_id}`,
+        icon: 'inbox',
+        title: b.title,
+        sub: `${formatBundleNumber(b.batch_id)} · ${pluralize(b.doc_count, 'document')}`,
+        run: () => go(`/triage?bundle=${encodeURIComponent(b.key)}`, true),
+      })),
+    }
+    const bundleFirst = /^\s*ib-/i.test(term)
     return [
-      {
-        label: 'Documents',
-        items: data.documents.map((d) => ({
-          key: `doc-${d.id}`,
-          icon: 'description',
-          title: d.title,
-          sub: d.case_id ?? 'Triage',
-          run: () => go(`/document/${d.id}`, true),
-        })),
-      },
+      ...(bundleFirst ? [bundles] : []),
+      documents,
+      ...(bundleFirst ? [] : [bundles]),
       {
         label: 'Cases',
         items: data.cases.map((c) => ({
@@ -177,7 +198,7 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
                 else if (term.length >= 2) go(`/search?q=${encodeURIComponent(term)}`, true)
               }
             }}
-            placeholder="Search cases, documents, contacts…"
+            placeholder="Search cases, documents, contacts, or d-126…"
             aria-label="Search"
             className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-muted2"
           />
@@ -234,7 +255,9 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
                     <Icon name={item.icon} size={16} className="text-muted" />
                     <span className="min-w-0 flex-1 truncate text-[13px]">{item.title}</span>
                     {item.sub && (
-                      <span className="truncate font-mono text-[10px] text-muted">{item.sub}</span>
+                      <span className="shrink-0 font-mono text-[10px] whitespace-nowrap text-muted">
+                        {item.sub}
+                      </span>
                     )}
                   </button>
                 )

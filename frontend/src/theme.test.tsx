@@ -109,7 +109,7 @@ function stubShell(theme: 'system' | 'dark' | 'light') {
     'GET /api/v1/notifications': { body: notificationsView },
     'GET /api/v1/worker-queue': { body: emptyQueue },
     'GET /api/v1/search': {
-      body: { documents: [], cases: [], contacts: [], total: 0 },
+      body: { documents: [], bundles: [], cases: [], contacts: [], total: 0 },
     },
     'PUT /api/v1/settings/appearance/theme': {
       body: {

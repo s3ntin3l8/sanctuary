@@ -11,6 +11,7 @@ workers (which operate without a user) always see every row.
 
 from __future__ import annotations
 
+from sqlalchemy import ColumnElement, or_
 from sqlalchemy.orm import Session
 
 from app.models.database import Case, CaseShare, ClaimEvidence, Document, User
@@ -57,6 +58,22 @@ def can_see_object(
             user is not None and owner_id is not None and owner_id == user.id
         )
     return visible is None or case_id in visible
+
+
+def visible_document_filter(
+    user: User | None, visible: set[str] | None
+) -> ColumnElement[bool] | None:
+    """SQL form of `can_see_object` for ``Document`` rows (None = no restriction)."""
+    if is_admin(user):
+        return None
+    untriaged = or_(Document.case_id.is_(None), Document.case_id == "_TRIAGE")
+    own = untriaged & (Document.owner_id == user.id) if user is not None else None
+    cases = None if visible is None else Document.case_id.in_(visible)
+    if cases is None:
+        # Unrestricted case visibility but not an admin: only untriaged rows
+        # are limited to their owner.
+        return ~untriaged | own if own is not None else ~untriaged
+    return cases | own if own is not None else cases
 
 
 def editable_case_ids(db: Session, user: User | None) -> set[str] | None:

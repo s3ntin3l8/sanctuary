@@ -261,19 +261,13 @@ async def generate_embedding(doc_id: int):
         db.close()
 
 
-def nearest_chunks(query_text: str, db, *, k: int) -> list[dict]:
-    """Return up to `k` chunk hits ranked by vector similarity, closest first.
-
-    Each hit is {chunk_id, document_id, chunk_index, text, distance}.
-    Synchronous, best-effort: returns ``[]`` on provider-down or a pgvector
-    query failure so callers can fall back gracefully. Dim-mismatch and
-    empty-result are handled by explicit early returns below, not this
-    fallback. Any other exception is an unexpected bug and propagates.
-    """
+def embed_query(query_text: str, db) -> list[float] | None:
+    """Embed a search query; ``None`` when empty, the provider is down or the
+    vector width does not match the index. Unexpected errors propagate."""
     from app.core.async_utils import run_async
 
     if not query_text:
-        return []
+        return None
     try:
         embed_provider.reload_from_db(db)
         cfg = get_embed_config(db)
@@ -290,37 +284,68 @@ def nearest_chunks(query_text: str, db, *, k: int) -> list[dict]:
             data.get("data", [{}])[0].get("embedding") if data.get("data") else None
         )
         if not embedding or len(embedding) != cfg.embed_dim:
-            return []
-
-        distance = DocumentChunk.embedding.l2_distance(embedding)
-        rows = (
-            db.query(
-                DocumentChunk.id,
-                DocumentChunk.document_id,
-                DocumentChunk.chunk_index,
-                DocumentChunk.text,
-                distance.label("distance"),
-            )
-            .filter(DocumentChunk.embedding.isnot(None))
-            .order_by(distance)
-            .limit(k)
-            .all()
-        )
-        return [
-            {
-                "chunk_id": row.id,
-                "document_id": row.document_id,
-                "chunk_index": row.chunk_index,
-                "text": row.text,
-                "distance": row.distance,
-            }
-            for row in rows
-        ]
+            return None
+        return embedding
     except (httpx.HTTPError, RuntimeError, OperationalError) as e:
         # RuntimeError: detect_provider / get_embedding_params raise this when
         # no AI endpoint responds — see ai_provider.py.
-        logger.warning("nearest_chunks unavailable: %s", describe_exception(e))
+        logger.warning("embed_query unavailable: %s", describe_exception(e))
+        return None
+
+
+def knn_chunks(
+    db, embedding: list[float], *, k: int, document_filter=None
+) -> list[dict]:
+    """Up to `k` chunk hits nearest to `embedding`, closest first.
+
+    ``document_filter`` is an SQL condition on ``Document`` (e.g. the rows a
+    caller may see); hits of other documents are never returned.
+
+    Each hit is {chunk_id, document_id, chunk_index, text, distance}. ``[]``
+    on a pgvector query failure.
+    """
+    try:
+        distance = DocumentChunk.embedding.l2_distance(embedding)
+        query = db.query(
+            DocumentChunk.id,
+            DocumentChunk.document_id,
+            DocumentChunk.chunk_index,
+            DocumentChunk.text,
+            distance.label("distance"),
+        ).filter(DocumentChunk.embedding.isnot(None))
+        if document_filter is not None:
+            query = query.join(
+                Document, Document.id == DocumentChunk.document_id
+            ).filter(document_filter)
+        rows = query.order_by(distance).limit(k).all()
+    except OperationalError as e:
+        logger.warning("knn_chunks unavailable: %s", describe_exception(e))
         return []
+    return [
+        {
+            "chunk_id": row.id,
+            "document_id": row.document_id,
+            "chunk_index": row.chunk_index,
+            "text": row.text,
+            "distance": row.distance,
+        }
+        for row in rows
+    ]
+
+
+def nearest_chunks(query_text: str, db, *, k: int) -> list[dict]:
+    """Return up to `k` chunk hits ranked by vector similarity, closest first.
+
+    Each hit is {chunk_id, document_id, chunk_index, text, distance}.
+    Synchronous, best-effort: returns ``[]`` on provider-down or a pgvector
+    query failure so callers can fall back gracefully. Dim-mismatch and
+    empty-result are handled by explicit early returns, not this fallback.
+    Any other exception is an unexpected bug and propagates.
+    """
+    embedding = embed_query(query_text, db)
+    if embedding is None:
+        return []
+    return knn_chunks(db, embedding, k=k)
 
 
 def nearest_document_ids(query_text: str, db, *, k: int) -> list[int]:

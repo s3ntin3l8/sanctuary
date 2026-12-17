@@ -10582,6 +10582,34 @@
         "title": "RoleUpdateResult",
         "type": "object"
       },
+      "SearchBundle": {
+        "properties": {
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "integer"
+          },
+          "doc_count": {
+            "title": "Doc Count",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "batch_id",
+          "key",
+          "title",
+          "doc_count"
+        ],
+        "title": "SearchBundle",
+        "type": "object"
+      },
       "SearchCase": {
         "properties": {
           "id": {
@@ -10619,6 +10647,17 @@
       },
       "SearchDocument": {
         "properties": {
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
+          },
           "case_id": {
             "anyOf": [
               {
@@ -10637,6 +10676,17 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "triage_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triage Key"
           }
         },
         "required": [
@@ -10649,6 +10699,13 @@
       },
       "SearchResults": {
         "properties": {
+          "bundles": {
+            "items": {
+              "$ref": "#/components/schemas/SearchBundle"
+            },
+            "title": "Bundles",
+            "type": "array"
+          },
           "cases": {
             "items": {
               "$ref": "#/components/schemas/SearchCase"
@@ -10677,6 +10734,7 @@
         },
         "required": [
           "documents",
+          "bundles",
           "cases",
           "contacts",
           "total"

@@ -277,6 +277,43 @@ def triage_keys(db: Session, doc_ids: list[int], owner_id: int) -> dict[int, str
     return {doc_id: _bundle_key(doc_id, batch_id) for doc_id, batch_id in rows}
 
 
+def triage_bundle_for_batch(
+    db: Session, batch_id: int, owner_id: int
+) -> tuple[str, str, int] | None:
+    """(key, title, document count) of a batch that is in this user's triage
+    feed, else None. The title is the batch subject, else its first document's."""
+    docs = (
+        db.query(Document.title, IngestBatch.subject)
+        .join(IngestBatch, Document.ingest_batch_id == IngestBatch.id)
+        .filter(
+            IngestBatch.id == batch_id,
+            Document.owner_id == owner_id,
+            _in_triage_feed(),
+        )
+        .order_by(Document.id)
+        .all()
+    )
+    if docs:
+        return _bundle_key(0, batch_id), docs[0][1] or docs[0][0], len(docs)
+    # A mail whose parts are all dismissed or unread still waits in the feed
+    # as a source-only bundle (see `_build_bundles`).
+    source_only = (
+        db.query(IngestBatch.subject)
+        .filter(
+            IngestBatch.id == batch_id,
+            IngestBatch.owner_id == owner_id,
+            IngestBatch.status == IngestBatchStatus.OPEN,
+            IngestBatch.email_sources.isnot(None),
+            IngestBatch.source_review_acknowledged.is_(False),
+            ~IngestBatch.documents.any(Document.status != DocumentStatus.DISMISSED),
+        )
+        .first()
+    )
+    if source_only is None:
+        return None
+    return f"batch-{batch_id}", source_only[0] or "", 0
+
+
 def _build_bundles(
     db: Session, include_sub_groups: bool = True, owner_id: int | None = None
 ) -> dict[str, BundleView]:
