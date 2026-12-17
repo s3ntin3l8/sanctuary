@@ -625,6 +625,8 @@ def _build_params(
     effective_options: dict = {
         **(options or {}),
         "stop": _LOOP_STOP_SEQS,
+        # Anthropic only: the stage's fixed instructions are cached.
+        "_cache_system": True,
     }
     if suppress_thinking:
         effective_options["_enable_thinking"] = False

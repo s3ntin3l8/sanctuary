@@ -460,6 +460,7 @@ class AIProvider:
         #   _response_schema         — JSON schema for grammar-constrained output
         #   _schema_name             — human-readable name for the OpenAI strict-mode envelope
         #   _include_user_context    — handled above; stripped before forwarding
+        #   _cache_system            — Anthropic only: cache the system prompt
         enable_thinking = options.get("_enable_thinking", True) if options else True
         response_schema = options.get("_response_schema") if options else None
         schema_name = options.get("_schema_name", "response") if options else "response"
@@ -482,7 +483,20 @@ class AIProvider:
                 "messages": [{"role": "user", "content": prompt}],
             }
             if system_prompt:
-                a_body["system"] = system_prompt
+                if options and options.get("_cache_system"):
+                    # One text block with a cache breakpoint: the fixed
+                    # instructions of a stage are read from the cache by the
+                    # next call within five minutes. The user prompt (the
+                    # document) differs every call and gets no marker.
+                    a_body["system"] = [
+                        {
+                            "type": "text",
+                            "text": system_prompt,
+                            "cache_control": {"type": "ephemeral"},
+                        }
+                    ]
+                else:
+                    a_body["system"] = system_prompt
             # Whitespace-only stop sequences are a 400.
             stops = [x for x in (options or {}).get("stop") or [] if x.strip()]
             if stops:

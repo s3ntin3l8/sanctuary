@@ -1036,3 +1036,69 @@ def test_parse_stream_line_openai_cached_tokens():
     result = p.parse_stream_line(line, ProviderType.LMSTUDIO)
     assert result["usage"]["prompt_tokens"] == 100
     assert result["usage"]["cache_read_tokens"] == 40
+
+
+# ---------------------------------------------------------------------------
+# `_cache_system`: prompt caching of the system prompt (Anthropic only)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_anthropic_cache_system_sends_one_cached_text_block():
+    p = _anthropic_provider()
+    params = await p.get_generate_params(
+        "claude-sonnet-5-5",
+        "doc",
+        system_prompt="Be brief",
+        options={"_cache_system": True},
+    )
+    assert params["json"]["system"] == [
+        {"type": "text", "text": "Be brief", "cache_control": {"type": "ephemeral"}}
+    ]
+    # The user prompt (the document) carries no marker.
+    assert params["json"]["messages"] == [{"role": "user", "content": "doc"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_anthropic_without_cache_system_keeps_plain_string():
+    p = _anthropic_provider()
+    for options in (None, {}, {"_cache_system": False}):
+        params = await p.get_generate_params(
+            "claude-sonnet-5-5", "doc", system_prompt="Be brief", options=options
+        )
+        assert params["json"]["system"] == "Be brief"
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_anthropic_cache_system_without_system_prompt_sends_none():
+    p = _anthropic_provider()
+    params = await p.get_generate_params(
+        "claude-sonnet-5-5", "doc", options={"_cache_system": True}
+    )
+    assert "system" not in params["json"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("provider", "base_url"),
+    [
+        ("ollama", "http://localhost:11434"),
+        ("lmstudio", "http://localhost:1234"),
+        ("lmstudio", "https://api.openai.com"),
+    ],
+)
+async def test_cache_system_never_reaches_other_providers(provider, base_url):
+    p = AIProvider()
+    p.provider = provider
+    p.base_url = base_url
+    plain = await p.get_generate_params("m", "Hello", system_prompt="Be brief")
+    flagged = await p.get_generate_params(
+        "m", "Hello", system_prompt="Be brief", options={"_cache_system": True}
+    )
+    assert flagged == plain
+    assert "cache_control" not in json.dumps(flagged["json"])
+    assert "_cache_system" not in json.dumps(flagged["json"])

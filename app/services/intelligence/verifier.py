@@ -544,6 +544,7 @@ def _call(
                     stream=True,
                     options={
                         **VERIFIER_OPTIONS,
+                        "_cache_system": True,
                         "_response_schema": VerifierFindings.model_json_schema(),
                         "_schema_name": "VerifierFindings",
                     },
