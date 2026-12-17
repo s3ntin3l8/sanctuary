@@ -580,7 +580,7 @@ def test_repeated_agreement_is_one_row(db_session, sample_case, fake_api):
         }
     ]
     verifier.verify_document(db_session, doc.id)
-    verifier.verify_document(db_session, doc.id)
+    verifier.verify_document(db_session, doc.id, force=True)
     (finding,) = _findings(db_session)
     assert finding.verdict == ReviewVerdict.AGREE
     assert finding.status == ReviewFindingStatus.NOTED
@@ -1311,20 +1311,6 @@ def test_findings_close_even_when_nothing_is_left_to_offer(
 
 
 # --- An unchanged request is not sent again ---------------------------------------
-
-
-def _agree_claim(fake_api, claim: Claim) -> None:
-    fake_api.findings = [
-        {
-            "target_kind": "claim",
-            "target_id": claim.id,
-            "field": "text",
-            "verdict": "agree",
-            "proposed_value": None,
-            "rationale": "The decision says so.",
-            "cited_excerpt": None,
-        }
-    ]
 
 
 def test_verifying_a_case_twice_sends_each_document_once(
