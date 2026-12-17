@@ -3,7 +3,7 @@
 import pytest
 
 from app.models.database import Document, LegalCost
-from app.models.enums import CostStatus, DocumentRole
+from app.models.enums import CostCategory, CostStatus, DocumentRole
 from app.services.cost_service import (
     materialize_cost_signal,
     remove_cost,
@@ -194,7 +194,6 @@ def test_prompt_names_payer_and_announcements():
 
 @pytest.mark.unit
 def test_reenrich_keeps_user_corrected_amounts(db_session, sample_case):
-    from app.models.enums import CostCategory
     from app.services.cost_service import update_cost
 
     doc = _doc(db_session, sample_case)
@@ -209,13 +208,27 @@ def test_reenrich_keeps_user_corrected_amounts(db_session, sample_case):
         },
     )
     db_session.commit()
-    edited = (row.amount_net, row.amount_gross, row.vat_rate, row.category)
+    edited = (
+        row.amount_net,
+        row.amount_gross,
+        row.vat_rate,
+        row.category,
+        row.advance_for,
+    )
 
-    again = materialize_cost_signal(doc, SIGNAL, db_session)
+    again = materialize_cost_signal(
+        doc, {**SIGNAL, "kind": "invoice_lawyer"}, db_session
+    )
     db_session.commit()
 
     assert again is row
-    assert (row.amount_net, row.amount_gross, row.vat_rate, row.category) == edited
+    assert (
+        row.amount_net,
+        row.amount_gross,
+        row.vat_rate,
+        row.category,
+        row.advance_for,
+    ) == edited
     assert row.amount_net == 100.0
     assert row.category == CostCategory.SACHVERSTAENDIGER
 
@@ -226,8 +239,14 @@ def test_reenrich_updates_untouched_row(db_session, sample_case):
     row = materialize_cost_signal(doc, SIGNAL, db_session)
     db_session.commit()
 
-    materialize_cost_signal(doc, {**SIGNAL, "amount": 4000.0}, db_session)
+    materialize_cost_signal(
+        doc, {**SIGNAL, "kind": "invoice_lawyer", "amount": 4000.0}, db_session
+    )
     db_session.commit()
 
     assert row.amount_gross == 4000.0
+    assert row.amount_net == round(4000.0 / 1.19, 2)
+    assert row.vat_rate == 0.19
+    assert row.category == CostCategory.ANWALTSKOSTEN
+    assert row.advance_for is None
     assert len(_rows(db_session)) == 1
