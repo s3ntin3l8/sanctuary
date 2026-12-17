@@ -604,8 +604,8 @@ test('ai: the Hosts card follows endpoint, engine and verifier saves without a r
     const addRole = (host: string, role: Schemas['AiHost']['roles'][number]) =>
       byHost.set(host, [...(byHost.get(host) ?? []), role])
     addRole(hostOf('inst_a'), 'chat')
-    addRole(hostOf('inst_a'), 'embed')
     if (server.engine === 'chandra') addRole(hostOf('inst_b'), 'ocr')
+    addRole(hostOf('inst_a'), 'embed')
     if (server.verifier) addRole(hostOf('inst_b'), 'verifier')
     return [...byHost].map(([host, roles]) => ({ host, roles, limit: 2 }))
   }
@@ -672,7 +672,7 @@ test('ai: the Hosts card follows endpoint, engine and verifier saves without a r
   await user.clear(url)
   await user.type(url, 'http://127.0.0.1:1234')
   await user.click(within(dialog).getByRole('button', { name: 'Save' }))
-  expect(await hostField(/^localhost · Chat, Embeddings, OCR · Parallel/)).toBeVisible()
+  expect(await hostField(/^localhost · Chat, OCR, Embeddings · Parallel/)).toBeVisible()
   expect(screen.queryByLabelText(/^gpu-box\.lan/)).not.toBeInTheDocument()
 
   // The verifier moves to another host; point inst_b back out so a new row can appear.
@@ -680,7 +680,7 @@ test('ai: the Hosts card follows endpoint, engine and verifier saves without a r
 
   // (b) dropping Chandra removes the OCR role from the host.
   await user.click(screen.getByLabelText(/^Docling \+ Tesseract/))
-  await waitFor(() => expect(screen.queryByLabelText(/Chat, Embeddings, OCR ·/)).toBeNull())
+  await waitFor(() => expect(screen.queryByLabelText(/Chat, OCR, Embeddings ·/)).toBeNull())
   expect(await hostField(/^localhost · Chat, Embeddings · Parallel/)).toBeVisible()
 
   // (c) switching the verifier on adds the verifier's host.
