@@ -550,7 +550,12 @@ def _settle(
             finding_id,
             describe_exception(exc),
         )
-        reason = "It could not be applied (see the server log)."
+        # The target services commit on their own, so the rollback below
+        # may not undo everything.
+        reason = (
+            "It failed (see the server log). The change may be partly applied: "
+            "check the item before trying again."
+        )
     else:
         audit_service.record(
             db,

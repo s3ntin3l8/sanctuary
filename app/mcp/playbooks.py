@@ -15,8 +15,8 @@ _WRITE_ACTIONS = (
     "update_action_item and create_relationship, and record second "
     "opinions on the AI's output with review_output. To let the user "
     "settle a pending disagreement now, call resolve_review_finding, or "
-    "resolve_review_findings for several similar ones (same kind, field and "
-    "verdict): it asks the user in a form, you cannot answer it for them."
+    "resolve_review_findings for several similar ones (same case, kind, field "
+    "and verdict): it asks the user in a form, you cannot answer it for them."
 )
 WRITE_HINT = "This token can write, so after the user agrees you may " + _WRITE_ACTIONS
 READ_ONLY_HINT = (
