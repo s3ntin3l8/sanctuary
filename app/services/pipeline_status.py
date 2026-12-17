@@ -659,6 +659,7 @@ _RESET_SETS: dict = {
     "attempt": None,
     "max_attempts": None,
     "next_at": None,
+    "put_back_at": None,
     "orphan_resets": 0,  # a user/pipeline retry starts the poison-doc count over
     # The row no longer holds the output those produced.
     "model": None,

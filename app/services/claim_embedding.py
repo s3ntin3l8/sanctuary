@@ -41,7 +41,6 @@ async def embed_text(claim_text: str, cfg: EmbedConfig) -> list[float] | None:
     upsert_claim_embedding additionally records the failure on the Claim row
     via embedding_failed_at."""
     try:
-        params = await embed_provider.get_embedding_params(cfg.embed_model, claim_text)
         # See app/services/embeddings.py — embed family is compat with all in
         # the current policy, so this gate is a fast-path no-op today.
         with model_gate("embed", label="embed:claim"):
@@ -50,6 +49,9 @@ async def embed_text(claim_text: str, cfg: EmbedConfig) -> list[float] | None:
                 request_slot_async(config_host_key(cfg), label="embed:claim"),
                 httpx.AsyncClient(timeout=60.0) as client,
             ):
+                params = await embed_provider.get_embedding_params(
+                    cfg.embed_model, claim_text
+                )
                 response = await client.post(
                     params["url"], json=params["json"], headers=params["headers"]
                 )

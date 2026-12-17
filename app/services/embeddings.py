@@ -91,13 +91,14 @@ def _chunks_to_embed(doc) -> list[str]:
 async def _post_embedding(text: str, cfg, label: str) -> list[float]:
     """One embedding request. Raises httpx.HTTPStatusError on a provider error
     and ValueError on a missing or wrongly-sized vector."""
-    params = await embed_provider.get_embedding_params(cfg.embed_model, text)
     async with track_ai_call_async(label):
-        # The embedding host's request limit, in place like the chat tasks.
+        # The embedding host's request limit, in place like the chat tasks;
+        # provider detection probes the same host, so it counts too.
         async with (
             request_slot_async(config_host_key(cfg), label=label),
             httpx.AsyncClient(timeout=60.0) as client,
         ):
+            params = await embed_provider.get_embedding_params(cfg.embed_model, text)
             response = await client.post(
                 params["url"], json=params["json"], headers=params["headers"]
             )
@@ -276,14 +277,14 @@ def embed_query(query_text: str, db) -> list[float] | None:
     try:
         embed_provider.reload_from_db(db)
         cfg = get_embed_config(db)
-        params = run_async(
-            embed_provider.get_embedding_params(cfg.embed_model, query_text)
-        )
         # A person waits for the answer: counted, never waits for a slot.
         with (
             request_slot(config_host_key(cfg), interactive=True, label="embed:query"),
             httpx.Client(timeout=10.0) as client,
         ):
+            params = run_async(
+                embed_provider.get_embedding_params(cfg.embed_model, query_text)
+            )
             resp = client.post(
                 params["url"], json=params["json"], headers=params["headers"]
             )
