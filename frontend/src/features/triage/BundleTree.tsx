@@ -10,6 +10,41 @@ import { ORIGINATOR_COLOR } from '../documents/DocumentReview'
 import { lacksProceeding, reviewReasonLabel } from '../documents/reviewReasons'
 import { EmailSources } from './EmailSources'
 
+type Doc = TriageBundle['documents'][number]
+type Group = TriageBundle['sub_groups'][number]
+
+/** Cover letter, letter, attachment — the server refuses a deeper bundle. */
+const MAX_LEVELS = 3
+
+/** Where in a row a drag is: above, on, or below it. */
+type DropZone = 'before' | 'onto' | 'after'
+
+/**
+ * The letters of `group` that `docId` may belong to: not itself or one below
+ * it, not the text of a mail, and not so deep that the bundle gets a fourth
+ * level. The server checks the same rules.
+ */
+export function parentTargets(group: Group, docs: Map<number, Doc>, docId: number): number[] {
+  const dragged = docs.get(docId)
+  if (!dragged || dragged.is_email_body) return []
+  const inGroup = group.doc_ids.map((id) => docs.get(id)).filter((d): d is Doc => d !== undefined)
+  const below = new Set<number>([docId])
+  for (let grew = true; grew;) {
+    grew = false
+    for (const d of inGroup) {
+      if (d.parent_id !== null && below.has(d.parent_id) && !below.has(d.id)) {
+        below.add(d.id)
+        grew = true
+      }
+    }
+  }
+  const height =
+    Math.max(...inGroup.filter((d) => below.has(d.id)).map((d) => d.depth)) - dragged.depth + 1
+  return inGroup
+    .filter((d) => !below.has(d.id) && !d.is_email_body && d.depth + 1 + height <= MAX_LEVELS)
+    .map((d) => d.id)
+}
+
 type Props = {
   bundle: TriageBundle
   activeDocId: number | null
@@ -31,6 +66,10 @@ export function BundleTree({ bundle, activeDocId, onSelect, onDocAction, footer 
 
   const [draggedDocId, setDraggedDocId] = useState<number | null>(null)
   const [dropTargetGroupId, setDropTargetGroupId] = useState<string | null>(null)
+  // The row (or the gap beside it) a drop would act on.
+  const [dropHint, setDropHint] = useState<{ id: number; zone: DropZone } | null>(null)
+
+  const targetsFor = (g: Group, docId: number) => parentTargets(g, docsById, docId)
 
   return (
     <div className="flex flex-col">
@@ -136,6 +175,11 @@ export function BundleTree({ bundle, activeDocId, onSelect, onDocAction, footer 
                   const otherGroups = bundle.sub_groups.filter(
                     (x) => x.sub_group_id !== null && x.id !== g.id,
                   )
+                  const parentOptions = targetsFor(g, id)
+                    .filter((pid) => pid !== d.parent_id)
+                    .map((pid) => docsById.get(pid))
+                    .filter((p): p is Doc => p !== undefined)
+                  const hasParentHere = d.parent_id !== null && g.doc_ids.includes(d.parent_id)
                   return (
                     <li
                       key={id}
@@ -148,6 +192,7 @@ export function BundleTree({ bundle, activeDocId, onSelect, onDocAction, footer 
                       onDragEnd={() => {
                         setDraggedDocId(null)
                         setDropTargetGroupId(null)
+                        setDropHint(null)
                       }}
                       onDragOver={(e) => {
                         if (
@@ -158,7 +203,17 @@ export function BundleTree({ bundle, activeDocId, onSelect, onDocAction, footer 
                           e.preventDefault()
                           e.stopPropagation()
                           e.dataTransfer.dropEffect = 'move'
+                          const zone = dropZone(e, targetsFor(g, draggedDocId).includes(id))
+                          if (dropHint?.id !== id || dropHint.zone !== zone)
+                            setDropHint({ id, zone })
                         }
+                      }}
+                      onDragLeave={(e) => {
+                        if (
+                          !e.currentTarget.contains(e.relatedTarget as Node) &&
+                          dropHint?.id === id
+                        )
+                          setDropHint(null)
                       }}
                       onDrop={(e) => {
                         if (
@@ -169,28 +224,39 @@ export function BundleTree({ bundle, activeDocId, onSelect, onDocAction, footer 
                         ) {
                           e.preventDefault()
                           e.stopPropagation()
-                          const reordered = g.doc_ids.filter((x) => x !== draggedDocId)
-                          const targetIdx = reordered.indexOf(id)
-                          // Nothing lands above the heading — it leads the group.
-                          const headingIdx =
-                            headingId === undefined ? -1 : reordered.indexOf(headingId)
-                          const insertAt =
-                            headingIdx >= 0 ? Math.max(targetIdx, headingIdx + 1) : targetIdx
-                          reordered.splice(insertAt, 0, draggedDocId)
-                          run({
-                            batchId,
-                            op: 'order',
-                            subGroupId: g.sub_group_id ?? 0,
-                            docIds: reordered,
-                            leadDocId: g.lead_doc_id,
-                          })
+                          const zone = dropZone(e, targetsFor(g, draggedDocId).includes(id))
+                          if (zone === 'onto') {
+                            run({ batchId, op: 'parent', docId: draggedDocId, parentId: id })
+                          } else {
+                            const reordered = g.doc_ids.filter((x) => x !== draggedDocId)
+                            const targetIdx = reordered.indexOf(id) + (zone === 'after' ? 1 : 0)
+                            // Nothing lands above the heading — it leads the group.
+                            const headingIdx =
+                              headingId === undefined ? -1 : reordered.indexOf(headingId)
+                            const insertAt =
+                              headingIdx >= 0 ? Math.max(targetIdx, headingIdx + 1) : targetIdx
+                            reordered.splice(insertAt, 0, draggedDocId)
+                            run({
+                              batchId,
+                              op: 'order',
+                              subGroupId: g.sub_group_id ?? 0,
+                              docIds: reordered,
+                              leadDocId: g.lead_doc_id,
+                            })
+                          }
                           setDraggedDocId(null)
                           setDropTargetGroupId(null)
+                          setDropHint(null)
                         }
                       }}
                       className={`group/doc flex items-center gap-1 pr-2 transition-opacity ${
                         draggedDocId === id ? 'opacity-40' : ''
-                      } ${activeDocId === id ? 'bg-accent/10' : 'hover:bg-accent/5'}`}
+                      } ${activeDocId === id ? 'bg-accent/10' : 'hover:bg-accent/5'} ${
+                        dropHint?.id === id && draggedDocId !== null
+                          ? DROP_CLASS[dropHint.zone]
+                          : ''
+                      }`}
+                      data-drop={dropHint?.id === id ? dropHint.zone : undefined}
                     >
                       <button
                         type="button"
@@ -270,23 +336,34 @@ export function BundleTree({ bundle, activeDocId, onSelect, onDocAction, footer 
                         </span>
                       </button>
                       {batchId !== null &&
-                        bundle.has_manual_groups &&
-                        otherGroups.length > 0 &&
-                        !isHeading && (
+                        !isHeading &&
+                        (otherGroups.length > 0 || parentOptions.length > 0 || hasParentHere) && (
                           <select
                             aria-label={`Move ${d.title} to group`}
                             value=""
                             onChange={(e) => {
-                              const target = otherGroups.find(
-                                (x) => String(x.sub_group_id) === e.target.value,
-                              )
-                              if (target && target.sub_group_id !== null)
+                              const value = e.target.value
+                              if (value === 'top') {
+                                run({ batchId, op: 'parent', docId: id, parentId: null })
+                              } else if (value.startsWith('parent:')) {
                                 run({
                                   batchId,
-                                  op: 'order',
-                                  subGroupId: target.sub_group_id,
-                                  docIds: [...target.doc_ids, id],
+                                  op: 'parent',
+                                  docId: id,
+                                  parentId: Number(value.slice(7)),
                                 })
+                              } else {
+                                const target = otherGroups.find(
+                                  (x) => String(x.sub_group_id) === value,
+                                )
+                                if (target && target.sub_group_id !== null)
+                                  run({
+                                    batchId,
+                                    op: 'order',
+                                    subGroupId: target.sub_group_id,
+                                    docIds: [...target.doc_ids, id],
+                                  })
+                              }
                             }}
                             className="w-5 cursor-pointer bg-transparent text-[10px] text-muted"
                             title="Move to group"
@@ -297,6 +374,12 @@ export function BundleTree({ bundle, activeDocId, onSelect, onDocAction, footer 
                                 → {x.label}
                               </option>
                             ))}
+                            {parentOptions.map((p) => (
+                              <option key={`p${p.id}`} value={`parent:${p.id}`}>
+                                Belongs to {p.title}
+                              </option>
+                            ))}
+                            {hasParentHere && <option value="top">Top level</option>}
                           </select>
                         )}
                       {batchId !== null && d.role !== 'cover_letter' && (
@@ -359,6 +442,20 @@ export function BundleTree({ bundle, activeDocId, onSelect, onDocAction, footer 
       {footer}
     </div>
   )
+}
+
+const DROP_CLASS: Record<DropZone, string> = {
+  before: 'shadow-[inset_0_2px_0_0_var(--color-accent)]',
+  onto: 'bg-accent/20 ring-1 ring-inset ring-accent',
+  after: 'shadow-[inset_0_-2px_0_0_var(--color-accent)]',
+}
+
+/** The middle half of a row means "belongs to"; its edges mean "before" and "after". */
+function dropZone(e: { clientY: number; currentTarget: Element }, canBeParent: boolean): DropZone {
+  const { top, height } = e.currentTarget.getBoundingClientRect()
+  const ratio = height > 0 ? (e.clientY - top) / height : 0.5
+  if (canBeParent && ratio >= 0.25 && ratio <= 0.75) return 'onto'
+  return ratio < 0.5 ? 'before' : 'after'
 }
 
 function GroupHeader({

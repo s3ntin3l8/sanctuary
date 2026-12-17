@@ -3164,6 +3164,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/triage/bundles/{batch_id}/documents/{doc_id}/parent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** V1 Set Parent */
+        put: operations["v1_set_parent_api_v1_triage_bundles__batch_id__documents__doc_id__parent_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/triage/bundles/{batch_id}/groups": {
         parameters: {
             query?: never;
@@ -6159,6 +6176,14 @@ export interface components {
          * @enum {string}
          */
         OriginatorType: "court" | "opposing" | "own" | "third_party" | "unknown";
+        /**
+         * ParentUpdate
+         * @description The letter a document belongs to; null puts it at the top level.
+         */
+        ParentUpdate: {
+            /** Parent Id */
+            parent_id: number | null;
+        };
         /** PartyView */
         PartyView: {
             /**
@@ -7266,6 +7291,8 @@ export interface components {
             held_for_split: boolean;
             /** Id */
             id: number;
+            /** Is Email Body */
+            is_email_body: boolean;
             /** Is Proof */
             is_proof: boolean;
             /** Needs Review */
@@ -7273,6 +7300,8 @@ export interface components {
             originator_type: components["schemas"]["OriginatorType"];
             /** Page Count */
             page_count: number;
+            /** Parent Id */
+            parent_id: number | null;
             pipeline_state: components["schemas"]["PipelineState"];
             /** Proceeding Id */
             proceeding_id: number | null;
@@ -13333,6 +13362,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    v1_set_parent_api_v1_triage_bundles__batch_id__documents__doc_id__parent_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                doc_id: number;
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriageBundle"];
+                };
             };
             /** @description Error */
             default: {

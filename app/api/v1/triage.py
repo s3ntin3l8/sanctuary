@@ -40,6 +40,7 @@ from app.schemas.triage import (
     GroupOrder,
     GroupRename,
     GroupTarget,
+    ParentUpdate,
     PickerCase,
     PickerOption,
     PickerProceeding,
@@ -254,6 +255,8 @@ def bundle_dto(bundle: BundleView) -> TriageBundle:
                 exhibit_label=((d.meta or {}).get("exhibit") or {}).get("label"),
                 held_for_split=d.held_for_split_at is not None,
                 proceeding_id=d.proceeding_id,
+                parent_id=d.parent_id,
+                is_email_body=family_context.is_email_body(d),
             )
             for d in bundle.documents
         ],
@@ -784,6 +787,30 @@ def set_cover(
     from app.services.triage_subgroups import set_cover_letter
 
     _groups_call(db, set_cover_letter, db, body.doc_id, batch.id)
+    return _after_groups(db, user, batch)
+
+
+@router.put(
+    "/bundles/{batch_id}/documents/{doc_id}/parent", response_model=TriageBundle
+)
+def set_parent(
+    doc_id: int,
+    body: ParentUpdate,
+    batch: IngestBatch = Depends(owned_batch),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    from app.services.triage_subgroups import ParentRefused, set_document_parent
+
+    try:
+        set_document_parent(db, batch.id, doc_id, body.parent_id)
+    except LookupError as exc:
+        db.rollback()
+        raise ApiError(404, "not_found", "Document not found in this bundle.") from exc
+    except ParentRefused as exc:
+        db.rollback()
+        raise ApiError(409, "parent_refused", str(exc)) from exc
+    db.commit()
     return _after_groups(db, user, batch)
 
 

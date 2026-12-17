@@ -26,8 +26,14 @@ from app.models.database import (
     Document,
     DocumentRelationship,
     IngestBatch,
+    RejectedRelationship,
 )
-from app.models.enums import DocumentRole, DocumentStatus, RelationshipType
+from app.models.enums import (
+    DocumentRole,
+    DocumentStatus,
+    RelationshipConfidence,
+    RelationshipType,
+)
 from app.repositories.document_relationship import insert_edge_if_absent
 from app.services import family_context
 from app.services.ingestion.service import apply_review_reasons
@@ -145,6 +151,119 @@ def set_cover_letter(db: Session, doc_id: int, batch_id: int) -> Document:
     for m in members:
         apply_review_reasons(m)
     # The new structure may put a member next to a document with a case.
+    family_context.propagate_batch(db, batch_id)
+    db.flush()
+    return doc
+
+
+class ParentRefused(Exception):
+    """The chosen parent would break the bundle's structure (HTTP 409)."""
+
+
+# Cover letter, letter, attachment.
+MAX_LEVELS = 3
+
+
+def set_document_parent(
+    db: Session, batch_id: int, doc_id: int, parent_id: int | None
+) -> Document:
+    """Make ``doc_id`` belong to ``parent_id`` (None: the top level of its bundle).
+
+    The document takes everything below it along and is placed right after the
+    new parent's other children. Refused with `ParentRefused`: a parent in
+    another bundle, the document itself or one below it, the text of a mail on
+    either side, and more than `MAX_LEVELS` levels. The batch's documents are
+    locked first (always in id order), so two requests cannot together close
+    a cycle.
+    """
+    db.query(IngestBatch).filter(IngestBatch.id == batch_id).with_for_update().one()
+    ensure_sub_groups_initialized(db, batch_id)
+    live = (
+        db.query(Document)
+        .filter(
+            Document.ingest_batch_id == batch_id,
+            Document.status != DocumentStatus.DISMISSED,
+        )
+        .order_by(Document.id)
+        .populate_existing()
+        .with_for_update()
+        .all()
+    )
+    by_id = {d.id: d for d in live}
+    doc = by_id.get(doc_id)
+    if doc is None:
+        raise LookupError(f"Document {doc_id} not in batch {batch_id}")
+    parent = None
+    if parent_id is not None:
+        parent = by_id.get(parent_id)
+        if parent is None:
+            raise ParentRefused("The letter is not in this bundle.")
+        if parent.sub_group_id != doc.sub_group_id:
+            raise ParentRefused(
+                "A document can only belong to a letter of its own bundle; "
+                "move it there first."
+            )
+        if family_context.is_email_body(parent) or family_context.is_email_body(doc):
+            raise ParentRefused("The text of a mail cannot take part in a hierarchy.")
+
+    children: dict[int, list[Document]] = {}
+    for d in live:
+        if d.parent_id in by_id:
+            children.setdefault(d.parent_id, []).append(d)
+
+    def subtree(root: Document) -> list[Document]:
+        out, seen, queue = [], {root.id}, [root]
+        while queue:
+            node = queue.pop(0)
+            out.append(node)
+            for c in children.get(node.id, []):
+                if c.id not in seen:
+                    seen.add(c.id)
+                    queue.append(c)
+        return out
+
+    moving = subtree(doc)
+    if parent is not None:
+        if parent.id in {d.id for d in moving}:
+            raise ParentRefused(
+                "A document cannot belong to itself or to one below it."
+            )
+        height, level_nodes = 0, [doc]
+        while level_nodes:
+            height += 1
+            level_nodes = [c for n in level_nodes for c in children.get(n.id, [])]
+        above, node, seen_up = 1, parent, {parent.id}
+        while node.parent_id in by_id and node.parent_id not in seen_up:
+            node = by_id[node.parent_id]
+            seen_up.add(node.id)
+            above += 1
+        if above + height > MAX_LEVELS:
+            raise ParentRefused(
+                f"A bundle has at most {MAX_LEVELS} levels: cover letter, letter, "
+                "attachment."
+            )
+
+    _set_parent(db, doc, parent)
+    # The structure changed, so the order does too: the document and what is
+    # below it follow the new parent's other children.
+    members = sorted(
+        (d for d in live if d.sub_group_id == doc.sub_group_id),
+        key=lambda d: (d.sub_group_sort_order or 0, d.id),
+    )
+    moving_ids = {d.id for d in moving}
+    rest = [d for d in members if d.id not in moving_ids]
+    block = [d for d in members if d.id in moving_ids]
+    block.sort(key=lambda d: d.id != doc.id)
+    if parent is None:
+        insert_at = len(rest)
+    else:
+        family = {d.id for d in subtree(parent)} - moving_ids
+        insert_at = max(i for i, d in enumerate(rest) if d.id in family) + 1
+    for order, d in enumerate([*rest[:insert_at], *block, *rest[insert_at:]]):
+        d.sub_group_sort_order = order
+    db.flush()
+    for d in block:
+        apply_review_reasons(d)
     family_context.propagate_batch(db, batch_id)
     db.flush()
     return doc
@@ -355,12 +474,29 @@ def _set_parent(db: Session, doc: Document, parent: Document | None) -> None:
         # Placed under another cover, it is no longer the cover the user
         # marked: the mark goes, so moving it out again does not restore it.
         _mark_user_cover(doc, False)
+        # The user chose this structure, so an earlier rejection of the very
+        # same edge no longer stands and a detected one becomes theirs.
+        db.query(RejectedRelationship).filter(
+            RejectedRelationship.from_document_id == parent.id,
+            RejectedRelationship.to_document_id == doc.id,
+            RejectedRelationship.relationship_type == RelationshipType.ENCLOSES,
+        ).delete(synchronize_session=False)
         insert_edge_if_absent(
             db,
             from_document_id=parent.id,
             to_document_id=doc.id,
             relationship_type=RelationshipType.ENCLOSES,
-            notes="user-chosen cover letter",
+            confidence=RelationshipConfidence.USER_CREATED,
+            notes="user-chosen parent",
+        )
+        db.query(DocumentRelationship).filter(
+            DocumentRelationship.relationship_type == RelationshipType.ENCLOSES,
+            DocumentRelationship.from_document_id == parent.id,
+            DocumentRelationship.to_document_id == doc.id,
+            DocumentRelationship.confidence != RelationshipConfidence.USER_CREATED,
+        ).update(
+            {"confidence": RelationshipConfidence.USER_CREATED},
+            synchronize_session=False,
         )
     db.flush()
     db.expire(doc, ["parent"])
