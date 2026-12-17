@@ -116,6 +116,22 @@ function SlicingReview() {
   useEffect(() => {
     document.title = 'Slicing review | The Sanctuary'
   }, [])
+  // A held PDF opened by a plain link (the processing queue) has no proposal yet: start it, once.
+  const begin = useStartDocumentSlicing()
+  const begun = useRef(false)
+  const notStarted = scope.kind === 'document' && view?.status === 'not_started'
+  function beginSplit() {
+    begin.mutateAsync(scope.id).then(
+      (started) => queryClient.setQueryData(['slicing', scope.kind, scope.id], started),
+      () => {}, // shown from begin.error
+    )
+  }
+  useEffect(() => {
+    if (!notStarted || begun.current) return
+    begun.current = true
+    beginSplit()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the status may start a proposal
+  }, [notStarted])
   // A proposal's page is where the new part starts; a cut is stored as the page it follows.
   // A low-confidence proposal stays visible at its gap but starts uncut: the AI is
   // asked about every boundary, so the unsure ones are mostly continuation pages.
@@ -357,6 +373,17 @@ function SlicingReview() {
             Preparation failed. {view.error}
           </p>
         )}
+        {view.status === 'not_started' &&
+          (begin.error ? (
+            <div role="alert" className="space-y-2 text-[12px] text-danger">
+              <p>Could not start the split proposal. {begin.error.message}</p>
+              <Button variant="secondary" disabled={begin.isPending} onClick={beginSplit}>
+                <Icon name="replay" size={16} /> Try again
+              </Button>
+            </div>
+          ) : (
+            <p className="text-[12px] text-muted">Starting the split proposal…</p>
+          ))}
         {view.status === 'done' && (
           <p className="text-[12px] text-muted">
             This scan has already been sliced.{' '}

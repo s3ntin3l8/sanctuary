@@ -31,7 +31,8 @@ class SlicingView(BaseModel):
     batch_id: int | None = None
     document_id: int | None = None
     subject: str | None
-    status: Literal["preparing", "ready", "failed", "done"]
+    # not_started: a held PDF with no split proposal yet.
+    status: Literal["not_started", "preparing", "ready", "failed", "done"]
     page_count: int
     pages: list[SlicingPage]
     proposed_cuts: list[ProposedCut]

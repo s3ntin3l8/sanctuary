@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 
 import { useRetryFailed, useRetryStage, useWorkerQueue } from '../api/shell'
 import type { Schemas } from '../api/client'
@@ -12,14 +12,15 @@ import { Modal } from '../ui/Modal'
 import { RailButton } from './RailButton'
 
 type Queue = Schemas['QueueView']
-type Tab = 'active' | 'queued' | 'failed' | 'recent'
+type Tab = 'active' | 'queued' | 'blocked' | 'failed' | 'recent'
 
 /** Rail control: badge with live counts, hover summary, and the queue modal. */
 export function ProcessingQueue() {
   const queue = useWorkerQueue().data
   const [open, setOpen] = useState(false)
   const counts = queue?.counts
-  const active = (counts?.executing ?? 0) + (counts?.queued ?? 0)
+  // Blocked work keeps the badge lit, so a scan waiting for its cuts is not forgotten.
+  const outstanding = (counts?.executing ?? 0) + (counts?.queued ?? 0) + (counts?.blocked ?? 0)
   const failed = counts?.failed ?? 0
 
   return (
@@ -28,20 +29,21 @@ export function ProcessingQueue() {
         icon="sync"
         label="Processing queue"
         onClick={() => setOpen(true)}
-        count={failed > 0 ? failed : active}
+        count={failed > 0 ? failed : outstanding}
         tone={failed > 0 ? 'danger' : 'warning'}
       />
       {queue && (
         <div className="pointer-events-none absolute bottom-0 left-12 z-90 hidden w-64 rounded-xl border border-line bg-card p-3 text-[11px] shadow-[0_18px_44px_rgba(0,0,0,.45)] group-hover:block">
           <div className="mb-1 font-semibold text-ink">
-            Processing · {pluralize(active, 'item')} active
+            Processing · {pluralize(outstanding, 'item')} open
             {failed > 0 && <span className="text-danger"> · {failed} failed</span>}
             {failed > queue.failed.length && (
               <span className="text-muted"> (listing {queue.failed.length})</span>
             )}
           </div>
           <div className="text-muted">
-            {counts?.executing} executing · {counts?.queued} queued · {counts?.ai_inflight} AI calls
+            {counts?.executing} active · {counts?.queued} queued · {counts?.blocked} blocked ·{' '}
+            {counts?.ai_inflight} AI calls
           </div>
           {queue.gmail_import?.active && (
             <div className="mt-1 text-muted">
@@ -91,6 +93,7 @@ function QueueModal({
   const now = useNow(open)
   const executing = queue?.counts.executing ?? 0
   const queued = queue?.counts.queued ?? 0
+  const blocked = queue?.counts.blocked ?? 0
   const failed = queue?.counts.failed ?? 0
   // Failures need attention first; otherwise show what is running.
   const tab = picked ?? (failed > 0 ? 'failed' : 'active')
@@ -101,6 +104,7 @@ function QueueModal({
   const tabs: { key: Tab; label: string; count: number | null }[] = [
     { key: 'active', label: 'Active', count: executing },
     { key: 'queued', label: 'Queued', count: queued },
+    { key: 'blocked', label: 'Blocked', count: blocked },
     { key: 'failed', label: 'Failed', count: failed },
     { key: 'recent', label: 'Recent', count: null },
   ]
@@ -111,7 +115,7 @@ function QueueModal({
       title="Processing queue"
       subtitle={
         queue
-          ? `${executing + queued} active · ${failed} failed · ${queue.counts.ai_inflight} AI calls`
+          ? `${executing} active · ${queued} queued · ${blocked} blocked · ${failed} failed`
           : undefined
       }
       icon="sync"
@@ -170,6 +174,8 @@ function QueueModal({
       <div role="tabpanel" className="max-h-[48vh] overflow-y-auto">
         {!queue ? null : tab === 'failed' ? (
           <FailedList failed={queue.failed} total={queue.counts.failed} onNavigate={close} />
+        ) : tab === 'blocked' ? (
+          <BlockedList items={queue.blocked} onNavigate={close} />
         ) : tab === 'recent' ? (
           <RecentList recent={queue.recent} now={now} onNavigate={close} />
         ) : (
@@ -178,7 +184,9 @@ function QueueModal({
             empty={
               tab === 'active'
                 ? 'All document pipelines idle.'
-                : 'Nothing waiting — every document is being processed or done.'
+                : blocked > 0
+                  ? 'Nothing waiting for its turn — see Blocked for what needs your decision.'
+                  : 'Nothing waiting — every document is being processed or done.'
             }
             now={now}
             onNavigate={close}
@@ -288,6 +296,58 @@ function QueueList({
             </span>
             <span className="font-mono text-[10px] text-tealink">
               {item.kind === 'slicing' ? 'review cuts' : item.stage?.replace('_', ' ')}
+            </span>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function BlockedList({
+  items,
+  onNavigate,
+}: {
+  items: Schemas['BlockedItem'][]
+  onNavigate: () => void
+}) {
+  const { pathname, search } = useLocation()
+  if (items.length === 0)
+    return <p className="py-6 text-center text-[12px] text-muted">Nothing waits for you.</p>
+
+  return (
+    <ul className="divide-y divide-line2">
+      {items.map((item) => {
+        const scan = item.kind === 'scan'
+        const to = scan
+          ? `/ingest/slice/${item.batch_id}`
+          : item.doc_id
+            ? `/document/${item.doc_id}/slice`
+            : null
+        return (
+          <li key={item.batch_id} className="flex items-center gap-2 py-1.5 text-[12px]">
+            <span className="font-mono text-[10px] text-muted">
+              {scan ? 'S' : 'B'}#{item.batch_id}
+            </span>
+            <span className="min-w-0 flex-1">
+              {/* The slice page starts a held PDF's proposal itself, so this stays a plain
+               * link that also opens in a new tab. */}
+              {to ? (
+                <Link
+                  to={to}
+                  state={scan ? undefined : { from: pathname + search }}
+                  onClick={onNavigate}
+                  className="block truncate hover:underline"
+                >
+                  {item.label}
+                </Link>
+              ) : (
+                <span className="block truncate">{item.label}</span>
+              )}
+              <span className="block truncate font-mono text-[10px] text-muted">
+                {item.note}
+                {item.doc_count > 0 && ` · ${pluralize(item.doc_count, 'doc')} waiting`}
+              </span>
             </span>
           </li>
         )

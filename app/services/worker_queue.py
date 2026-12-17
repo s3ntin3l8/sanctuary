@@ -9,8 +9,14 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Query, Session, joinedload, selectinload
 
 from app.core.timezone import now_utc
-from app.models.database import Document, DocumentPipelineStage, User
-from app.models.enums import PipelineStage, PipelineState, StageStatus
+from app.models.database import Document, DocumentPipelineStage, IngestBatch, User
+from app.models.enums import (
+    DocumentStatus,
+    IngestBatchStatus,
+    PipelineStage,
+    PipelineState,
+    StageStatus,
+)
 from app.services import access_service
 from app.services.pipeline_status import STAGE_REGISTRY, stages_dict
 
@@ -21,6 +27,7 @@ ACTIVE_DOC_LIMIT = 200
 FAILED_DOC_LIMIT = 100
 RECENT_LIMIT = 30
 RECENT_WINDOW = timedelta(hours=24)
+_UNFINISHED = (PipelineState.RUNNING, PipelineState.PARTIAL, PipelineState.PENDING)
 
 
 def _visible_to(
@@ -58,15 +65,7 @@ def _get_queue_docs(
             .options(
                 selectinload(Document.stage_rows), joinedload(Document.ingest_batch)
             )
-            .filter(
-                Document.pipeline_state.in_(
-                    [
-                        PipelineState.RUNNING,
-                        PipelineState.PARTIAL,
-                        PipelineState.PENDING,
-                    ]
-                )
-            ),
+            .filter(Document.pipeline_state.in_(_UNFINISHED)),
             owner_id,
             visible_case_ids,
         )
@@ -117,27 +116,24 @@ def _active_stages(doc: Document) -> list[str]:
 
 
 def _executing_stages(doc: Document) -> list[str]:
-    """Stages where a worker is actively processing RIGHT NOW (status=running).
+    """Stages a worker is processing right now: running and really started.
 
-    Distinct from _active_stages, which also includes 'retrying' — those are
-    waiting for a countdown, not executing. For the queue-panel split into
-    'Executing' vs 'Queued' sections, only truly-running stages count as
-    executing; retrying stages display as queued."""
+    A claim already sets the status to running when the task is queued (to stop
+    a second dispatch); only ``mark_started`` stamps ``started_at``."""
     return [
         key
         for key, rec in _ordered_stages(doc)
-        if isinstance(rec, dict) and rec.get("status") == "running"
+        if isinstance(rec, dict)
+        and rec.get("status") == "running"
+        and rec.get("started_at")
     ]
 
 
-def _retrying_stages(doc: Document) -> list[str]:
-    """Stages waiting for a Celery retry countdown — visible in the panel but
-    classified as queued for the executing/queued split."""
-    return [
-        key
-        for key, rec in _ordered_stages(doc)
-        if isinstance(rec, dict) and rec.get("status") == "retrying"
-    ]
+def _waiting_stages(doc: Document) -> list[str]:
+    """Stages that wait for their turn: claimed but not started, or waiting for
+    a retry countdown. Visible in the panel, classified as queued."""
+    executing = set(_executing_stages(doc))
+    return [key for key in _active_stages(doc) if key not in executing]
 
 
 def _first_pending_stage(doc: Document) -> str:
@@ -146,6 +142,74 @@ def _first_pending_stage(doc: Document) -> str:
         if isinstance(rec, dict) and rec.get("status") == "pending":
             return key
     return ""
+
+
+def waits_for_split(doc: Document, held_batches: set[int]) -> bool:
+    """Whether ``doc`` can only go on once the user decides about a held PDF
+    (``packet_hold``): it is held itself, or its email is and what it would run
+    next is behind the hold. A claimed, running or retrying stage (and a pending
+    EXTRACT) still happens by itself."""
+    if _active_stages(doc):
+        return False
+    if doc.held_for_split_at is not None:
+        return True
+    return doc.ingest_batch_id in held_batches and _first_pending_stage(doc) not in (
+        "",
+        PipelineStage.EXTRACT.value,
+    )
+
+
+def split_decisions(
+    db: Session, owner_id: int, held_batches: set[int]
+) -> list[tuple[IngestBatch, list[Document], int]]:
+    """The emails waiting for a split decision that ``owner_id`` may see, as
+    ``(batch, held documents, number of documents waiting)``, newest first.
+
+    Queried apart from the listed queue rows, which are capped. A dismissed
+    email keeps its hold but asks for no decision, and a dismissed document
+    waits for nothing.
+
+    Every email with a waiting document gets a row, since ``queue_view`` takes
+    that document out of the queue: the held documents are empty when the user
+    may see a sibling but not the held PDF."""
+    if not held_batches:
+        return []
+    visible_case_ids = access_service.visible_case_ids(db, db.get(User, owner_id))
+    docs = (
+        _visible_to(
+            db.query(Document)
+            .options(
+                selectinload(Document.stage_rows), joinedload(Document.ingest_batch)
+            )
+            .filter(
+                Document.ingest_batch_id.in_(held_batches),
+                Document.status != DocumentStatus.DISMISSED,
+            ),
+            owner_id,
+            visible_case_ids,
+        )
+        .order_by(Document.id)
+        .all()
+    )
+    by_batch: dict[int, list[Document]] = {}
+    for doc in docs:
+        if doc.ingest_batch.status != IngestBatchStatus.DISMISSED:
+            by_batch.setdefault(doc.ingest_batch_id, []).append(doc)
+    rows = []
+    for batch_id in sorted(by_batch, reverse=True):
+        members = by_batch[batch_id]
+        held = [d for d in members if d.held_for_split_at is not None]
+        waiting = sum(
+            1
+            for d in members
+            if (d.held_for_split_at is not None or d.pipeline_state in _UNFINISHED)
+            and waits_for_split(d, held_batches)
+        )
+        if waiting:
+            batch = members[0].ingest_batch
+            assert batch is not None  # filtered by ingest_batch_id
+            rows.append((batch, held, waiting))
+    return rows
 
 
 def failed_stages(doc: Document) -> list[dict]:
@@ -209,13 +273,13 @@ def recent_completed_stages(
 def _build_queue_items(running: list[Document], pending: list[Document]) -> list[dict]:
     """Build display items for the queue panel.
 
-    Each item carries an `executing` flag — True when the stage is RUNNING
-    (a worker is actively processing it right now), False when it's
-    queued/retrying/blocked by a gate. The flag drives both the badge
+    Each item carries an `executing` flag — True when the stage is RUNNING and
+    started (a worker is processing it right now), False when it's
+    claimed/queued/retrying/waiting on a gate. The flag drives both the badge
     counts and the executing/queued split in the panel template.
 
-    Running docs: emit one item per RUNNING stage (executing=True). If the
-    doc has no RUNNING stage but is in PARTIAL/RUNNING DB state, emit an
+    Running docs: emit one item per started stage (executing=True) and one per
+    claimed or retrying stage (queued). If the doc has neither but is in PARTIAL/RUNNING DB state, emit an
     item for the first retrying or pending stage as queued.
     Pending docs: one item per doc showing the next stage to run as queued.
     Batch-scoped stages (BATCH_ANALYSIS) are grouped into one item per batch.
@@ -251,17 +315,12 @@ def _build_queue_items(running: list[Document], pending: list[Document]) -> list
 
     for doc in running:
         executing = _executing_stages(doc)
-        retrying = _retrying_stages(doc)
-        if executing:
-            for stage in executing:
-                _add_stage(doc, stage, executing=True)
-            # Also surface any concurrent retrying stages as queued items.
-            for stage in retrying:
-                _add_stage(doc, stage, executing=False)
-        elif retrying:
-            for stage in retrying:
-                _add_stage(doc, stage, executing=False)
-        else:
+        waiting = _waiting_stages(doc)
+        for stage in executing:
+            _add_stage(doc, stage, executing=True)
+        for stage in waiting:
+            _add_stage(doc, stage, executing=False)
+        if not executing and not waiting:
             # Fallback: doc is RUNNING/PARTIAL in DB but no stage has a
             # non-terminal status yet (transition window); show first
             # pending stage instead, as queued.

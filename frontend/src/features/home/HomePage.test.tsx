@@ -182,3 +182,16 @@ test('a case card with documents to review says so and opens the filtered Review
   expect(within(link).getByText('3 to review')).toBeVisible()
   expect(link).toHaveAttribute('href', '/cases/ADV-024-A?view=review&open=1')
 })
+
+test('the Processing KPI counts blocked work too', async () => {
+  stubApi({
+    'GET /api/v1/home': { body: homeView },
+    'GET /api/v1/worker-queue': {
+      body: { ...emptyQueue, counts: { ...emptyQueue.counts, blocked: 7 } },
+    },
+    'GET /api/v1/home/briefing': { body: briefingView },
+  })
+  renderAt('/', <HomePage />)
+  const label = await screen.findByText('Processing')
+  await waitFor(() => expect(label.parentElement).toHaveTextContent('7'))
+})

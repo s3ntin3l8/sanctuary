@@ -1,6 +1,7 @@
 """Splitting a PDF that is already a document (an email attachment)."""
 
 import contextlib
+from datetime import UTC, datetime
 
 import pytest
 
@@ -601,3 +602,18 @@ def test_only_the_sources_own_thumbnail_folder_is_removed(env, tmp_path):
     slicing_service.confirm_document_slices(db, source, CUTS)
 
     assert not os.path.exists(own) and os.path.exists(other)
+
+
+@pytest.mark.unit
+def test_a_held_pdf_without_a_proposal_reads_as_not_started(env, client):
+    db, _batch, _body, source = env
+    source.meta = {k: v for k, v in (source.meta or {}).items() if k != "slicing"}
+    db.commit()
+    url = f"/api/v1/slicing/documents/{source.id}"
+    assert client.get(url).status_code == 404
+
+    source.held_for_split_at = datetime.now(UTC)
+    db.commit()
+
+    body = client.get(url).json()
+    assert (body["status"], body["held_for_split"]) == ("not_started", True)

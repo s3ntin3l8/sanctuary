@@ -3883,6 +3883,27 @@ export interface components {
             /** Skipped */
             skipped: string[];
         };
+        /**
+         * BlockedItem
+         * @description One email or scan that waits for a decision of the user.
+         */
+        BlockedItem: {
+            /** Batch Id */
+            batch_id: number;
+            /** Doc Count */
+            doc_count: number;
+            /** Doc Id */
+            doc_id?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "email" | "scan";
+            /** Label */
+            label: string;
+            /** Note */
+            note: string;
+        };
         /** Body_v1_upload_api_v1_upload_post */
         Body_v1_upload_api_v1_upload_post: {
             /** Case Id */
@@ -6354,6 +6375,8 @@ export interface components {
         QueueCounts: {
             /** Ai Inflight */
             ai_inflight: number;
+            /** Blocked */
+            blocked: number;
             /** Executing */
             executing: number;
             /** Failed */
@@ -6401,6 +6424,8 @@ export interface components {
         QueueView: {
             /** Ai Calls */
             ai_calls: string[];
+            /** Blocked */
+            blocked: components["schemas"]["BlockedItem"][];
             counts: components["schemas"]["QueueCounts"];
             /** Executing */
             executing: components["schemas"]["QueueItem"][];
@@ -6886,7 +6911,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "preparing" | "ready" | "failed" | "done";
+            status: "not_started" | "preparing" | "ready" | "failed" | "done";
             /** Subject */
             subject: string | null;
             /**

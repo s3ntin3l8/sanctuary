@@ -406,6 +406,7 @@ def test_worker_queue_lists_failed_docs_and_retries_them(db_session):
     assert body["counts"] == {
         "executing": 0,
         "queued": 0,
+        "blocked": 0,
         "failed": 1,
         "ai_inflight": 0,
     }

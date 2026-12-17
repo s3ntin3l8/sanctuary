@@ -15,7 +15,10 @@ function renderShell(shell = shellView) {
     'GET /api/v1/shell': { body: shell },
     'GET /api/v1/notifications': { body: notificationsView },
     'GET /api/v1/worker-queue': {
-      body: { ...emptyQueue, counts: { executing: 1, queued: 2, failed: 0, ai_inflight: 0 } },
+      body: {
+        ...emptyQueue,
+        counts: { executing: 1, queued: 2, blocked: 0, failed: 0, ai_inflight: 0 },
+      },
     },
     'POST /api/v1/auth/logout': { status: 204, body: null },
     'GET /api/v1/search': {

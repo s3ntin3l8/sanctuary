@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
@@ -11,7 +11,7 @@ test('queue: says why a document is held back from relationship detection', asyn
     'GET /api/v1/worker-queue': {
       body: {
         ...emptyQueue,
-        counts: { executing: 0, queued: 2, failed: 0, ai_inflight: 0 },
+        counts: { executing: 0, queued: 2, blocked: 0, failed: 0, ai_inflight: 0 },
         queued: [
           {
             kind: 'doc',
@@ -60,7 +60,7 @@ test('queue: opens on Failed when something failed, lists every failed stage and
     'GET /api/v1/worker-queue': {
       body: {
         ...emptyQueue,
-        counts: { executing: 1, queued: 0, failed: 1, ai_inflight: 1 },
+        counts: { executing: 1, queued: 0, blocked: 0, failed: 1, ai_inflight: 1 },
         executing: [
           {
             kind: 'doc',
@@ -156,4 +156,86 @@ test('queue: recent tab lists finished stages with their duration', async () => 
   expect(screen.getByRole('link', { name: 'Beschluss.pdf' })).toBeVisible()
   expect(screen.getByText('1m 12s')).toBeVisible()
   expect(screen.getByText('5m')).toBeVisible()
+})
+
+test('queue: tabs, numbers and links of blocked work', async () => {
+  const fetch = stubApi({
+    'GET /api/v1/worker-queue': {
+      body: {
+        ...emptyQueue,
+        counts: { executing: 2, queued: 36, blocked: 3, failed: 0, ai_inflight: 0 },
+        blocked: [
+          {
+            kind: 'email',
+            batch_id: 4,
+            label: 'Court post',
+            note: '2 PDFs to split or keep as one',
+            doc_count: 5,
+            doc_id: 12,
+          },
+          {
+            kind: 'email',
+            batch_id: 5,
+            label: 'Shared email',
+            note: '1 PDF to split or keep as one',
+            doc_count: 1,
+            doc_id: null,
+          },
+          {
+            kind: 'scan',
+            batch_id: 9,
+            label: 'Scan #9 — stack.pdf',
+            note: 'Ready — review cuts',
+            doc_count: 0,
+            doc_id: null,
+          },
+        ],
+      },
+    },
+  })
+  renderAt('/', <ProcessingQueue />)
+  const user = userEvent.setup()
+  const badge = await screen.findByRole('button', { name: 'Processing queue, 41' })
+  await user.click(badge)
+
+  expect(screen.getByText('2 active · 36 queued · 3 blocked · 0 failed')).toBeVisible()
+  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+    'Active2',
+    'Queued36',
+    'Blocked3',
+    'Failed0',
+    'Recent',
+  ])
+  expect(screen.getByRole('tab', { name: /Active/, selected: true })).toBeVisible()
+  await user.click(screen.getByRole('tab', { name: /Blocked/ }))
+  expect(screen.getByText('2 PDFs to split or keep as one · 5 docs waiting')).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Shared email' })).not.toBeInTheDocument()
+  expect(screen.getByText('Shared email')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Scan #9 — stack.pdf' })).toHaveAttribute(
+    'href',
+    '/ingest/slice/9',
+  )
+  const email = screen.getByRole('link', { name: 'Court post' })
+  expect(email).toHaveAttribute('href', '/document/12/slice')
+  await user.click(email)
+  await waitFor(() => expect(screen.queryByRole('tablist')).not.toBeInTheDocument())
+  // A plain link (it must also work in a new tab): the slice page starts the proposal.
+  expect(fetch.mock.calls.some(([r]) => r.method === 'POST')).toBe(false)
+})
+
+test('queue: an empty Queued tab does not claim all is done while work is blocked', async () => {
+  stubApi({
+    'GET /api/v1/worker-queue': {
+      body: {
+        ...emptyQueue,
+        counts: { executing: 0, queued: 0, blocked: 1, failed: 0, ai_inflight: 0 },
+      },
+    },
+  })
+  renderAt('/', <ProcessingQueue />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: /^Processing queue/ }))
+  await user.click(screen.getByRole('tab', { name: /Queued/ }))
+  expect(screen.getByText(/see Blocked/)).toBeVisible()
+  expect(screen.queryByText(/every document is being processed or done/)).not.toBeInTheDocument()
 })

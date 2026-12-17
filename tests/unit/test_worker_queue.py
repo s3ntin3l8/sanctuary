@@ -6,6 +6,7 @@ import pytest
 
 from app.models.database import Document, DocumentPipelineStage, IngestBatch
 from app.models.enums import (
+    DocumentStatus,
     IngestBatchSourceType,
     IngestBatchStatus,
     OriginatorType,
@@ -13,6 +14,15 @@ from app.models.enums import (
     PipelineState,
     StageStatus,
 )
+from app.services.pipeline_status import (
+    RELATIONSHIPS_HOLD_REASON,
+    claim_stage_for_dispatch,
+    initialize,
+    mark_started,
+    reset_stage,
+)
+
+_STARTED = datetime(2026, 1, 1, 12, 0, 0)
 
 
 @pytest.mark.unit
@@ -24,10 +34,12 @@ def test_worker_queue_is_empty_when_quiet(app_client):
     assert body["counts"] == {
         "executing": 0,
         "queued": 0,
+        "blocked": 0,
         "failed": 0,
         "ai_inflight": 0,
     }
     assert body["executing"] == body["queued"] == body["failed"] == []
+    assert body["blocked"] == []
 
 
 @pytest.mark.unit
@@ -55,6 +67,7 @@ def test_counts_reflect_queue_items_not_redis(app_client, db_session, sample_cas
             document_id=doc.id,
             stage=PipelineStage.ENRICH.value,
             status=StageStatus.RUNNING.value,
+            started_at=_STARTED,
         )
     )
     db_session.commit()
@@ -91,6 +104,7 @@ def test_counts_match_items(app_client, db_session, sample_case):
             document_id=doc_running.id,
             stage=PipelineStage.ENRICH.value,
             status=StageStatus.RUNNING.value,
+            started_at=_STARTED,
         )
     )
 
@@ -144,6 +158,7 @@ def test_panel_separates_executing_from_queued(db_session, sample_case):
             document_id=doc_executing.id,
             stage=PipelineStage.METADATA.value,
             status=StageStatus.RUNNING.value,
+            started_at=_STARTED,
         )
     )
 
@@ -254,6 +269,7 @@ def test_build_queue_items_groups_batch_analysis_docs(db_session, sample_case):
                 document_id=doc.id,
                 stage=PipelineStage.BATCH_ANALYSIS.value,
                 status=StageStatus.RUNNING.value,
+                started_at=_STARTED,
             )
         )
         docs.append(doc)
@@ -302,6 +318,7 @@ def test_build_queue_items_non_batch_stage_stays_flat(db_session, sample_case):
                 document_id=doc.id,
                 stage=PipelineStage.ENRICH.value,
                 status=StageStatus.RUNNING.value,
+                started_at=_STARTED,
             )
         )
         docs.append(doc)
@@ -347,6 +364,7 @@ def test_doc_items_carry_batch_and_doc_ids(app_client, db_session, sample_case):
             document_id=doc.id,
             stage=PipelineStage.ENRICH.value,
             status=StageStatus.RUNNING.value,
+            started_at=_STARTED,
         )
     )
     db_session.commit()
@@ -379,7 +397,7 @@ def _scan_batch(db_session, slicing: dict) -> IngestBatch:
 
 @pytest.mark.unit
 def test_scans_awaiting_slicing_appear_in_the_queue(app_client, db_session):
-    """A scan being prepared executes; one waiting for the user's cuts is queued."""
+    """A scan being prepared is active; one ready for the user's cuts is blocked."""
     preparing = _scan_batch(
         db_session,
         {"status": "preparing", "progress": {"done": 23, "total": 69, "phase": "ocr"}},
@@ -388,8 +406,8 @@ def test_scans_awaiting_slicing_appear_in_the_queue(app_client, db_session):
 
     body = app_client.get("/api/v1/worker-queue").json()
 
-    assert body["counts"]["executing"] == 1
-    assert body["counts"]["queued"] == 1
+    counts = body["counts"]
+    assert (counts["executing"], counts["queued"], counts["blocked"]) == (1, 0, 1)
     (running,) = body["executing"]
     assert (running["kind"], running["batch_id"], running["stage"]) == (
         "slicing",
@@ -397,20 +415,20 @@ def test_scans_awaiting_slicing_appear_in_the_queue(app_client, db_session):
         None,
     )
     assert running["note"] == "Preparing (23/69)"
-    (waiting,) = body["queued"]
-    assert (waiting["kind"], waiting["batch_id"]) == ("slicing", ready.id)
+    (waiting,) = body["blocked"]
+    assert (waiting["kind"], waiting["batch_id"]) == ("scan", ready.id)
     assert waiting["note"] == "Ready — review cuts"
 
 
 @pytest.mark.unit
-def test_failed_slicing_prep_is_queued_with_a_retry_note(app_client, db_session):
-    """A failed preparation waits on the user (retry), so it is queued, not executing."""
+def test_failed_slicing_prep_is_blocked_with_a_retry_note(app_client, db_session):
+    """A failed preparation waits on the user (retry)."""
     _scan_batch(db_session, {"status": "failed", "error": "boom"})
 
     body = app_client.get("/api/v1/worker-queue").json()
 
-    assert body["executing"] == []
-    (item,) = body["queued"]
+    assert body["executing"] == body["queued"] == []
+    (item,) = body["blocked"]
     assert item["note"] == "Preparation failed — open to retry"
     assert item["label"] == "Scan #" + str(item["batch_id"]) + " — stack.pdf"
 
@@ -426,6 +444,273 @@ def _doc(db_session, case_id, title, state):
     db_session.add(doc)
     db_session.flush()
     return doc
+
+
+def _queue_lists(app_client) -> tuple[list, list]:
+    body = app_client.get("/api/v1/worker-queue").json()
+    return body["executing"], body["queued"]
+
+
+@pytest.mark.unit
+def test_a_claimed_stage_is_queued_until_a_worker_starts_it_and_again_after_a_reset(
+    app_client, db_session, sample_case
+):
+    doc = _doc(db_session, sample_case.id, "Claimed", PipelineState.PENDING)
+    db_session.add(
+        DocumentPipelineStage(
+            document_id=doc.id,
+            stage=PipelineStage.ENRICH.value,
+            status=StageStatus.PENDING.value,
+            # Left over from an earlier run: the claim must drop it.
+            started_at=_STARTED,
+        )
+    )
+    db_session.commit()
+    doc_id = doc.id
+
+    assert claim_stage_for_dispatch(doc_id, PipelineStage.ENRICH, db_session)
+    executing, queued = _queue_lists(app_client)
+    assert executing == []
+    assert [(i["doc_id"], i["stage"]) for i in queued] == [(doc_id, "enrich")]
+
+    mark_started(doc_id, PipelineStage.ENRICH, db_session)
+    executing, queued = _queue_lists(app_client)
+    assert [i["doc_id"] for i in executing] == [doc_id]
+    assert queued == []
+
+    reset_stage(doc_id, PipelineStage.ENRICH, db_session, force=True)
+    assert claim_stage_for_dispatch(doc_id, PipelineStage.ENRICH, db_session)
+    executing, queued = _queue_lists(app_client)
+    assert executing == []
+    assert [i["doc_id"] for i in queued] == [doc_id]
+    assert queued[0]["started_at"] is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("any_started", [False, True])
+def test_batch_analysis_is_active_once_any_document_has_started(
+    app_client, db_session, sample_case, any_started
+):
+    batch = IngestBatch(
+        source_type=IngestBatchSourceType.EMAIL,
+        case_id=sample_case.id,
+        status=IngestBatchStatus.OPEN,
+    )
+    db_session.add(batch)
+    db_session.flush()
+    for i, started_at in enumerate([None, _STARTED if any_started else None]):
+        doc = _doc(db_session, sample_case.id, f"D{i}", PipelineState.RUNNING)
+        doc.ingest_batch_id = batch.id
+        db_session.add(
+            DocumentPipelineStage(
+                document_id=doc.id,
+                stage=PipelineStage.BATCH_ANALYSIS.value,
+                status=StageStatus.RUNNING.value,
+                started_at=started_at,
+            )
+        )
+    db_session.commit()
+
+    executing, queued = _queue_lists(app_client)
+    (item,) = executing if any_started else queued
+    assert (item["kind"], item["doc_count"]) == ("batch", 2)
+    assert (queued if any_started else executing) == []
+
+
+def _email_with_a_held_pdf(db_session, held=1):
+    """An email with ``held`` PDFs awaiting a split and one more attachment, all
+    read, plus one attachment whose extraction has not run yet."""
+    from app.models.database import User
+
+    owner = db_session.query(User).filter_by(email="admin@localhost").one()
+    batch = IngestBatch(
+        owner_id=owner.id,
+        source_type=IngestBatchSourceType.EMAIL,
+        status=IngestBatchStatus.OPEN,
+        subject="Court post",
+    )
+    db_session.add(batch)
+    db_session.flush()
+    docs = []
+    for title, is_held, extract in [
+        *[(f"Packet {n}", True, "completed") for n in range(held)],
+        ("Sibling", False, "completed"),
+        ("Unread", False, "pending"),
+    ]:
+        doc = Document(
+            title=title,
+            content="x",
+            owner_id=owner.id,
+            ingest_batch_id=batch.id,
+            held_for_split_at=datetime.now(UTC) if is_held else None,
+        )
+        db_session.add(doc)
+        db_session.flush()
+        initialize(doc, batched=True, db=db_session)
+        db_session.query(DocumentPipelineStage).filter_by(
+            document_id=doc.id, stage="extract"
+        ).update({"status": extract})
+        doc.pipeline_state = (
+            PipelineState.PARTIAL if extract == "completed" else PipelineState.PENDING
+        )
+        docs.append(doc)
+    db_session.commit()
+    return batch, docs
+
+
+@pytest.mark.unit
+def test_a_held_email_is_one_blocked_row(app_client, db_session):
+    batch, (packet, sibling, unread) = _email_with_a_held_pdf(db_session)
+
+    body = app_client.get("/api/v1/worker-queue").json()
+
+    assert body["blocked"] == [
+        {
+            "kind": "email",
+            "batch_id": batch.id,
+            "label": "Court post",
+            "note": "1 PDF to split or keep as one",
+            "doc_count": 2,
+            "doc_id": packet.id,
+        }
+    ]
+    assert body["counts"]["blocked"] == 1
+    # The attachment still to be read goes on by itself.
+    assert [i["doc_id"] for i in body["queued"]] == [unread.id]
+    assert body["counts"]["queued"] == 1
+
+
+@pytest.mark.unit
+def test_a_document_of_a_held_email_stays_listed_while_a_stage_is_claimed(
+    app_client, db_session
+):
+    _, (_, sibling, unread) = _email_with_a_held_pdf(db_session)
+    assert claim_stage_for_dispatch(sibling.id, PipelineStage.EMBEDDINGS, db_session)
+
+    body = app_client.get("/api/v1/worker-queue").json()
+
+    assert {i["doc_id"] for i in body["queued"]} == {sibling.id, unread.id}
+    assert body["blocked"][0]["doc_count"] == 1
+
+
+@pytest.mark.unit
+def test_several_held_pdfs_are_one_row_and_keep_as_one_queues_them(
+    app_client, db_session
+):
+    batch, docs = _email_with_a_held_pdf(db_session, held=2)
+    (item,) = app_client.get("/api/v1/worker-queue").json()["blocked"]
+    assert item["note"] == "2 PDFs to split or keep as one"
+    assert item["doc_count"] == 3
+    assert item["doc_id"] in {docs[0].id, docs[1].id}
+
+    for packet in docs[:2]:
+        packet.held_for_split_at = None
+    db_session.commit()
+
+    body = app_client.get("/api/v1/worker-queue").json()
+    assert body["blocked"] == []
+    assert {i["doc_id"] for i in body["queued"]} == {d.id for d in docs}
+
+
+@pytest.mark.unit
+def test_keep_as_one_moves_the_email_back_to_the_queue(app_client, db_session):
+    from unittest.mock import patch
+
+    _, (packet, sibling, unread) = _email_with_a_held_pdf(db_session)
+
+    with patch("app.tasks.dispatch.dispatch_task"):
+        assert app_client.post(f"/api/v1/slicing/documents/{packet.id}/keep").is_success
+
+    body = app_client.get("/api/v1/worker-queue").json()
+    assert body["blocked"] == []
+    assert {i["doc_id"] for i in body["queued"]} == {packet.id, sibling.id, unread.id}
+
+
+@pytest.mark.unit
+def test_a_dismissed_email_asks_for_no_decision(app_client, db_session):
+    batch, (_, _, unread) = _email_with_a_held_pdf(db_session)
+    batch.status = IngestBatchStatus.DISMISSED
+    db_session.commit()
+
+    body = app_client.get("/api/v1/worker-queue").json()
+
+    assert body["blocked"] == []
+    assert [i["doc_id"] for i in body["queued"]] == [unread.id]
+
+
+@pytest.mark.unit
+def test_a_blocked_row_has_no_link_for_a_user_who_may_not_decide(
+    app_client, db_session, monkeypatch
+):
+    import app.api.v1.worker_queue as wq_route
+
+    _email_with_a_held_pdf(db_session)
+    monkeypatch.setattr(wq_route, "check_owned_or_case_access", lambda *a, **k: False)
+
+    (item,) = app_client.get("/api/v1/worker-queue").json()["blocked"]
+
+    assert item["doc_id"] is None
+
+
+@pytest.mark.unit
+def test_a_sibling_is_still_listed_when_the_held_pdf_is_not_visible(
+    app_client, db_session, monkeypatch
+):
+    import app.services.worker_queue as wq
+
+    batch, (packet, sibling, unread) = _email_with_a_held_pdf(db_session)
+    monkeypatch.setattr(
+        wq, "_visible_to", lambda query, *_: query.filter(Document.id != packet.id)
+    )
+
+    body = app_client.get("/api/v1/worker-queue").json()
+
+    assert [i["doc_id"] for i in body["queued"]] == [unread.id]
+    assert body["executing"] == []
+    assert body["counts"]["blocked"] == 1
+    (item,) = body["blocked"]
+    assert item == {
+        "kind": "email",
+        "batch_id": batch.id,
+        "label": "Court post",
+        "note": "Waiting for a split decision on this email",
+        "doc_count": 1,
+        "doc_id": None,
+    }
+
+
+@pytest.mark.unit
+def test_a_dismissed_document_of_a_held_email_is_not_counted(app_client, db_session):
+    _, (_, sibling, _) = _email_with_a_held_pdf(db_session)
+    sibling.status = DocumentStatus.DISMISSED
+    db_session.commit()
+
+    (item,) = app_client.get("/api/v1/worker-queue").json()["blocked"]
+
+    assert item["doc_count"] == 1
+
+
+@pytest.mark.unit
+def test_a_document_waiting_for_earlier_ones_is_queued(
+    app_client, db_session, sample_case
+):
+    doc = _doc(db_session, sample_case.id, "Later", PipelineState.PARTIAL)
+    db_session.add(
+        DocumentPipelineStage(
+            document_id=doc.id,
+            stage=PipelineStage.RELATIONSHIPS.value,
+            status=StageStatus.PENDING.value,
+            reason=RELATIONSHIPS_HOLD_REASON,
+        )
+    )
+    db_session.commit()
+
+    body = app_client.get("/api/v1/worker-queue").json()
+
+    assert body["blocked"] == []
+    assert [i["note"] for i in body["queued"]] == [
+        "Waiting for earlier documents of the case"
+    ]
 
 
 @pytest.mark.unit
