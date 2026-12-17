@@ -216,6 +216,10 @@ DEFAULT_HOST_LIMIT = 2
 # The `ai` worker runs more processes than the host takes requests, so tasks
 # that are reading or saving data leave no slot empty.
 AI_WORKER_EXTRA_PROCESSES = 2
+# The `ingest` worker also consumes `remote` (embeddings and verifier on
+# another host than the chat model's): a few processes beyond the OCR host's
+# limit, so those tasks never take an OCR process.
+INGEST_WORKER_EXTRA_PROCESSES = 2
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
@@ -250,7 +254,9 @@ def _host_name(inst: dict) -> str:
     return str(inst.get("host_name") or "").strip()
 
 
-def config_host_key(cfg: ChatConfig | EmbedConfig | OcrConfig) -> str:
+def config_host_key(
+    cfg: ChatConfig | EmbedConfig | OcrConfig | VerifierConfig,
+) -> str:
     return host_key(cfg.base_url, cfg.host_name)
 
 
@@ -307,6 +313,18 @@ def ocr_host(db) -> str:
     return config_host_key(get_ocr_config(db))
 
 
+def embed_host(db) -> str:
+    return config_host_key(get_embed_config(db))
+
+
+def verifier_host(db) -> str | None:
+    """The host the verifier's requests go to, or None while no verifier
+    endpoint and model are chosen (the switch and scope are not looked at:
+    ``verifier_for_case`` decides per request)."""
+    cfg = get_verifier_config(db)
+    return config_host_key(cfg) if cfg is not None else None
+
+
 def ocr_host_limit(db) -> int:
     """The OCR host's limit: the `ingest` worker's processes, a document's
     page threads and Docling's thread share all follow it."""
@@ -315,16 +333,35 @@ def ocr_host_limit(db) -> int:
 
 def hosts_in_use(db) -> list[dict]:
     """One entry per host a request-limited role runs on: ``host``, ``roles``
-    (``chat``, ``ocr``) and ``limit``. OCR counts while Chandra reads."""
+    (``chat``, ``ocr``, ``embed``, ``verifier``) and ``limit``. OCR counts
+    while Chandra reads, the verifier while it is switched on and an endpoint
+    and model are chosen."""
     from app.services.user_settings_service import get_extraction_engine
 
     roles: dict[str, list[str]] = {chat_host(db): ["chat"]}
     if get_extraction_engine(db) == "chandra":
         roles.setdefault(ocr_host(db), []).append("ocr")
+    roles.setdefault(embed_host(db), []).append("embed")
+    if get_verifier_settings(db).enabled:
+        host = verifier_host(db)
+        if host is not None:
+            roles.setdefault(host, []).append("verifier")
     return [
         {"host": h, "roles": r, "limit": get_host_limit(db, h)}
         for h, r in roles.items()
     ]
+
+
+def queue_for_host_role(db, role: str) -> str:
+    """The queue a task that takes its own host's requests runs on: ``ai``
+    while that host is the chat host (its processes serve the shared limit),
+    else ``remote`` (a host the chat model does not use; the ``ingest`` worker
+    takes it). ``role`` is ``embed`` or ``verifier``. A verifier with no
+    endpoint chosen makes no request and stays on ``ai``."""
+    host = embed_host(db) if role == "embed" else verifier_host(db)
+    if host is None or host == chat_host(db):
+        return "ai"
+    return "remote"
 
 
 def publish_host_limits(db) -> None:
@@ -379,6 +416,7 @@ class VerifierConfig:
     provider: str
     api_key: str
     model: str
+    host_name: str = ""
 
 
 def get_verifier_settings(db) -> VerifierSettings:
@@ -424,6 +462,7 @@ def get_verifier_config(
         provider=(inst.get("provider") or "auto").strip(),
         api_key=(inst.get("api_key") or _NO_KEY).strip(),
         model=vs.model,
+        host_name=_host_name(inst),
     )
 
 

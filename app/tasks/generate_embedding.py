@@ -13,19 +13,22 @@ logger = logging.getLogger(__name__)
     max_retries=3,
     name="app.tasks.generate_embedding.generate_embedding_task",
 )
-def generate_embedding_task(self, doc_id: int):
-    """Generate and store vector embedding for a document."""
+def generate_embedding_task(self, doc_id: int, put_back_since: float | None = None):
+    """Generate and store vector embedding for a document.
+
+    Runs on ``ai`` while the embedding host is the chat host, else on
+    ``remote`` (``app/tasks/host_routing.py``). ``put_back_since`` is set while
+    the embedding host was full on ``remote``: nothing about the document
+    changes then, only the task is sent again.
+    """
     from app.dependencies import get_db_session
     from app.models.database import Document
     from app.models.enums import StageStatus
-    from app.services.embeddings import generate_embedding
-    from app.services.pipeline_status import (
-        mark_completed,
-        mark_failed,
-        mark_started,
-        schedule_retry,
-        stages_dict,
-    )
+    from app.services.pipeline_status import stages_dict
+    from app.tasks.host_routing import admitted, host_for_task, moved_to_right_queue
+
+    if moved_to_right_queue(self, (doc_id,), put_back_since):
+        return {"status": "moved", "doc_id": doc_id}
 
     _TERMINAL = {
         StageStatus.COMPLETED.value,
@@ -68,6 +71,24 @@ def generate_embedding_task(self, doc_id: int):
     finally:
         db.close()
 
+    # The host's slot comes before mark_started: a document put back for a
+    # full host still shows as waiting.
+    with admitted(self, host_for_task(self.name), (doc_id,), put_back_since) as go:
+        if not go:
+            return {"status": "put_back", "doc_id": doc_id}
+        return _embed_document(self, doc_id)
+
+
+def _embed_document(self, doc_id: int) -> dict:
+    from app.dependencies import get_db_session
+    from app.services.embeddings import generate_embedding
+    from app.services.pipeline_status import (
+        mark_completed,
+        mark_failed,
+        mark_started,
+        schedule_retry,
+    )
+
     db = get_db_session()
     try:
         mark_started(doc_id, PipelineStage.EMBEDDINGS, db)
@@ -96,7 +117,8 @@ def generate_embedding_task(self, doc_id: int):
                 )
             finally:
                 db2.close()
-            raise self.retry(exc=e, countdown=countdown) from e
+            # No put-back time: a failed attempt starts over.
+            raise self.retry(exc=e, countdown=countdown, kwargs={}) from e
 
         # All retries exhausted — terminal failure.
         db2 = get_db_session()
@@ -130,7 +152,15 @@ def reindex_all_embeddings_task(self):
     The HTTP route handles the embedding-column resize DDL for both
     document_chunks and claims synchronously before dispatching this task,
     so this task only loops over rows.
+
+    Its requests wait for their slot in place; a task started on the wrong
+    queue for the current settings is only sent to the right one.
     """
+    from app.tasks.host_routing import moved_to_right_queue
+
+    if moved_to_right_queue(self, (), None):
+        return {"status": "moved"}
+
     from app.dependencies import get_db_session
     from app.services.claim_embedding import reindex_all_claims
     from app.services.embeddings import reindex_all_docs

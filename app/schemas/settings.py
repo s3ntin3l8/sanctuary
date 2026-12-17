@@ -238,7 +238,7 @@ class AiHost(BaseModel):
     """A model host in use and the request limit its roles share."""
 
     host: str
-    roles: list[Literal["chat", "ocr"]]
+    roles: list[Literal["chat", "ocr", "embed", "verifier"]]
     limit: int
 
 

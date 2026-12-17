@@ -139,9 +139,39 @@ INTERACTIVE_TASKS = (
     "app.tasks.prepare_slicing.prepare_slicing_task",
 )
 
+# Tasks whose model runs on another host than the chat model's (embeddings, the
+# verifier) go to `remote`, so they never hold an `ai` process that should feed
+# the chat model while they wait for their own host. No worker of its own: the
+# ingest worker takes it, ahead of `ingest` (few of these tasks run at once and
+# OCR must not hold up a host that is free). The queue each task runs on is
+# decided when it is sent (`route_by_host`) and checked again when it starts
+# (app/tasks/host_routing.py).
+REMOTE_QUEUE = "remote"
+# The role whose host decides (`ai_config.queue_for_host_role`), by task name.
+HOST_ROUTED_TASKS = {
+    "app.tasks.generate_embedding.generate_embedding_task": "embed",
+    "app.tasks.generate_embedding.reindex_all_embeddings_task": "embed",
+    "app.tasks.verify.verify_document_task": "verifier",
+    "app.tasks.verify.verify_case_task": "verifier",
+    "app.tasks.verify.verify_case_brief_task": "verifier",
+}
+
 # Every task queue, the one a worker takes from first at the front. The -Q lists
 # (Makefile, docker/, the compose examples) are written in the same order.
-TASK_QUEUES = (INTERACTIVE_QUEUE, MAINTENANCE_QUEUE, "ingest", "ai")
+TASK_QUEUES = (INTERACTIVE_QUEUE, REMOTE_QUEUE, MAINTENANCE_QUEUE, "ingest", "ai")
+
+
+def route_by_host(name, args, kwargs, options, task=None, **_kwargs):
+    """Celery route function: ``ai`` or ``remote`` for a host-routed task.
+
+    Runs in the process that sends the task. When the settings cannot be read
+    the task goes to ``ai``, where it makes its own checks.
+    """
+    if name not in HOST_ROUTED_TASKS:
+        return None
+    from app.tasks.host_routing import queue_for_task
+
+    return {"queue": queue_for_task(name) or "ai"}
 
 
 # After this many jobs in a row from the front queue, a worker asks for its own
@@ -259,13 +289,17 @@ celery_app.conf.update(
     # their own: the sweep is what catches a worker stuck on a long model_gate
     # wait, so it must never queue behind one (#144). `interactive` is consumed
     # by the ingest and ai workers ahead of their own queue (see above), so a
-    # split someone is waiting for does not sit behind queued analyses.
+    # split someone is waiting for does not sit behind queued analyses. `remote`
+    # (see above) is consumed by the ingest worker too.
     task_default_queue="ai",
-    task_routes={
-        "app.tasks.document_processing.process_document_task": {"queue": "ingest"},
-        **{name: {"queue": MAINTENANCE_QUEUE} for name in MAINTENANCE_TASKS},
-        **{name: {"queue": INTERACTIVE_QUEUE} for name in INTERACTIVE_TASKS},
-    },
+    task_routes=[
+        route_by_host,
+        {
+            "app.tasks.document_processing.process_document_task": {"queue": "ingest"},
+            **{name: {"queue": MAINTENANCE_QUEUE} for name in MAINTENANCE_TASKS},
+            **{name: {"queue": INTERACTIVE_QUEUE} for name in INTERACTIVE_TASKS},
+        },
+    ],
 )
 
 

@@ -130,6 +130,7 @@ def test_status_reports_the_interactive_backlog_but_no_such_worker(monkeypatch):
 
     assert system_status.queue_depth() == {
         "interactive": 2,
+        "remote": 0,
         "maintenance": 0,
         "ingest": 0,
         "ai": 0,

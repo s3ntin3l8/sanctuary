@@ -1,4 +1,10 @@
-"""Verifier tasks (``ai`` queue): a second model checks the local AI's output.
+"""Verifier tasks: a second model checks the local AI's output.
+
+They run on ``ai`` while the verifier's host is the chat host, else on ``remote``
+(``app/tasks/host_routing.py``): on ``remote`` a full host puts the task back
+(same arguments, the document's ``verification_queued_for`` marker untouched),
+a changed setup moves it to the other queue. Either way the task starts over
+and ``verifier_for_case`` is checked again right before the request.
 
 Every task re-checks the verifier's switch and scope when it runs (it may have
 changed since they were queued); out of scope means no request. They never
@@ -15,8 +21,30 @@ from app.tasks.celery_app import celery_app
 logger = logging.getLogger(__name__)
 
 
-@celery_app.task(name="app.tasks.verify.verify_document_task")
-def verify_document_task(doc_id: int) -> dict:
+def _hosted(task, args: tuple, since: float | None):
+    """None when the task was sent to the other queue (it must return), else
+    the context that holds its host's slot or puts it back."""
+    from app.tasks.host_routing import admitted, host_for_task, moved_to_right_queue
+
+    if moved_to_right_queue(task, args, since):
+        return None
+    return admitted(task, host_for_task(task.name), args, since)
+
+
+@celery_app.task(bind=True, name="app.tasks.verify.verify_document_task")
+def verify_document_task(
+    self, doc_id: int, put_back_since: float | None = None
+) -> dict:
+    admission = _hosted(self, (doc_id,), put_back_since)
+    if admission is None:
+        return {"status": "moved", "doc_id": doc_id}
+    with admission as go:
+        if not go:
+            return {"status": "put_back", "doc_id": doc_id}
+        return _verify_document(doc_id)
+
+
+def _verify_document(doc_id: int) -> dict:
     from app.dependencies import get_db_session
     from app.services.intelligence.verifier import verify_document
 
@@ -46,9 +74,19 @@ def verify_document_task(doc_id: int) -> dict:
     }
 
 
-@celery_app.task(name="app.tasks.verify.verify_case_task")
-def verify_case_task(case_id: str) -> dict:
+@celery_app.task(bind=True, name="app.tasks.verify.verify_case_task")
+def verify_case_task(self, case_id: str, put_back_since: float | None = None) -> dict:
     """The case brief, then each of the case's documents (one task each)."""
+    admission = _hosted(self, (case_id,), put_back_since)
+    if admission is None:
+        return {"status": "moved", "case_id": case_id}
+    with admission as go:
+        if not go:
+            return {"status": "put_back", "case_id": case_id}
+        return _verify_case(case_id)
+
+
+def _verify_case(case_id: str) -> dict:
     from app.dependencies import get_db_session
     from app.services.ai_config import DOCUMENT_VERIFIER_GROUPS, verifier_for_case
     from app.services.intelligence.verifier import case_document_ids, verify_case_brief
@@ -79,14 +117,26 @@ def verify_case_task(case_id: str) -> dict:
     }
 
 
-@celery_app.task(name="app.tasks.verify.verify_case_brief_task")
-def verify_case_brief_task(case_id: str) -> dict:
+@celery_app.task(bind=True, name="app.tasks.verify.verify_case_brief_task")
+def verify_case_brief_task(
+    self, case_id: str, put_back_since: float | None = None
+) -> dict:
     """The case brief alone, after it was generated (never the documents).
 
     Skipped when the verifier already checked this very brief; the switch and
     scope are re-checked by ``verify_case_brief``. It never regenerates the
     brief, so there is no loop.
     """
+    admission = _hosted(self, (case_id,), put_back_since)
+    if admission is None:
+        return {"status": "moved", "case_id": case_id}
+    with admission as go:
+        if not go:
+            return {"status": "put_back", "case_id": case_id}
+        return _verify_case_brief(case_id)
+
+
+def _verify_case_brief(case_id: str) -> dict:
     from app.dependencies import get_db_session
     from app.services.intelligence.verifier import (
         brief_already_checked,

@@ -3646,7 +3646,7 @@ export interface components {
             /** Limit */
             limit: number;
             /** Roles */
-            roles: ("chat" | "ocr")[];
+            roles: ("chat" | "ocr" | "embed" | "verifier")[];
         };
         /** AiInstance */
         AiInstance: {
@@ -6435,6 +6435,8 @@ export interface components {
             interactive: number;
             /** Maintenance */
             maintenance: number;
+            /** Remote */
+            remote: number;
         };
         /** QueueItem */
         QueueItem: {

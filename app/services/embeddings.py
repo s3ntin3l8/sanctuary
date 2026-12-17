@@ -9,11 +9,12 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 
 from app.core.safe_error import describe_exception
 from app.models.database import Document, DocumentChunk
-from app.services.ai_config import get_embed_config
+from app.services.ai_config import config_host_key, get_embed_config
 from app.services.ai_inflight import track_ai_call_async
 from app.services.ai_run_index import record_run
 from app.services.content_text import condense_image_descriptions
 from app.services.model_gate import model_gate
+from app.services.request_slots import request_slot, request_slot_async
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +93,11 @@ async def _post_embedding(text: str, cfg, label: str) -> list[float]:
     and ValueError on a missing or wrongly-sized vector."""
     params = await embed_provider.get_embedding_params(cfg.embed_model, text)
     async with track_ai_call_async(label):
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        # The embedding host's request limit, in place like the chat tasks.
+        async with (
+            request_slot_async(config_host_key(cfg), label=label),
+            httpx.AsyncClient(timeout=60.0) as client,
+        ):
             response = await client.post(
                 params["url"], json=params["json"], headers=params["headers"]
             )
@@ -274,7 +279,11 @@ def embed_query(query_text: str, db) -> list[float] | None:
         params = run_async(
             embed_provider.get_embedding_params(cfg.embed_model, query_text)
         )
-        with httpx.Client(timeout=10.0) as client:
+        # A person waits for the answer: counted, never waits for a slot.
+        with (
+            request_slot(config_host_key(cfg), interactive=True, label="embed:query"),
+            httpx.Client(timeout=10.0) as client,
+        ):
             resp = client.post(
                 params["url"], json=params["json"], headers=params["headers"]
             )

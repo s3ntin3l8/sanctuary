@@ -588,6 +588,8 @@ function ExtractionEngine({
 const HOST_ROLE_LABEL: Record<Schemas['AiHost']['roles'][number], string> = {
   chat: 'Chat',
   ocr: 'OCR',
+  embed: 'Embeddings',
+  verifier: 'Verifier',
 }
 
 function Hosts({ hosts }: { hosts: Schemas['AiHost'][] }) {

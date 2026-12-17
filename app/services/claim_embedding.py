@@ -18,10 +18,11 @@ from sqlalchemy.orm import Session
 
 from app.core.safe_error import describe_exception
 from app.models.database import Claim
-from app.services.ai_config import EmbedConfig, get_embed_config
+from app.services.ai_config import EmbedConfig, config_host_key, get_embed_config
 from app.services.ai_provider import embed_provider
 from app.services.intelligence._ai_call import _parse_litellm_error_summary
 from app.services.model_gate import model_gate
+from app.services.request_slots import request_slot_async
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,11 @@ async def embed_text(claim_text: str, cfg: EmbedConfig) -> list[float] | None:
         # See app/services/embeddings.py — embed family is compat with all in
         # the current policy, so this gate is a fast-path no-op today.
         with model_gate("embed", label="embed:claim"):
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            # The embedding host's request limit; waits in place.
+            async with (
+                request_slot_async(config_host_key(cfg), label="embed:claim"),
+                httpx.AsyncClient(timeout=60.0) as client,
+            ):
                 response = await client.post(
                     params["url"], json=params["json"], headers=params["headers"]
                 )

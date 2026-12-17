@@ -55,10 +55,13 @@ def pool_sizes(db) -> dict[str, int]:
 
     ``ai``: the chat host's limit plus ``AI_WORKER_EXTRA_PROCESSES``, so tasks
     that are reading or saving data do not leave a request slot empty.
-    ``ingest``: the OCR host's limit.
+    ``ingest``: the OCR host's limit plus ``INGEST_WORKER_EXTRA_PROCESSES``:
+    it also takes the ``remote`` queue (embeddings and verifier on a host the
+    chat model does not use), whose tasks leave the OCR processes alone.
     """
     from app.services.ai_config import (
         AI_WORKER_EXTRA_PROCESSES,
+        INGEST_WORKER_EXTRA_PROCESSES,
         chat_host,
         get_host_limit,
         ocr_host_limit,
@@ -66,7 +69,7 @@ def pool_sizes(db) -> dict[str, int]:
 
     return {
         "ai": get_host_limit(db, chat_host(db)) + AI_WORKER_EXTRA_PROCESSES,
-        "ingest": ocr_host_limit(db),
+        "ingest": ocr_host_limit(db) + INGEST_WORKER_EXTRA_PROCESSES,
     }
 
 

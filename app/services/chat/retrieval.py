@@ -62,8 +62,9 @@ async def retrieve_top_docs(
     back to the most-recent documents (with their static key_passages) when
     embeddings are unavailable.
     """
-    from app.services.ai_config import get_embed_config
+    from app.services.ai_config import config_host_key, get_embed_config
     from app.services.ai_provider import embed_provider
+    from app.services.request_slots import request_slot_async
 
     embed_provider.reload_from_db(db)
     cfg = get_embed_config(db)
@@ -72,7 +73,13 @@ async def retrieve_top_docs(
         import httpx
 
         params = await embed_provider.get_embedding_params(cfg.embed_model, query)
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        # The user waits for the chat answer: counted, never waits for a slot.
+        async with (
+            request_slot_async(
+                config_host_key(cfg), interactive=True, label="embed:query"
+            ),
+            httpx.AsyncClient(timeout=10.0) as client,
+        ):
             resp = await client.post(
                 params["url"], json=params["json"], headers=params["headers"]
             )

@@ -10,9 +10,10 @@ ALEMBIC := .venv/bin/alembic
 # Single source of truth for the Celery queue split (see app/tasks/celery_app.py).
 CELERY := $(PYTHON) -m celery -A app.tasks.celery_app
 # The ingest/ai process counts are read from the DB when the recipe runs (the OCR
-# host's request limit; the chat host's limit + 2, Settings -> AI -> Hosts). The same
-# call writes the host limits to Redis. Fallbacks: the default limit (2), and 2 + 2.
-INGEST_WORKER := $(CELERY) worker -n ingest@%h --loglevel=INFO -Q interactive,ingest --concurrency=$$($(PYTHON) -m app.cli.worker_pools ingest 2>/dev/null || echo 2)
+# host's request limit + 2, which also takes the `remote` queue; the chat host's limit + 2,
+# Settings -> AI -> Hosts). The same call writes the host limits to Redis. Fallbacks: the
+# default limit (2) + 2 for both.
+INGEST_WORKER := $(CELERY) worker -n ingest@%h --loglevel=INFO -Q interactive,remote,ingest --concurrency=$$($(PYTHON) -m app.cli.worker_pools ingest 2>/dev/null || echo 4)
 AI_WORKER := $(CELERY) worker -n ai@%h --loglevel=INFO -Q interactive,ai --concurrency=$$($(PYTHON) -m app.cli.worker_pools ai 2>/dev/null || echo 4)
 MAINTENANCE_WORKER := $(CELERY) worker -n maintenance@%h --loglevel=INFO -Q maintenance --concurrency=2
 BEAT := $(CELERY) beat --loglevel=INFO
