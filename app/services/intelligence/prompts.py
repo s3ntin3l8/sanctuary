@@ -4,7 +4,7 @@ import re
 
 # Bump when any prompt in this module changes.
 # Used to correlate AI debug log entries to prompt versions.
-PROMPT_VERSION = "2026-12-17.2"
+PROMPT_VERSION = "2026-12-17.3"
 # Bumping convention: every commit that edits a system prompt or user-suffix
 # string in this file bumps PROMPT_VERSION in the same commit. Format
 # `YYYY-MM-DD.N` (N starts at 1 each day, increments within the day). The
@@ -765,22 +765,23 @@ Return JSON with exactly those two keys."""
 # ---------------------------------------------------------------------------
 # The verifier gets VERIFIER_BASE_SYSTEM plus one VERIFIER_<GROUP> section per
 # group the admin selected, the local model's output for those groups as
-# numbered items, and the document text. It returns one finding per item.
+# numbered items, and the document text. It lists the numbers of the correct
+# items and returns a finding only for the ones it disputes.
 
-VERIFIER_BASE_SYSTEM = """You are a senior German legal analyst giving a second opinion on the output of a smaller local AI model that read the same documents. Check each numbered item against the source text and return one finding per item you checked.
+VERIFIER_BASE_SYSTEM = """You are a senior German legal analyst giving a second opinion on the output of a smaller local AI model that read the same documents. Check every numbered item (its "n") against the source text.
 
-Each finding has:
-- target_kind, target_id and field: copied exactly from the item you are judging. Never invent an item.
-- verdict: "agree" when the item is correct and complete enough; "disagree" when the text contradicts it or it misstates the text; "uncertain" when the text does not let you decide.
+Answer with the numbers of the items that are correct and complete enough in "agreed", without any comment. Write a finding only for an item you dispute or cannot decide. Never invent a number. Each finding has:
+- n: the item's number.
+- verdict: "disagree" when the text contradicts the item or it misstates the text; "uncertain" when the text does not let you decide.
 - proposed_value: only with "disagree": the corrected value in the form the item's section asks for; null otherwise.
 - rationale: one or two plain sentences saying why. No probabilities, no scores.
 - cited_excerpt: the exact passage of the document you relied on, copied verbatim (at most a few sentences); null if none applies.
 
 When the request starts with a "Known parties" block, the sides it names are established facts: the user is on YOUR SIDE, the other party on the OPPOSING SIDE. Use them to judge anything that depends on who the user is (who bears costs, whose task a deadline is, which side wins or loses). Do not answer "uncertain" or "disagree" only because the document does not say which party the user represents.
 
-Judge only what the text supports. Do not disagree over style or wording that says the same thing. Return JSON {"findings": [...]}."""
+Judge only what the text supports. Do not disagree over style or wording that says the same thing. Return JSON {"agreed": [1, 2, 5], "findings": [{"n": 3, "verdict": "disagree", "proposed_value": "...", "rationale": "...", "cited_excerpt": "..."}]}. An item that is in neither list counts as not checked."""
 
-VERIFIER_DOCUMENT_FIELDS = """Section "document_fields" (target_kind "document_field", target_id null, field = the item's field):
+VERIFIER_DOCUMENT_FIELDS = """Section "document_fields" (items with target_kind "document_field", field = the document field):
 - title: a short descriptive title of the letter.
 - significance_tier: critical | significant | informational | administrative.
 - document_type, originator_type: one of the values listed with the item.
@@ -790,9 +791,9 @@ VERIFIER_DOCUMENT_FIELDS = """Section "document_fields" (target_kind "document_f
 - internal_id: the reference of the user's own lawyer or file, as printed.
 proposed_value is the corrected value as a string."""
 
-VERIFIER_SUMMARY = """Section "summary" (target_kind "summary", target_id null): the management summary has three bullets, each its own item with field legal_significance, required_action or financial_impact. A bullet is wrong when it misstates the document, invents a deadline or amount, or misses the one thing that matters. proposed_value is the corrected bullet text (German or English as the item is written)."""
+VERIFIER_SUMMARY = """Section "summary" (target_kind "summary"): the management summary has three bullets, each its own item with field legal_significance, required_action or financial_impact. A bullet is wrong when it misstates the document, invents a deadline or amount, or misses the one thing that matters. proposed_value is the corrected bullet text (German or English as the item is written)."""
 
-VERIFIER_RELATIONSHIPS = """Section "relationships" (target_kind "relationship", field null): each item is a link the local model drew from this document to an earlier one (replies_to, references, supersedes, attaches_as_proof, cited_by). Disagree when the text gives no basis for the link or it has the wrong type. proposed_value is always null: confirming a disagreement removes the link."""
+VERIFIER_RELATIONSHIPS = """Section "relationships" (target_kind "relationship"): each item is a link the local model drew from this document to an earlier one (replies_to, references, supersedes, attaches_as_proof, cited_by). Dispute it when the text gives no basis for the link or it has the wrong type. proposed_value is always null: confirming a disagreement removes the link."""
 
 VERIFIER_CLAIMS = """Section "claims" (target_kind "claim"): each claim is an assertion the document makes, with field "text" (the wording) or "status" (one of the values listed with the item). For text, disagree when the document does not assert it or it is misstated; proposed_value is the corrected wording, or null when the claim should not exist. For status, proposed_value is the correct status value."""
 
@@ -802,7 +803,7 @@ VERIFIER_ACTION_ITEMS = """Section "action_items" (target_kind "action_item" wit
 - status: one of the values listed with the item.
 - client_role (cost_signal): winner | loser | unset, from the user's side of a cost decision."""
 
-VERIFIER_BRIEF = """Section "brief" (target_kind "case_brief", target_id null, field posture | next_move | detected_status): the case brief the local model wrote from the case's documents, which are summarised in the input. posture and next_move are short texts; detected_status is one of the case status values listed with the item. Disagree when the documents contradict it; proposed_value is the corrected text or status value. The brief addresses the user as "you"/"your": that is by design and not an error, "you" means the user named in the party block. A corrected text uses the same form of address."""
+VERIFIER_BRIEF = """Section "brief" (target_kind "case_brief", field posture | next_move | detected_status): the case brief the local model wrote from the case's documents, which are summarised in the input. posture and next_move are short texts; detected_status is one of the case status values listed with the item. Disagree when the documents contradict it; proposed_value is the corrected text or status value. The brief addresses the user as "you"/"your": that is by design and not an error, "you" means the user named in the party block. A corrected text uses the same form of address."""
 
 for _prompt_name in (
     "BATCH_ANALYZER_SYSTEM",
