@@ -135,7 +135,7 @@ def verify_document(
 
     if verifier_for_case(db, doc.case_id, DOCUMENT_VERIFIER_GROUPS) is None:
         raise _unavailable()
-    dispatch_task(verify_document_task, doc.id)
+    dispatch_task(verify_document_task, doc.id, force=True)
     return VerifyQueued(queued=True)
 
 

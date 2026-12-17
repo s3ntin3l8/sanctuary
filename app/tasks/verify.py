@@ -33,24 +33,27 @@ def _hosted(task, args: tuple, since: float | None, doc_ids: tuple[int, ...] = (
 
 @celery_app.task(bind=True, name="app.tasks.verify.verify_document_task")
 def verify_document_task(
-    self, doc_id: int, put_back_since: float | None = None
+    self, doc_id: int, force: bool = False, put_back_since: float | None = None
 ) -> dict:
-    admission = _hosted(self, (doc_id,), put_back_since, (doc_id,))
+    """``force`` re-sends a request the verifier already answered (a person asked
+    about this document); it survives a put-back or a move to another queue."""
+    args = (doc_id, True) if force else (doc_id,)
+    admission = _hosted(self, args, put_back_since, (doc_id,))
     if admission is None:
         return {"status": "moved", "doc_id": doc_id}
     with admission as go:
         if not go:
             return {"status": "put_back", "doc_id": doc_id}
-        return _verify_document(doc_id)
+        return _verify_document(doc_id, force)
 
 
-def _verify_document(doc_id: int) -> dict:
+def _verify_document(doc_id: int, force: bool = False) -> dict:
     from app.dependencies import get_db_session
     from app.services.intelligence.verifier import verify_document
 
     db = get_db_session()
     try:
-        result = verify_document(db, doc_id)
+        result = verify_document(db, doc_id, force=force)
     except Exception as exc:
         db.rollback()
         logger.error(
@@ -63,6 +66,9 @@ def _verify_document(doc_id: int) -> dict:
     if result.failed:
         _clear_queued_marker(doc_id)
         return {"status": "failed", "doc_id": doc_id}
+    if result.unchanged:
+        # Already checked: the marker keeps this summary from being queued again.
+        return {"status": "unchanged", "doc_id": doc_id, "recorded": 0}
     if not result.called:
         # Nothing was sent (verifier off, out of scope): a later dispatch may
         # queue this summary again once the verifier is back.

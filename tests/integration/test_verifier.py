@@ -442,7 +442,7 @@ def test_items_are_numbered_and_agreed_ones_stored_without_a_rationale(
             }
         ],
     }
-    result = verifier.verify_document(db_session, doc.id)
+    result = verifier.verify_document(db_session, doc.id, force=True)
     assert result.recorded == 2 and result.dropped == 0
     by_field = {f.field: f for f in _findings(db_session)}
     agreed = by_field["sender"]
@@ -487,7 +487,7 @@ def test_unknown_number_dropped_both_lists_is_a_finding_unlisted_is_left_out(
         ],
     }
     with caplog.at_level(logging.INFO):
-        result = verifier.verify_document(db_session, doc.id)
+        result = verifier.verify_document(db_session, doc.id, force=True)
     # Two unknown numbers dropped; sender and title recorded; the rest left out.
     assert result.recorded == 2 and result.dropped == 2
     by_field = {f.field: f for f in _findings(db_session)}
@@ -521,7 +521,7 @@ def test_summary_with_one_disputed_and_two_agreed_bullets_is_one_finding(
             }
         ],
     }
-    verifier.verify_document(db_session, doc.id)
+    verifier.verify_document(db_session, doc.id, force=True)
     (finding,) = _findings(db_session)
     assert finding.target_kind == ReviewTargetKind.SUMMARY
     assert finding.verdict == ReviewVerdict.DISAGREE
@@ -580,7 +580,7 @@ def test_repeated_agreement_is_one_row(db_session, sample_case, fake_api):
         }
     ]
     verifier.verify_document(db_session, doc.id)
-    verifier.verify_document(db_session, doc.id)
+    verifier.verify_document(db_session, doc.id, force=True)
     (finding,) = _findings(db_session)
     assert finding.verdict == ReviewVerdict.AGREE
     assert finding.status == ReviewFindingStatus.NOTED
@@ -798,7 +798,7 @@ def test_prompt_dump_only_with_capture_and_encrypted(
     assert not dump.exists()
 
     set_ai_debug_capture(db_session, True)
-    verifier.verify_document(db_session, doc.id)
+    verifier.verify_document(db_session, doc.id, force=True)
     raw = dump.read_text()
     assert raw.startswith("enc:v1:")
     assert "zurückgewiesen" not in raw
@@ -1308,3 +1308,173 @@ def test_findings_close_even_when_nothing_is_left_to_offer(
     (finding,) = _findings(db_session)
     assert finding.status == ReviewFindingStatus.STALE
     assert fake_api.messages() == []
+
+
+# --- An unchanged request is not sent again ---------------------------------------
+
+
+def test_verifying_a_case_twice_sends_each_document_once(
+    db_session, sample_case, fake_api
+):
+    from app.tasks.verify import verify_case_task, verify_document_task
+
+    _configure(db_session)
+    docs = [_doc(db_session, sample_case.id) for _ in range(2)]
+    for doc in docs:
+        _claim(db_session, doc)
+
+    def run_inline(*args, **kwargs):
+        return verify_document_task.run(*args, **kwargs)
+
+    with patch(
+        "app.tasks.verify.verify_document_task.delay", side_effect=run_inline
+    ) as delay:
+        verify_case_task(sample_case.id)
+        verify_case_task(sample_case.id)
+    assert len(delay.call_args_list) == 4
+    assert all("force" not in c.kwargs for c in delay.call_args_list)
+    assert len(fake_api.messages()) == 2
+    db_session.expire_all()
+    assert all("verified_request" in d.meta for d in docs)
+
+
+def test_another_endpoint_is_sent_again(db_session, sample_case, fake_api):
+    _configure(db_session)
+    doc = _doc(db_session, sample_case.id)
+    _claim(db_session, doc)
+    verifier.verify_document(db_session, doc.id)
+    ai_config.save_instance(
+        db_session,
+        {
+            "id": "inst_cloud",
+            "label": "Anthropic",
+            "base_url": "https://other.example.com",
+            "provider": "auto",
+            "api_key": SECRET,
+        },
+    )
+    result = verifier.verify_document(db_session, doc.id)
+    assert result.called and not result.unchanged
+
+
+def test_unchanged_result_and_marker(db_session, sample_case, fake_api):
+    from app.tasks.verify import verify_document_task
+
+    _configure(db_session)
+    doc = _doc(db_session, sample_case.id)
+    _claim(db_session, doc)
+    assert verifier.verify_document(db_session, doc.id).called
+    doc.meta = {**(doc.meta or {}), "verification_queued_for": "2026-03-02"}
+    db_session.commit()
+    second = verifier.verify_document(db_session, doc.id)
+    assert second.unchanged and not second.called and not second.failed
+    out = verify_document_task.run(doc.id)
+    assert out["status"] == "unchanged"
+    db_session.expire_all()
+    assert doc.meta["verification_queued_for"] == "2026-03-02"
+    assert len(fake_api.messages()) == 1
+
+
+def test_changed_input_is_sent_again(db_session, sample_case, fake_api):
+    _configure(db_session)
+    doc = _doc(db_session, sample_case.id)
+    claim = _claim(db_session, doc)
+    verifier.verify_document(db_session, doc.id)
+    assert len(fake_api.messages()) == 1
+
+    claim.claim_text = "Der Antrag wurde angenommen."
+    db_session.commit()
+    verifier.verify_document(db_session, doc.id)
+    assert len(fake_api.messages()) == 2
+
+    doc.content = doc.content + " Nachtrag."
+    db_session.commit()
+    verifier.verify_document(db_session, doc.id)
+    assert len(fake_api.messages()) == 3
+
+    verifier.verify_document(db_session, doc.id)
+    assert len(fake_api.messages()) == 3  # unchanged again
+
+    ai_config.save_verifier_settings(
+        db_session,
+        VerifierSettings(
+            enabled=True,
+            instance_id="inst_cloud",
+            model=MODEL + "-2",
+            groups=tuple(ai_config.VERIFIER_GROUPS),
+            all_cases=False,
+            case_ids=("TEST-001",),
+        ),
+    )
+    verifier.verify_document(db_session, doc.id)
+    assert len(fake_api.messages()) == 4
+
+    ai_config.save_verifier_settings(
+        db_session,
+        VerifierSettings(
+            enabled=True,
+            instance_id="inst_cloud",
+            model=MODEL + "-2",
+            groups=("claims",),
+            all_cases=False,
+            case_ids=("TEST-001",),
+        ),
+    )
+    verifier.verify_document(db_session, doc.id)
+    assert len(fake_api.messages()) == 5
+
+
+def test_failed_answer_is_sent_again(db_session, sample_case, fake_api):
+    _configure(db_session)
+    doc = _doc(db_session, sample_case.id)
+    _claim(db_session, doc)
+    fake_api.raw = "I cannot help with that."
+    verifier.verify_document(db_session, doc.id)
+    db_session.refresh(doc)
+    assert "verified_request" not in (doc.meta or {})
+    fake_api.status = 401
+    assert verifier.verify_document(db_session, doc.id).failed
+    db_session.refresh(doc)
+    assert "verified_request" not in (doc.meta or {})
+    fake_api.status = 200
+    fake_api.raw = None
+    verifier.verify_document(db_session, doc.id)
+    assert len(fake_api.messages()) == 3
+
+
+def test_force_sends_an_answered_request_again(db_session, sample_case, fake_api):
+    _configure(db_session)
+    doc = _doc(db_session, sample_case.id)
+    _claim(db_session, doc)
+    verifier.verify_document(db_session, doc.id)
+    result = verifier.verify_document(db_session, doc.id, force=True)
+    assert result.called and not result.unchanged
+    assert len(fake_api.messages()) == 2
+
+
+def test_single_document_endpoint_forces(db_session, sample_case):
+    doc = _doc(db_session, sample_case.id)
+    _configure(db_session)
+    with patch("app.tasks.dispatch.dispatch_task") as dispatch:
+        assert client.post(f"/api/v1/documents/{doc.id}/verify").status_code == 202
+    assert dispatch.call_args.kwargs == {"force": True}
+
+
+def test_force_survives_a_put_back_and_a_move(db_session, sample_case):
+    from app.tasks.verify import verify_document_task
+
+    with (
+        patch("app.tasks.verify._hosted", return_value=None) as hosted,
+    ):
+        verify_document_task.run(7, True)
+    assert hosted.call_args.args[1] == (7, True)
+
+    with (
+        patch("app.tasks.verify._hosted") as hosted,
+        patch("app.tasks.verify._verify_document", return_value={}) as run,
+    ):
+        hosted.return_value.__enter__.return_value = True
+        verify_document_task.run(7, True)
+        verify_document_task.run(8)
+    assert [c.args for c in run.call_args_list] == [(7, True), (8, False)]
+    assert hosted.call_args_list[1].args[1] == (8,)
