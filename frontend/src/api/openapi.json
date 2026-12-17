@@ -1331,7 +1331,6 @@
           "files": {
             "items": {
               "contentMediaType": "application/octet-stream",
-              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -4388,6 +4387,17 @@
             ],
             "title": "Az Court"
           },
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
+          },
           "body_html": {
             "anyOf": [
               {
@@ -4776,6 +4786,17 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "triage_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triage Key"
           }
         },
         "required": [
@@ -4823,7 +4844,9 @@
           "nav",
           "thread_open",
           "context_strategy",
-          "has_original"
+          "has_original",
+          "batch_id",
+          "triage_key"
         ],
         "title": "DocumentReader",
         "type": "object"

@@ -16,7 +16,7 @@ import {
   useSummaryAction,
   useUpdateMetadata,
 } from '../../api/triage'
-import { formatEur } from '../../format'
+import { formatEur, formatDocNumber } from '../../format'
 import { formatIsoDate, formatShortDate } from '../../time'
 import { AgentBadge } from '../../ui/AgentBadge'
 import { Badge, type Tone } from '../../ui/Badge'
@@ -368,7 +368,7 @@ function Header({
           </button>
         )}
         <div className="mt-0.5 font-mono text-[10px] text-muted">
-          #d-{review.id} · {review.originator_type.replace('_', ' ')}
+          {formatDocNumber(review.id)} · {review.originator_type.replace('_', ' ')}
           {review.document_type && ` · ${review.document_type}`}
           {review.issued_date && ` · ${formatIsoDate(review.issued_date)}`}
           {review.page_count > 0 && ` · ${review.page_count} pp`}
@@ -888,7 +888,7 @@ function MetadataModal({
       open={open}
       onClose={onClose}
       title="Edit metadata"
-      subtitle={`#d-${review.id}`}
+      subtitle={formatDocNumber(review.id)}
       icon="edit_note"
       width={520}
     >

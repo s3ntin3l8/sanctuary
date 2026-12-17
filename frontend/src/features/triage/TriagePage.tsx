@@ -18,7 +18,7 @@ import {
   useRetryBundle,
   useTriage,
 } from '../../api/triage'
-import { pluralize } from '../../format'
+import { pluralize, formatBundleNumber } from '../../format'
 import { formatShortDate } from '../../time'
 import { Badge } from '../../ui/Badge'
 import { Button, buttonClass } from '../../ui/Button'
@@ -738,8 +738,8 @@ function SlicingRow({ item: s }: { item: Schemas['SlicingQueueItem'] }) {
         <span />
         <span>
           <span className="flex items-center gap-1 font-mono text-[11px] text-tealink">
-            <Icon name="scanner" size={12} className="text-muted" /> ib-
-            {String(s.batch_id).padStart(4, '0')}
+            <Icon name="scanner" size={12} className="text-muted" />{' '}
+            {formatBundleNumber(s.batch_id)}
           </span>
           {s.received_at && (
             <span className="block font-mono text-[10px] text-muted">
@@ -870,8 +870,8 @@ function BundleRow({
           className="text-left"
         >
           <span className="flex items-center gap-1 font-mono text-[11px] text-tealink">
-            <Icon name={sourceIcon} size={12} className="text-muted" /> ib-
-            {String(b.batch_id ?? b.lead_doc_id).padStart(4, '0')}
+            <Icon name={sourceIcon} size={12} className="text-muted" />{' '}
+            {formatBundleNumber(b.batch_id ?? b.lead_doc_id ?? 0)}
           </span>
           <span className="block font-mono text-[10px] text-muted">
             {formatShortDate(b.received_at)} · {b.source_type}

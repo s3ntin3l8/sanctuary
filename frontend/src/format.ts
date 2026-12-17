@@ -33,3 +33,13 @@ export function initials(name: string) {
     .map((p) => p[0]?.toUpperCase() ?? '')
     .join('')
 }
+
+/** "d-126", the short way to name a document. */
+export function formatDocNumber(id: number) {
+  return `d-${id}`
+}
+
+/** "ib-0042", the number of a triage bundle. */
+export function formatBundleNumber(id: number) {
+  return `ib-${String(id).padStart(4, '0')}`
+}

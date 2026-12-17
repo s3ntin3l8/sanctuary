@@ -49,6 +49,7 @@ from app.services.hud_context import build_hud_context
 from app.services.markdown_render import render_highlighted
 from app.services.pipeline_status import STAGE_REGISTRY, stages_dict
 from app.services.timezone_service import local_date_str
+from app.services.triage_bundles import triage_keys
 
 logger = logging.getLogger(__name__)
 
@@ -235,6 +236,8 @@ def reader_view(db: Session, user: User, doc: Document) -> DocumentReader:
         context_windows=(doc.meta or {}).get("ai_context_windows"),
         context_truncated=bool((doc.meta or {}).get("ai_context_truncated")),
         has_original=bool(doc.file_path),
+        batch_id=doc.ingest_batch_id,
+        triage_key=triage_keys(db, [doc.id], user.id).get(doc.id),
     )
 
 
