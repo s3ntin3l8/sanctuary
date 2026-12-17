@@ -413,7 +413,9 @@ def test_remote_tasks_start_while_every_chat_slot_is_taken(db_session, hosts):
             patch.object(task, "apply_async") as resend,
             patch("app.services.intelligence.verifier.verify_document") as run,
         ):
-            run.return_value = MagicMock(called=True, failed=False, recorded=0)
+            run.return_value = MagicMock(
+                called=True, failed=False, unchanged=False, recorded=0
+            )
             out = task.run(1)
         assert out["status"] == "done"
         resend.assert_not_called()
@@ -500,7 +502,9 @@ def test_after_five_minutes_of_put_backs_the_task_waits_in_place(db_session, hos
             patch.object(task, "apply_async") as resend,
             patch("app.services.intelligence.verifier.verify_document") as run,
         ):
-            run.return_value = MagicMock(called=True, failed=False, recorded=0)
+            run.return_value = MagicMock(
+                called=True, failed=False, unchanged=False, recorded=0
+            )
             since = time.time() - host_routing.PUT_BACK_LIMIT_SECONDS - 1
             out = task.run(1, put_back_since=since)
         assert out["status"] == "done"
@@ -540,7 +544,7 @@ def test_overdue_tasks_wait_in_place_only_up_to_the_spare_processes(db_session, 
     def _verify(*_a, **_kw):
         waiting.wait(timeout=10)
         release.wait(timeout=10)
-        return MagicMock(called=True, failed=False, recorded=0)
+        return MagicMock(called=True, failed=False, unchanged=False, recorded=0)
 
     since = time.time() - host_routing.PUT_BACK_LIMIT_SECONDS - 1
     try:
@@ -615,7 +619,9 @@ def test_on_ai_a_full_host_makes_the_task_wait_in_place(db_session, hosts):
             patch.object(task, "apply_async") as resend,
             patch("app.services.intelligence.verifier.verify_document") as run,
         ):
-            run.return_value = MagicMock(called=True, failed=False, recorded=0)
+            run.return_value = MagicMock(
+                called=True, failed=False, unchanged=False, recorded=0
+            )
             out = task.run(1)
         assert out["status"] == "done"
         resend.assert_not_called()
@@ -644,7 +650,7 @@ def test_the_slot_of_a_remote_task_is_taken_once_for_all_its_requests(
             hosts["other"], timeout=2
         ):  # would time out if taken twice
             seen.append(rs.inflight_count(hosts["other"]))
-        return MagicMock(called=True, failed=False, recorded=0)
+        return MagicMock(called=True, failed=False, unchanged=False, recorded=0)
 
     try:
         with patch("app.services.intelligence.verifier.verify_document", inside):

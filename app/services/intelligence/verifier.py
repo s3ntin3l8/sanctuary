@@ -26,6 +26,7 @@ skipped, not fatal.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import logging
 import time
@@ -37,6 +38,7 @@ import httpx
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.config import AI_READ_TIMEOUT, DATA_DIR
 from app.core.async_utils import run_async
@@ -200,6 +202,7 @@ class VerifyResult:
     recorded: int = 0
     dropped: int = 0
     failed: bool = False  # a request was made but gave no usable answer
+    unchanged: bool = False  # the same request was already answered: none sent
 
 
 # --- Collecting the local model's output --------------------------------------
@@ -809,8 +812,21 @@ def _record_all(
 # --- Entry points ---------------------------------------------------------------
 
 
-def verify_document(db: Session, doc_id: int) -> VerifyResult:
+def request_hash(model: str, system_prompt: str, user_prompt: str) -> str:
+    """What one request's answer depends on: the model and both prompts (document
+    text, offered items with their values, party names, groups, wording)."""
+    digest = hashlib.sha256()
+    for part in (model, system_prompt, user_prompt):
+        digest.update(part.encode("utf-8"))
+        digest.update(b"\x00")
+    return digest.hexdigest()
+
+
+def verify_document(db: Session, doc_id: int, *, force: bool = False) -> VerifyResult:
     """Check one document's AI output with the verifier, if it is in scope.
+
+    A request identical to the last one that got a usable answer
+    (``meta["verified_request"]``) is not sent again, unless ``force``.
 
     Caller owns the session; this commits the findings it records.
     """
@@ -829,16 +845,22 @@ def verify_document(db: Session, doc_id: int) -> VerifyResult:
         return VerifyResult(called=False)
     case_id = doc.case_id
     assert case_id is not None
+    system_prompt = _system_prompt(groups)
+    user_prompt = _user_prompt(
+        offer.items,
+        _document_text(doc),
+        "the document",
+        _party_block(db, case_id),
+    )
+    digest = request_hash(cfg.model, system_prompt, user_prompt)
+    if not force and (doc.meta or {}).get("verified_request") == digest:
+        logger.info("Doc #%d: verifier request unchanged, not sent again", doc.id)
+        return VerifyResult(called=False, unchanged=True)
     answer = _call(
         db,
         cfg,
-        system_prompt=_system_prompt(groups),
-        user_prompt=_user_prompt(
-            offer.items,
-            _document_text(doc),
-            "the document",
-            _party_block(db, case_id),
-        ),
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
         kind="doc",
         scope_id=str(doc.id),
         doc_id=doc.id,
@@ -850,6 +872,8 @@ def verify_document(db: Session, doc_id: int) -> VerifyResult:
     recorded, dropped, left_out = _record_all(
         db, offer, answer, document_id=doc.id, case_id=case_id
     )
+    doc.meta = {**(doc.meta or {}), "verified_request": digest}
+    flag_modified(doc, "meta")
     db.commit()
     logger.info(
         "Doc #%d: verifier recorded %d finding(s), dropped %d, left out %d",
