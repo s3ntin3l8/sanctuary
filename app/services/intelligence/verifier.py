@@ -683,7 +683,8 @@ def _resolve_answer(
 ) -> tuple[list[_Checked], int, int]:
     """Look the answer's numbers up: (checked items, dropped, left out).
 
-    An unknown or repeated number is dropped; a number in both lists counts as
+    An unknown number, or a finding number given twice, is dropped (a number
+    repeated in ``agreed`` is read once); a number in both lists counts as
     the finding; an offered item in neither list is left out.
     """
     dropped = 0
