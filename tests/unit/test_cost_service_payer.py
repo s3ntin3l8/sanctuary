@@ -190,3 +190,44 @@ def test_prompt_names_payer_and_announcements():
     assert '"payer": "user|opposing|other|null"' in text
     assert "ONLY for a document that itself demands the payment" in text
     assert "announces or authorises a fee" in text
+
+
+@pytest.mark.unit
+def test_reenrich_keeps_user_corrected_amounts(db_session, sample_case):
+    from app.models.enums import CostCategory
+    from app.services.cost_service import update_cost
+
+    doc = _doc(db_session, sample_case)
+    row = materialize_cost_signal(doc, SIGNAL, db_session)
+    update_cost(
+        db_session,
+        row,
+        {
+            "amount_net": 100.0,
+            "vat_rate": 0.19,
+            "category": CostCategory.SACHVERSTAENDIGER,
+        },
+    )
+    db_session.commit()
+    edited = (row.amount_net, row.amount_gross, row.vat_rate, row.category)
+
+    again = materialize_cost_signal(doc, SIGNAL, db_session)
+    db_session.commit()
+
+    assert again is row
+    assert (row.amount_net, row.amount_gross, row.vat_rate, row.category) == edited
+    assert row.amount_net == 100.0
+    assert row.category == CostCategory.SACHVERSTAENDIGER
+
+
+@pytest.mark.unit
+def test_reenrich_updates_untouched_row(db_session, sample_case):
+    doc = _doc(db_session, sample_case)
+    row = materialize_cost_signal(doc, SIGNAL, db_session)
+    db_session.commit()
+
+    materialize_cost_signal(doc, {**SIGNAL, "amount": 4000.0}, db_session)
+    db_session.commit()
+
+    assert row.amount_gross == 4000.0
+    assert len(_rows(db_session)) == 1

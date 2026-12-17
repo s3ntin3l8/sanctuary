@@ -230,11 +230,13 @@ def _ensure_ledger_row(
         return existing
     if existing:
         was_untouched = _is_untouched_auto_row(existing)
-        existing.amount_net = amount_net
-        existing.amount_gross = amount_gross
-        existing.vat_rate = default_vat
-        existing.category = category
-        existing.advance_for = advance_for
+        if not existing.user_edited:
+            # A row the user corrected keeps their amounts, VAT and category.
+            existing.amount_net = amount_net
+            existing.amount_gross = amount_gross
+            existing.vat_rate = default_vat
+            existing.category = category
+            existing.advance_for = advance_for
         # Only fill what is empty: a proceeding or date the user set stays.
         if existing.proceeding_id is None:
             existing.proceeding_id = doc.proceeding_id
