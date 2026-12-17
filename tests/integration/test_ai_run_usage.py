@@ -238,3 +238,67 @@ async def test_embedding_call_external_follows_the_base_url(
 
     run = [r for r in _runs(isolate_data_dir) if r["stage"] == "embed"][-1]
     assert run["external"] is external
+
+
+def _system_blocks(requests) -> list:
+    messages = [r for r in requests if r.url.path == "/v1/messages"]
+    return [json.loads(r.content)["system"] for r in messages]
+
+
+def test_chat_stage_system_block_is_cached_and_identical_across_calls(
+    db_session, anthropic, isolate_data_dir
+):
+    _set_chat(db_session, BASE)
+    anthropic["body"] = _stream(
+        '{"a": 1}', usage=CACHED_USAGE, delta={"stop_reason": "end_turn"}
+    )
+    for label, user in (("doc_1_cache", "document one"), ("doc_2_cache", "doc two")):
+        call_json_ai(
+            system_prompt="Fixed instructions of the stage",
+            user_prompt=user,
+            options={"max_tokens": 100},
+            debug_label=label,
+            db=db_session,
+        )
+
+    blocks = _system_blocks(anthropic["requests"])
+    assert len(blocks) == 2
+    assert blocks[0] == [
+        {
+            "type": "text",
+            "text": "Fixed instructions of the stage",
+            "cache_control": {"type": "ephemeral"},
+        }
+    ]
+    assert json.dumps(blocks[0]) == json.dumps(blocks[1])
+    bodies = [
+        json.loads(r.content)
+        for r in anthropic["requests"]
+        if r.url.path == "/v1/messages"
+    ]
+    # The user prompt differs per call and carries no cache marker.
+    assert bodies[0]["messages"][0]["content"].startswith("document one")
+    assert bodies[1]["messages"][0]["content"].startswith("doc two")
+    assert "cache_control" not in json.dumps([b["messages"] for b in bodies])
+    run = _runs(isolate_data_dir)[-1]
+    assert run["cache_read_tokens"] == 300
+
+
+def test_verifier_system_block_is_cached_and_identical_across_documents(
+    db_session, sample_case, anthropic
+):
+    _configure(db_session)
+    first = _doc(db_session, sample_case.id)
+    second = _doc(db_session, sample_case.id)
+    anthropic["body"] = _stream(
+        json.dumps({"findings": []}),
+        usage=CACHED_USAGE,
+        delta={"stop_reason": "end_turn"},
+    )
+    verifier.verify_document(db_session, first.id)
+    verifier.verify_document(db_session, second.id)
+
+    blocks = _system_blocks(anthropic["requests"])
+    assert len(blocks) == 2
+    assert blocks[0][0]["cache_control"] == {"type": "ephemeral"}
+    assert json.dumps(blocks[0]) == json.dumps(blocks[1])
