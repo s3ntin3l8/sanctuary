@@ -1,12 +1,14 @@
 """Party-identity context block injected into all originator-classification AI stages."""
 
+from typing import Literal
+
 
 def format_party_context(
     own_self: str,
     own_parties: list[str],
     opposing_parties: list[str],
     *,
-    purpose: str = "originator",
+    purpose: Literal["originator", "verifier", "brief"] = "originator",
 ) -> str:
     """Return a prompt-injection block for party-identity context.
 
