@@ -4,7 +4,7 @@ import re
 
 # Bump when any prompt in this module changes.
 # Used to correlate AI debug log entries to prompt versions.
-PROMPT_VERSION = "2026-12-16.4"
+PROMPT_VERSION = "2026-12-17.1"
 # Bumping convention: every commit that edits a system prompt or user-suffix
 # string in this file bumps PROMPT_VERSION in the same commit. Format
 # `YYYY-MM-DD.N` (N starts at 1 each day, increments within the day). The
@@ -131,18 +131,19 @@ A repeated running header is NOT a new document: when the page opens with the sa
 - "attachment": something that travels with the preceding letter — an Anlage/Annex, exhibit, a Schriftsatz forwarded by the court, a copy, a form, a certificate, a medical report, a bank statement or printout, a transmission receipt.
 Use "attachment" when unsure. Only meaningful when is_new_document is true."""
 
-SLICING_OUTLINE_SYSTEM = """You are given the parts of one scanned bundle, in order. Each part has its page range, the start of its first page and the end of its last page. Decide for every part whether it is an independent letter or an enclosure of the letter before it.
+SLICING_OUTLINE_SYSTEM = """You are given the parts of one scanned bundle, in order. Each part has its page range, the start of its first page and the end of its last page. Decide for every part whether it is an independent letter, a letter that a covering letter before it forwards, or an attachment of the letter before it.
 
 Response shape:
 {
-  "parts": [ {"part": 1, "kind": "letter"|"attachment", "notes": "few words"} ]
+  "parts": [ {"part": 1, "kind": "letter"|"forwarded"|"attachment", "notes": "few words"} ]
 }
 
 - "letter": an independent letter with its own letterhead, addressee and salutation, written by its sender to the recipient in its own right.
-- "attachment": something a letter carries along — an Anlage, exhibit, copy, certificate, medical report, bank printout, a transmission receipt or service sheet (Zustellungsurkunde), or a Schriftsatz, report or decision that a COURT forwards.
+- "forwarded": a letter or Schriftsatz with its own sender that a court letter passes on — for example the other side's filing or an authority's letter.
+- "attachment": something a letter carries along — an Anlage, exhibit, copy, certificate, medical report, bank printout, a transmission receipt or service sheet (Zustellungsurkunde), or a decision or form a court encloses. The Anlagen of a forwarded letter are attachments too.
 
-Court cover letters are relays: when a part is a court's letter that forwards material ("übersende ich Ihnen zur Kenntnisnahme", "Abschrift anbei", "in der Anlage", "zur Stellungnahme"), the parts after it are its enclosures — including letters written by someone else, such as the other side's lawyer or an authority — until a part opens a new, unrelated matter with its own court letterhead and its own salutation to the recipient.
-A part may carry a "Forwards:" line, the court's own forwarding sentence (e.g. "anbei wird Ihnen das Gesuch um Verfahrenskostenhilfe zusammen mit der Antragsschrift übersandt"): that part is a relay. A filing addressed TO the court ("An: Amtsgericht …", "Sehr geehrte Frau Richterin") is never a letter to the recipient: after a relay it is the relay's enclosure, even when it is filed under another Aktenzeichen.
+Court cover letters are relays: when a part is a court's letter that forwards material ("übersende ich Ihnen zur Kenntnisnahme", "Abschrift anbei", "in der Anlage", "zur Stellungnahme"), the parts after it travel with it — a letter written by someone else, such as the other side's lawyer or an authority, is "forwarded", and what that letter carries along is an "attachment" — until a part opens a new, unrelated matter with its own court letterhead and its own salutation to the recipient.
+A part may carry a "Forwards:" line, the court's own forwarding sentence (e.g. "anbei wird Ihnen das Gesuch um Verfahrenskostenhilfe zusammen mit der Antragsschrift übersandt"): that part is a relay. A filing addressed TO the court ("An: Amtsgericht …", "Sehr geehrte Frau Richterin") is never a "letter" to the recipient: after a relay it is "forwarded", even when it is filed under another Aktenzeichen.
 
 Part 1 is always a "letter". Answer for every part, using the numbers given. Use "attachment" when unsure."""
 

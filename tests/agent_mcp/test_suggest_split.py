@@ -338,3 +338,19 @@ def test_a_failed_audit_row_stores_no_suggestion(
     assert error
     db_session.refresh(doc)
     assert doc.meta == {}
+
+
+@pytest.mark.unit
+def test_a_suggestion_may_mark_a_forwarded_letter(
+    db_session, mcp_client, agent, make_doc, model, dispatched
+):
+    doc = make_doc()
+
+    error, out = agent.call(
+        "suggest_split", document_id=doc.id, cuts=[{"page": 2, "kind": "forwarded"}]
+    )
+
+    assert not error, out
+    mcp_client.post(f"/api/v1/slicing/documents/{doc.id}")
+    slicer.prepare_document(doc.id)
+    assert _cuts(_view(mcp_client, doc)) == [(2, "forwarded", "high", None)]

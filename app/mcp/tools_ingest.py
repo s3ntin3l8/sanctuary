@@ -634,8 +634,10 @@ def register(mcp: MCPServer) -> None:
         """Suggest where a PDF that holds several letters should be split.
 
         Each cut names the first page of a new part (from 2 to the page count,
-        each page once), its kind (letter: a letter of its own; attachment: an
-        enclosure of the letter before it) and optionally a short note saying
+        each page once), its kind (letter: a letter of its own; forwarded: a
+        letter or Schriftsatz with its own sender that the covering letter above
+        passes on, e.g. what the court sends from the other side; attachment: an
+        enclosure of the letter or forwarded letter before it) and optionally a short note saying
         why. Read the whole text first (read_document_text). The cuts are only a
         proposal the user's split review opens with: nothing is split, released
         or reprocessed, and only the user can confirm it or keep the PDF as one.

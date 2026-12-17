@@ -18,10 +18,12 @@ import pytest
 from app.models.database import (
     Document,
     DocumentRelationship,
+    IngestBatch,
     Proceeding,
 )
 from app.models.enums import (
     DocumentRole,
+    IngestBatchSourceType,
     OriginatorType,
     ProceedingCourtLevel,
     ProceedingStatus,
@@ -364,6 +366,97 @@ class TestCaseGraphServiceBuildPayload:
 
         (bundle,) = payload.bundles
         assert len(bundle["children"]) == 2
+
+    @pytest.mark.unit
+    # Outside the proceeding only enclosures join a bundle, so a nested cover
+    # letter is only tested inside it.
+    @pytest.mark.parametrize(
+        ("middle_role", "filed"),
+        [
+            (DocumentRole.ENCLOSURE, True),
+            (DocumentRole.ENCLOSURE, False),
+            (DocumentRole.COVER_LETTER, True),
+        ],
+    )
+    def test_a_bundle_shows_all_three_levels_once(
+        self, db_session, proceeding_with_graph, middle_role, filed
+    ):
+        """Cover → forwarded letter → its attachment, in the cover's node."""
+        pid = proceeding_with_graph.id
+        cover = (
+            db_session.query(Document)
+            .filter_by(proceeding_id=pid, title="Übersendung Gegenschrift")
+            .one()
+        )
+        middle = (
+            db_session.query(Document)
+            .filter_by(proceeding_id=pid, title="Gegenschrift der Gegenseite")
+            .one()
+        )
+        middle.role = middle_role
+        if not filed:
+            middle.proceeding_id = None
+        annex = Document(
+            title="Anlage der Gegenschrift",
+            case_id=cover.case_id,
+            proceeding_id=pid if filed else None,
+            originator_type=OriginatorType.OPPOSING,
+            parent_id=middle.id,
+            role=DocumentRole.ENCLOSURE,
+            significance_tier=SignificanceTier.SIGNIFICANT,
+        )
+        db_session.add(annex)
+        db_session.commit()
+
+        payload = CaseGraphService(db_session).build_payload(pid)
+
+        (bundle,) = payload.bundles
+        assert bundle["id"] == cover.id
+        assert [c["id"] for c in bundle["children"]] == [middle.id, annex.id]
+        shown = [n["id"] for n in payload.nodes]
+        assert middle.id not in shown and annex.id not in shown
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("relay_below_sibling", [False, True])
+    def test_an_inferred_relay_bundle_shows_every_document_once(
+        self, db_session, sample_case, proceeding_with_graph, relay_below_sibling
+    ):
+        """A relay claims its parentless batch siblings and what hangs below them."""
+        batch = IngestBatch(source_type=IngestBatchSourceType.EMAIL)
+        db_session.add(batch)
+        db_session.flush()
+
+        def add(title, **kw):
+            doc = Document(
+                title=title,
+                case_id=sample_case.id,
+                proceeding_id=proceeding_with_graph.id,
+                ingest_batch_id=batch.id,
+                significance_tier=SignificanceTier.SIGNIFICANT,
+                **kw,
+            )
+            db_session.add(doc)
+            db_session.flush()
+            return doc
+
+        sibling = add("Schreiben", role=DocumentRole.STANDALONE)
+        relay = add(
+            "Gericht",
+            role=DocumentRole.STANDALONE,
+            court_relay=True,
+            parent_id=sibling.id if relay_below_sibling else None,
+        )
+        child = add("Anlage", role=DocumentRole.ENCLOSURE, parent_id=sibling.id)
+        db_session.commit()
+
+        payload = CaseGraphService(db_session).build_payload(proceeding_with_graph.id)
+
+        bundle = next(b for b in payload.bundles if b["id"] == relay.id)
+        assert [c["id"] for c in bundle["children"]] == [sibling.id, child.id]
+        shown = [n["id"] for n in payload.nodes]
+        shown += [c["id"] for b in payload.bundles for c in b["children"]]
+        for doc in (sibling, relay, child):
+            assert shown.count(doc.id) == 1
 
     @pytest.mark.unit
     def test_only_enclosures_outside_the_proceeding_join_a_bundle(

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 
 import { renderAt, stubApi } from '../../test/render'
+import { type Kind, planParts } from './kinds'
 import { SlicingPage } from './SlicingPage'
 import { Route, Routes, useLocation } from 'react-router'
 
@@ -468,4 +469,84 @@ test('a held PDF opened without a proposal starts one', async () => {
   )
   expect(await screen.findByRole('button', { name: 'Split after page 2' })).toBeVisible()
   expect(fetch.mock.calls.filter(([r]) => r.method === 'POST')).toHaveLength(1)
+})
+
+test('a part can be a forwarded letter, by button or the F key, and is indented by level', async () => {
+  const fetch = stubApi({
+    'GET /api/v1/slicing/77': { body: { ...view, proposed_cuts: [] } },
+    'POST /api/v1/slicing/77/confirm': { body: { document_ids: [1, 2, 3] } },
+  })
+  renderAt(
+    '/ingest/slice/77',
+    <Routes>
+      <Route path="/ingest/slice/:batchId" element={<SlicingPage />} />
+      <Route path="/triage" element={<Where />} />
+    </Routes>,
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Split after page 1' }))
+  await user.click(screen.getByRole('button', { name: 'Split after page 2' }))
+  expect(screen.getByText(/Forwarded letter: passed on by the letter above/)).toBeVisible()
+  await user.click(nth('Forwarded letter', 0))
+  expect(nth('Forwarded letter', 0)).toHaveAttribute('aria-pressed', 'true')
+  // a forwarded letter is not a new letter; its attachment sits one level deeper
+  expect(screen.getByText(/3 pages · 3 documents · 1 letter$/)).toBeVisible()
+  const card = (p: number) => screen.getByRole('button', { name: `Open page ${p}` }).parentElement
+  expect([1, 2, 3].map((p) => card(p)?.style.marginLeft)).toEqual(['0px', '24px', '48px'])
+  // move the highlight from the gap after page 1 to the one after page 2
+  await user.keyboard('{ArrowDown}f')
+  expect(nth('Forwarded letter', 1)).toHaveAttribute('aria-pressed', 'true')
+  expect(card(3)?.style.marginLeft).toBe('24px')
+  await user.click(screen.getByRole('button', { name: /^Confirm/ }))
+  await waitFor(async () => {
+    const r = fetch.mock.calls.map(([x]) => x).find((x) => x.method === 'POST')
+    expect(await r?.clone().json()).toEqual({
+      cuts: [
+        { page: 1, kind: 'forwarded' },
+        { page: 2, kind: 'forwarded' },
+      ],
+      discard: [],
+    })
+  })
+})
+
+test('the page viewer offers the three kinds and sets forwarded with F', async () => {
+  renderPage()
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Open page 3' }))
+  const dialog = within(screen.getByRole('dialog'))
+  for (const name of ['New letter', 'Forwarded letter', 'Attachment'])
+    expect(dialog.getByRole('button', { name })).toBeVisible()
+  await user.keyboard('f')
+  expect(dialog.getByRole('button', { name: 'Forwarded letter' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+})
+
+test('a discarded covering part carries its kind to the next kept part', () => {
+  const cuts = new Map<number, Kind>([
+    [1, 'letter'],
+    [2, 'forwarded'],
+    [3, 'attachment'],
+  ])
+  const shape = (discarded: number[]) =>
+    planParts([1, 2, 3, 4], cuts, new Set(discarded)).map((p) => [p.kind, p.level])
+  expect(shape([])).toEqual([
+    ['letter', 0],
+    ['letter', 0],
+    ['forwarded', 1],
+    ['attachment', 2],
+  ])
+  expect(shape([3])).toEqual([
+    ['letter', 0],
+    ['letter', 0],
+    ['forwarded', 1],
+  ])
+  expect(shape([2, 3])).toEqual([
+    ['letter', 0],
+    ['letter', 0],
+  ])
+  // a discarded first part: the next kept one opens the first bundle
+  expect(planParts([1, 2], new Map([[1, 'attachment']]), new Set([1]))[0]?.kind).toBe('letter')
 })

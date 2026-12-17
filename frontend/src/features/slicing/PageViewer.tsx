@@ -1,7 +1,6 @@
 import type { Schemas } from '../../api/client'
 import { Icon } from '../../ui/Icon'
-
-type Kind = Schemas['SliceCut']['kind']
+import { KIND_LABELS, type Kind } from './kinds'
 
 type Props = {
   /** API path prefix of the source being sliced. */
@@ -69,7 +68,8 @@ export function PageViewer({
           <Icon name="chevron_right" size={20} />
         </button>
         <span className="font-mono text-[10px] text-muted">
-          ←/→ flip · C cut before this page · L / A letter / attachment · D discard page · Esc close
+          ←/→ flip · C cut before this page · L / F / A letter / forwarded / attachment · D discard
+          page · Esc close
         </span>
         <button
           type="button"
@@ -109,7 +109,7 @@ export function PageViewer({
               </button>
               {kind && (
                 <div role="group" aria-label="This part is" className="mt-1 flex">
-                  {(['letter', 'attachment'] as const).map((k) => (
+                  {KIND_LABELS.map(([k, label]) => (
                     <button
                       key={k}
                       type="button"
@@ -117,7 +117,7 @@ export function PageViewer({
                       onClick={() => onSetKind(after, k)}
                       className={`flex-1 border px-2 py-1 first:rounded-l-md last:rounded-r-md ${kind === k ? 'border-accent bg-accent/12 text-ink' : 'border-line3 text-muted hover:text-ink'}`}
                     >
-                      {k === 'letter' ? 'New letter' : 'Attachment'}
+                      {label}
                     </button>
                   ))}
                 </div>

@@ -7,7 +7,7 @@ import logging
 import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -34,7 +34,7 @@ from app.models.enums import (
     RelationshipType,
 )
 from app.repositories.document_relationship import insert_edge_if_absent
-from app.schemas.slicing import SliceCut, SuggestedCut
+from app.schemas.slicing import CutKind, SliceCut, SuggestedCut
 from app.services import family_context
 from app.services.ingestion import page_text
 
@@ -165,13 +165,14 @@ def confirm_slices(
     """Split the batch's source PDF after each page in ``cuts``.
 
     Creates one ``_TRIAGE`` document per slice and groups them into bundles: a
-    ``letter`` cut opens a new bundle, an ``attachment`` cut adds the next part
-    to the current one (the first part always opens the first bundle). Pages in
-    ``discard`` are left out of every part; a part left with no pages is skipped
-    and a letter cut that opened it carries to the next kept part. A bundle
-    of several parts gets its first part as cover letter and the rest as
-    enclosures. Each bundle becomes a ``BatchSubGroup``, so the structure is the
-    user's and batch analysis leaves roles alone. Flips the batch to OPEN
+    ``letter`` cut opens a new bundle; ``forwarded`` and ``attachment`` cuts add
+    the next part to the current one (the first part always opens the first
+    bundle). Pages in ``discard`` are left out of every part; a part left with no
+    pages is skipped and its kind carries to the next kept part if it ranks
+    higher. A bundle of several parts gets its first part as cover letter and the
+    rest as enclosures: a forwarded letter of the cover letter, an attachment of
+    the letter before it. Each bundle becomes a ``BatchSubGroup``, so the
+    structure is the user's and batch analysis leaves roles alone. Flips the batch to OPEN
     and returns the new document ids. The caller dispatches processing and must
     hold the batch row lock. Raises ``ValueError`` when the batch cannot be
     sliced and :class:`SlicingFailed` when writing fails (slice files are
@@ -201,8 +202,8 @@ def confirm_slices(
     try:
         src_pdf = pdfium.PdfDocument(str(pdf_path))
 
-        bundles: list[list[Document]] = []
-        for slice_idx, (page_indices, opens_letter) in enumerate(kept):
+        parts: list[tuple[Document, CutKind]] = []
+        for slice_idx, (page_indices, kind) in enumerate(kept):
             slice_pdf = pdfium.PdfDocument.new()
             slice_pdf.import_pages(src_pdf, page_indices)
 
@@ -234,13 +235,11 @@ def confirm_slices(
             db.flush()
             _pipeline_init(doc, batched=True, db=db)
             docs_to_process.append(doc)
-            if slice_idx == 0 or opens_letter:
-                bundles.append([])
-            bundles[-1].append(doc)
+            parts.append((doc, kind))
 
         src_pdf.close()
 
-        _wire_bundles(db, batch.id, bundles)
+        _wire_bundles(db, batch.id, _group_bundles(parts))
 
         batch.status = IngestBatchStatus.OPEN
         db.commit()
@@ -261,16 +260,20 @@ def confirm_slices(
     return [d.id for d in docs_to_process]
 
 
+# A higher rank opens a higher level of the family.
+_KIND_RANK: dict[CutKind, int] = {"attachment": 0, "forwarded": 1, "letter": 2}
+
+
 def _plan_parts(
     page_count: int, cuts: list[SliceCut], discard: list[int] | None
-) -> tuple[set[int], list[tuple[list[int], bool]]]:
+) -> tuple[set[int], list[tuple[list[int], CutKind]]]:
     """Turn cuts and discarded pages into the parts to write.
 
     Returns the discarded pages and, per kept part, its 0-based page indices and
-    whether it opens a new letter. A part left with no pages is skipped and its
-    letter opener carries to the next kept part.
+    kind. The first kept part is always a ``letter``. A part left with no pages is
+    skipped and its kind carries to the next kept part if it ranks higher.
     """
-    kinds: dict[int, str] = {}
+    kinds: dict[int, CutKind] = {}
     for cut in cuts:
         if 1 <= cut.page < page_count:
             kinds.setdefault(cut.page, cut.kind)
@@ -280,47 +283,78 @@ def _plan_parts(
         raise ValueError("Every page is discarded; nothing to slice")
 
     boundaries = [0] + cut_positions + [page_count]
-    kept: list[tuple[list[int], bool]] = []
-    carry_letter = False
+    kept: list[tuple[list[int], CutKind]] = []
+    carried: CutKind = "attachment"
     for slice_idx in range(len(boundaries) - 1):
-        opens_letter = slice_idx == 0 or kinds[boundaries[slice_idx]] == "letter"
+        kind: CutKind = "letter" if slice_idx == 0 else kinds[boundaries[slice_idx]]
+        kind = max(kind, carried, key=_KIND_RANK.__getitem__)
         indices = [
             p - 1
             for p in range(boundaries[slice_idx] + 1, boundaries[slice_idx + 1] + 1)
             if p not in discard_set
         ]
         if not indices:
-            carry_letter = carry_letter or opens_letter
+            carried = kind
             continue
-        kept.append((indices, opens_letter or carry_letter))
-        carry_letter = False
+        kept.append((indices, kind))
+        carried = "attachment"
     return discard_set, kept
 
 
-def _wire_bundles(db: Session, batch_id: int, bundles: list[list[Document]]) -> None:
+class _Member(NamedTuple):
+    doc: Document
+    kind: CutKind
+    # The part of the same bundle it hangs under; None for the bundle's lead.
+    parent: Document | None
+
+
+def _group_bundles(parts: list[tuple[Document, CutKind]]) -> list[list[_Member]]:
+    """Group the parts (in page order) into bundles and give each its parent: a
+    forwarded letter hangs under the bundle's covering letter, an attachment under
+    the letter or forwarded letter before it."""
+    bundles: list[list[_Member]] = []
+    anchor: Document | None = None
+    for doc, kind in parts:
+        if kind == "letter" or anchor is None:
+            bundles.append([_Member(doc, kind, None)])
+            anchor = doc
+        elif kind == "forwarded":
+            bundles[-1].append(_Member(doc, kind, bundles[-1][0].doc))
+            anchor = doc
+        else:
+            bundles[-1].append(_Member(doc, kind, anchor))
+    return bundles
+
+
+def _enclose(db: Session, parent: Document, child: Document, notes: str) -> None:
+    child.role = DocumentRole.ENCLOSURE
+    child.parent_id = parent.id
+    insert_edge_if_absent(
+        db,
+        from_document_id=parent.id,
+        to_document_id=child.id,
+        relationship_type=RelationshipType.ENCLOSES,
+        confidence=RelationshipConfidence.USER_CREATED,
+        notes=notes,
+    )
+
+
+def _wire_bundles(db: Session, batch_id: int, bundles: list[list[_Member]]) -> None:
     """Roles, parent links, ENCLOSES edges and one sub-group per bundle."""
     grouped = sum(len(members) for members in bundles) > 1
     for order, members in enumerate(bundles):
-        lead, attachments = members[0], members[1:]
+        lead = members[0].doc
         lead.role = (
-            DocumentRole.COVER_LETTER if attachments else DocumentRole.STANDALONE
+            DocumentRole.COVER_LETTER if len(members) > 1 else DocumentRole.STANDALONE
         )
-        for att in attachments:
-            att.role = DocumentRole.ENCLOSURE
-            att.parent_id = lead.id
-            insert_edge_if_absent(
-                db,
-                from_document_id=lead.id,
-                to_document_id=att.id,
-                relationship_type=RelationshipType.ENCLOSES,
-                confidence=RelationshipConfidence.USER_CREATED,
-                notes="scan slicing: attachment",
-            )
+        for doc, kind, parent in members[1:]:
+            assert parent is not None  # only the lead has none
+            _enclose(db, parent, doc, f"scan slicing: {kind}")
         if grouped:
             group = BatchSubGroup(batch_id=batch_id, label=None, sort_order=order)
             db.add(group)
             db.flush()
-            for pos, doc in enumerate(members):
+            for pos, (doc, _, _) in enumerate(members):
                 doc.sub_group_id = group.id
                 doc.sub_group_sort_order = pos
 
@@ -413,11 +447,12 @@ def confirm_document_slices(
 ) -> list[int]:
     """Replace an extracted PDF document by parts cut at ``cuts``.
 
-    The same cuts, ``letter`` / ``attachment`` kinds and discarded pages as
-    :func:`confirm_slices`, for a PDF that is already a document (it arrived in
+    The same cuts, ``letter`` / ``forwarded`` / ``attachment`` kinds and discarded
+    pages as :func:`confirm_slices`, for a PDF that is already a document (it arrived in
     an email). Parts stay in the document's batch, case and proceeding; each
     bundle's lead takes the document's place in its family (same parent, same
-    sub-group) and the rest of the bundle become its enclosures. A part gets the
+    sub-group) and the rest of the bundle become enclosures under it, as in
+    :func:`confirm_slices`. A part gets the
     source's reading of its own pages, so it is not OCR'd again. The source
     document and its derived rows are deleted. Parts are named after a title the
     user set, else after the file. Raises :class:`SourceHasUserData`
@@ -466,8 +501,8 @@ def confirm_document_slices(
     written_slice_paths: list[Path] = []
     try:
         src_pdf = pdfium.PdfDocument(str(pdf_path))
-        bundles: list[list[Document]] = []
-        for part_idx, (page_indices, opens_letter) in enumerate(kept):
+        parts: list[tuple[Document, CutKind]] = []
+        for part_idx, (page_indices, kind) in enumerate(kept):
             slice_pdf = pdfium.PdfDocument.new()
             slice_pdf.import_pages(src_pdf, page_indices)
             # The document's folder is shared with other files: name by source.
@@ -515,12 +550,10 @@ def confirm_document_slices(
             db.flush()
             _pipeline_init(part, batched=doc.ingest_batch_id is not None, db=db)
             new_docs.append(part)
-            if part_idx == 0 or opens_letter:
-                bundles.append([])
-            bundles[-1].append(part)
+            parts.append((part, kind))
         src_pdf.close()
 
-        _wire_document_bundles(db, doc, bundles)
+        _wire_document_bundles(db, doc, _group_bundles(parts))
     except Exception as exc:
         _discard_parts(db, written_slice_paths)
         raise SlicingFailed(f"Slicing failed: {exc}") from exc
@@ -578,7 +611,7 @@ def _discard_parts(db: Session, paths: list[Path]) -> None:
 
 
 def _wire_document_bundles(
-    db: Session, source: Document, bundles: list[list[Document]]
+    db: Session, source: Document, bundles: list[list[_Member]]
 ) -> None:
     """Family structure of the parts that replace ``source``.
 
@@ -605,36 +638,21 @@ def _wire_document_bundles(
             parent.sub_group_id = group_id
             parent.sub_group_sort_order = 0
     for members in bundles:
-        lead, attachments = members[0], members[1:]
-        if parent_id is not None:
-            lead.parent_id = parent_id
-            lead.role = DocumentRole.ENCLOSURE
-            insert_edge_if_absent(
-                db,
-                from_document_id=parent_id,
-                to_document_id=lead.id,
-                relationship_type=RelationshipType.ENCLOSES,
-                confidence=RelationshipConfidence.USER_CREATED,
-                notes="split from an attachment",
-            )
+        lead = members[0].doc
+        if parent_id is not None and parent is not None:
+            _enclose(db, parent, lead, "split from an attachment")
         else:
             lead.role = (
-                DocumentRole.COVER_LETTER if attachments else DocumentRole.STANDALONE
+                DocumentRole.COVER_LETTER
+                if len(members) > 1
+                else DocumentRole.STANDALONE
             )
-        for att in attachments:
-            att.role = DocumentRole.ENCLOSURE
-            att.parent_id = lead.id
-            insert_edge_if_absent(
-                db,
-                from_document_id=lead.id,
-                to_document_id=att.id,
-                relationship_type=RelationshipType.ENCLOSES,
-                confidence=RelationshipConfidence.USER_CREATED,
-                notes="split: attachment",
-            )
+        for doc, kind, above in members[1:]:
+            assert above is not None  # only the lead has none
+            _enclose(db, above, doc, f"split: {kind}")
 
     if group_id is not None:
-        parts = [d for members in bundles for d in members]
+        parts = [m.doc for members in bundles for m in members]
         db.flush()
         others = (
             db.query(Document)
