@@ -954,6 +954,7 @@ def test_verify_case_task_checks_brief_and_queues_each_document(
     with patch("app.tasks.verify.verify_document_task.delay") as delay:
         result = verify_case_task(sample_case.id)
     assert result["brief_checked"] is True
+    assert result["brief_failed"] is False
     assert len(fake_api.messages()) == 1  # the brief; documents run in their own tasks
     assert sorted(c.args[0] for c in delay.call_args_list) == [d.id for d in docs]
 

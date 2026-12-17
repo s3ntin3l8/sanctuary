@@ -119,6 +119,7 @@ def _verify_case(case_id: str) -> dict:
         "status": "done",
         "case_id": case_id,
         "brief_checked": brief.called and not brief.failed,
+        "brief_failed": brief.failed,
         "documents": len(doc_ids),
     }
 
