@@ -8,8 +8,10 @@ from kombu.transport.redis import Channel
 from app.services import system_status
 from app.tasks.celery_app import (
     INTERACTIVE_QUEUE,
+    INTERACTIVE_STREAK_MAX,
     INTERACTIVE_TASKS,
     TASK_QUEUES,
+    QueuePriorityCycle,
     celery_app,
 )
 
@@ -77,6 +79,23 @@ def test_a_worker_asks_redis_in_priority_order_also_after_a_job(monkeypatch, que
         channel._brpop_read()
 
         assert _requested_queues(channel) == expected
+
+
+@pytest.mark.unit
+def test_a_long_interactive_run_lets_the_own_queue_through_once():
+    cycle = QueuePriorityCycle({"ai", "interactive"})
+    assert cycle.consume(2) == ["interactive", "ai"]
+    for _ in range(INTERACTIVE_STREAK_MAX):
+        cycle.rotate("interactive")
+    assert cycle.consume(2) == ["ai", "interactive"]
+    cycle.rotate("ai")
+    assert cycle.consume(2) == ["interactive", "ai"]
+
+
+@pytest.mark.unit
+def test_unknown_queues_follow_in_name_order():
+    cycle = QueuePriorityCycle({"zeta", "ai", "alpha", "interactive"})
+    assert cycle.consume(4) == ["interactive", "ai", "alpha", "zeta"]
 
 
 @pytest.mark.unit

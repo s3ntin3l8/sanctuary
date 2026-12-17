@@ -144,21 +144,39 @@ INTERACTIVE_TASKS = (
 TASK_QUEUES = (INTERACTIVE_QUEUE, MAINTENANCE_QUEUE, "ingest", "ai")
 
 
+# After this many jobs in a row from the front queue, a worker asks for its own
+# queues once before it looks at `interactive` again. `interactive` is also fed
+# without a person (a scan folder drop queues one split prep per multi-page
+# PDF), so strict order alone could keep `ingest` and `ai` empty-handed.
+INTERACTIVE_STREAK_MAX = 5
+
+
 class QueuePriorityCycle(priority_cycle):
     """A worker asks Redis for its queues in ``TASK_QUEUES`` order.
 
     kombu's own "priority" strategy does not keep the -Q order: the Redis
     transport hands the queue names over as a set, so their order changes with
-    each process's hash seed.
+    each process's hash seed. Queues outside ``TASK_QUEUES`` follow in name
+    order. The order is strict except that after ``INTERACTIVE_STREAK_MAX``
+    jobs in a row from ``interactive`` the next ask puts it last once.
     """
 
-    def consume(self, n):
-        def rank(queue: str) -> int:
-            return (
-                TASK_QUEUES.index(queue) if queue in TASK_QUEUES else len(TASK_QUEUES)
-            )
+    streak = 0
 
-        return sorted(self.items, key=rank)[:n]
+    def rotate(self, last_used):
+        self.streak = self.streak + 1 if last_used == INTERACTIVE_QUEUE else 0
+
+    def consume(self, n):
+        def rank(queue: str) -> tuple[int, str]:
+            if queue in TASK_QUEUES:
+                return (TASK_QUEUES.index(queue), queue)
+            return (len(TASK_QUEUES), queue)
+
+        ordered = sorted(self.items, key=rank)
+        if self.streak >= INTERACTIVE_STREAK_MAX and INTERACTIVE_QUEUE in ordered:
+            ordered.remove(INTERACTIVE_QUEUE)
+            ordered.append(INTERACTIVE_QUEUE)
+        return ordered[:n]
 
 
 celery_app.conf.beat_schedule = {
