@@ -5596,6 +5596,11 @@ export interface components {
         GraphBundleChild: {
             /** Date */
             date: string;
+            /**
+             * Depth
+             * @default 1
+             */
+            depth: number;
             /** Id */
             id: number;
             /** Origin */

@@ -337,6 +337,7 @@ function Canvas({
                 </text>
                 {b.children.map((c, i) => {
                   const cy = b.y + 16 + i * CHILD_ROW_H
+                  const indent = (c.depth - 1) * 10
                   return (
                     <g
                       key={c.id}
@@ -355,9 +356,9 @@ function Canvas({
                       }}
                     >
                       <rect
-                        x={b.x + 2}
+                        x={b.x + 2 + indent}
                         y={cy}
-                        width={175}
+                        width={175 - indent}
                         height={CHILD_ROW_H - 4}
                         rx={3}
                         fill="var(--card2)"
@@ -365,14 +366,14 @@ function Canvas({
                         strokeWidth={selected === c.id ? 1.5 : 0.5}
                       />
                       <rect
-                        x={b.x + 2}
+                        x={b.x + 2 + indent}
                         y={cy}
                         width={4}
                         height={CHILD_ROW_H - 4}
                         fill={laneColor(c.origin)}
                       />
                       <text
-                        x={b.x + 13}
+                        x={b.x + 13 + indent}
                         y={cy + 16}
                         fontSize={12}
                         fontWeight={600}
@@ -381,7 +382,7 @@ function Canvas({
                         {c.title}
                       </text>
                       <text
-                        x={b.x + 13}
+                        x={b.x + 13 + indent}
                         y={cy + 32}
                         fontSize={10.5}
                         fill="var(--muted)"

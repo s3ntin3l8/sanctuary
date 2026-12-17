@@ -1380,7 +1380,6 @@
           "files": {
             "items": {
               "contentMediaType": "application/octet-stream",
-              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -6996,6 +6995,11 @@
           "date": {
             "title": "Date",
             "type": "string"
+          },
+          "depth": {
+            "default": 1,
+            "title": "Depth",
+            "type": "integer"
           },
           "id": {
             "title": "Id",

@@ -276,6 +276,18 @@ class CaseGraphService:
         # A header below another header is part of that bundle, not one of its own.
         by_id = {doc.id: doc for doc in all_docs}
 
+        def depth_in_bundle(doc, header_id: int) -> int:
+            """1 for a direct child of the bundle, 2 for its child's child."""
+            depth, seen = 1, {doc.id}
+            parent_id = doc.parent_id
+            while parent_id is not None and parent_id != header_id:
+                if parent_id in seen or parent_id not in by_id:
+                    break
+                seen.add(parent_id)
+                depth += 1
+                parent_id = by_id[parent_id].parent_id
+            return min(depth, 3)
+
         def under_header(doc) -> bool:
             seen = {doc.id}
             parent_id = doc.parent_id
@@ -573,6 +585,7 @@ class CaseGraphService:
                         "tier": child.significance_tier.value
                         if child.significance_tier
                         else "informational",
+                        "depth": depth_in_bundle(child, bundle_doc_id),
                     }
                     for child in children
                 ],

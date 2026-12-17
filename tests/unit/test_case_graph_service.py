@@ -413,6 +413,7 @@ class TestCaseGraphServiceBuildPayload:
         (bundle,) = payload.bundles
         assert bundle["id"] == cover.id
         assert [c["id"] for c in bundle["children"]] == [middle.id, annex.id]
+        assert [c["depth"] for c in bundle["children"]] == [1, 2]
         shown = [n["id"] for n in payload.nodes]
         assert middle.id not in shown and annex.id not in shown
 
