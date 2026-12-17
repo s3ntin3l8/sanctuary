@@ -506,6 +506,7 @@ test('a part can be a forwarded letter, by button or the F key, and is indented 
         { page: 2, kind: 'forwarded' },
       ],
       discard: [],
+      discard_edits: false,
     })
   })
 })
