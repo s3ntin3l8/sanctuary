@@ -237,7 +237,9 @@ celery_app.conf.update(
     # relationship if either was ever tuned independently.
     broker_transport_options={
         "visibility_timeout": CELERY_BROKER_VISIBILITY_TIMEOUT,
-        # Strict order between queues; the default is round robin.
+        # Strict order between queues (the default is round robin), except that
+        # after INTERACTIVE_STREAK_MAX jobs in a row from `interactive` it is
+        # asked last once (see QueuePriorityCycle).
         "queue_order_strategy": QueuePriorityCycle,
     },
     task_always_eager=os.getenv("CELERY_TASK_ALWAYS_EAGER", "false").lower() == "true",

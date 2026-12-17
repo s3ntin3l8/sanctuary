@@ -82,6 +82,27 @@ def test_a_worker_asks_redis_in_priority_order_also_after_a_job(monkeypatch, que
 
 
 @pytest.mark.unit
+def test_a_long_interactive_run_reorders_the_next_brpop(monkeypatch):
+    monkeypatch.setattr(Channel, "_get_client", lambda self: MagicMock())
+    with celery_app.connection_for_read() as connection:
+        channel = connection.default_channel
+        for queue in ("interactive", "ai"):
+            channel.basic_consume(
+                queue, no_ack=True, callback=lambda m: None, consumer_tag=queue
+            )
+        monkeypatch.setattr(channel.connection, "_deliver", lambda *a: None)
+        channel.client.parse_response.return_value = (b"interactive", b"{}")
+        for _ in range(INTERACTIVE_STREAK_MAX):
+            assert _requested_queues(channel) == ["interactive", "ai"]
+            channel._brpop_read()
+
+        assert _requested_queues(channel) == ["ai", "interactive"]
+        channel.client.parse_response.return_value = (b"ai", b"{}")
+        channel._brpop_read()
+        assert _requested_queues(channel) == ["interactive", "ai"]
+
+
+@pytest.mark.unit
 def test_a_long_interactive_run_lets_the_own_queue_through_once():
     cycle = QueuePriorityCycle({"ai", "interactive"})
     assert cycle.consume(2) == ["interactive", "ai"]
