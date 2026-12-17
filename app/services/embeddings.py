@@ -286,34 +286,38 @@ def embed_query(query_text: str, db) -> list[float] | None:
         if not embedding or len(embedding) != cfg.embed_dim:
             return None
         return embedding
-    except (httpx.HTTPError, RuntimeError) as e:
+    except (httpx.HTTPError, RuntimeError, OperationalError) as e:
         # RuntimeError: detect_provider / get_embedding_params raise this when
         # no AI endpoint responds — see ai_provider.py.
         logger.warning("embed_query unavailable: %s", describe_exception(e))
         return None
 
 
-def knn_chunks(db, embedding: list[float], *, k: int) -> list[dict]:
+def knn_chunks(
+    db, embedding: list[float], *, k: int, document_filter=None
+) -> list[dict]:
     """Up to `k` chunk hits nearest to `embedding`, closest first.
+
+    ``document_filter`` is an SQL condition on ``Document`` (e.g. the rows a
+    caller may see); hits of other documents are never returned.
 
     Each hit is {chunk_id, document_id, chunk_index, text, distance}. ``[]``
     on a pgvector query failure.
     """
     try:
         distance = DocumentChunk.embedding.l2_distance(embedding)
-        rows = (
-            db.query(
-                DocumentChunk.id,
-                DocumentChunk.document_id,
-                DocumentChunk.chunk_index,
-                DocumentChunk.text,
-                distance.label("distance"),
-            )
-            .filter(DocumentChunk.embedding.isnot(None))
-            .order_by(distance)
-            .limit(k)
-            .all()
-        )
+        query = db.query(
+            DocumentChunk.id,
+            DocumentChunk.document_id,
+            DocumentChunk.chunk_index,
+            DocumentChunk.text,
+            distance.label("distance"),
+        ).filter(DocumentChunk.embedding.isnot(None))
+        if document_filter is not None:
+            query = query.join(
+                Document, Document.id == DocumentChunk.document_id
+            ).filter(document_filter)
+        rows = query.order_by(distance).limit(k).all()
     except OperationalError as e:
         logger.warning("knn_chunks unavailable: %s", describe_exception(e))
         return []

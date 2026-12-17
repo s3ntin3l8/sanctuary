@@ -199,7 +199,7 @@ def test_hidden_semantic_neighbours_do_not_take_the_visible_one_s_slot(seeded):
         {"document_id": visible_id}
     ] * 5
 
-    def fake_knn(_db, _embedding, *, k):
+    def fake_knn(_db, _embedding, *, k, document_filter=None):
         return chunks[:k]
 
     with (
@@ -211,3 +211,29 @@ def test_hidden_semantic_neighbours_do_not_take_the_visible_one_s_slot(seeded):
         )
 
     assert [d.id for d in found] == [visible_id]
+
+
+@pytest.mark.unit
+def test_semantic_widening_is_bounded_and_failure_returns_nothing(seeded):
+    """The neighbour list never grows past the cap, however few documents are
+    visible, and a failed vector query (``[]``) is just no matches."""
+    service = SearchService(seeded)
+    asked: list[int] = []
+
+    def fake_knn(_db, _embedding, *, k, document_filter=None):
+        asked.append(k)
+        return [{"document_id": -1}] * k  # never visible, never exhausted
+
+    with (
+        patch("app.services.embeddings.embed_query", return_value=[0.0]),
+        patch("app.services.embeddings.knn_chunks", side_effect=fake_knn),
+    ):
+        assert service._visible_semantic_documents("zzz", 5, lambda d: False) == []
+    assert max(asked) <= 1000
+    assert asked[-1] == 1000
+
+    with (
+        patch("app.services.embeddings.embed_query", return_value=[0.0]),
+        patch("app.services.embeddings.knn_chunks", return_value=[]),
+    ):
+        assert service._visible_semantic_documents("zzz", 5, lambda d: False) == []

@@ -38,7 +38,12 @@ async def search(
         )
 
     result = await run_in_threadpool(
-        lambda: SearchService(db).search_all(q, limit=limit, document_visible=may_see)
+        lambda: SearchService(db).search_all(
+            q,
+            limit=limit,
+            document_visible=may_see,
+            document_filter=access_service.visible_document_filter(user, visible),
+        )
     )
     documents, cases = result.documents, result.cases
     if visible is not None:

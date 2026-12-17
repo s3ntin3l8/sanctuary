@@ -679,7 +679,7 @@ def test_search_bare_number_leads_with_document_once_then_text(db_session, sampl
     texty.content = f"see {exact.id}"
     exact.content = f"own number {exact.id}"
     db_session.commit()
-    body = _search(str(exact.id), limit=12)
+    body = _search(f"{exact.id:02d}", limit=12)
     ids = [d["id"] for d in body["documents"]]
     assert ids[0] == exact.id
     assert ids.count(exact.id) == 1
@@ -839,7 +839,7 @@ def test_search_hidden_exact_document_does_not_take_a_slot(db_session):
     _as_user(me)
     try:
         # limit=6 leaves a single document slot.
-        body = _search(str(theirs.id), limit=6)
+        body = _search(f"{theirs.id:02d}", limit=6)
         assert [d["id"] for d in body["documents"]] == [mine.id]
     finally:
         from app.dependencies import get_current_user

@@ -3,7 +3,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import or_
+from sqlalchemy import ColumnElement, or_
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -20,6 +20,7 @@ from app.repositories.legal_cost import LegalCostRepository
 _MAX_ID = 2**31 - 1
 # Chunk neighbours read per wanted document before the first widening step.
 _SEMANTIC_CHUNKS_PER_DOC = 20
+_SEMANTIC_MAX_CHUNKS = 1000
 _NUMBER_RE = re.compile(r"(#?d-|#|ib-)?([0-9]+)")
 
 
@@ -89,13 +90,16 @@ class SearchService:
         query: str,
         limit: int = 50,
         document_visible: Callable[[Document], bool] | None = None,
+        document_filter: ColumnElement[bool] | None = None,
     ) -> SearchResult:
         """Search across all entities.
 
         ``document_visible`` decides whether the caller may see the document
         found by its number; it runs before that document takes a slot of the
         documents' share, so a hidden one neither displaces a visible text
-        match nor shows up as a gap.
+        match nor shows up as a gap. ``document_filter`` is the same rule as
+        an SQL condition on ``Document``; the meaning search applies it inside
+        the vector query.
 
         Documents merge keyword (substring) and semantic (vector) matches:
         exact substring hits first (higher precision), then semantic-only
@@ -121,7 +125,7 @@ class SearchService:
 
         cases = self._search_cases(query_like, doc_limit)
         documents = self._search_documents_merged(
-            query, query_like, doc_limit, document_visible
+            query, query_like, doc_limit, document_visible, document_filter
         )
         bundle_id = None
         if number is not None:
@@ -202,6 +206,7 @@ class SearchService:
         query_like: str,
         limit: int,
         visible: Callable[[Document], bool] | None = None,
+        document_filter: ColumnElement[bool] | None = None,
     ) -> Sequence[Document]:
         """Keyword substring matches first (higher precision), then
         semantic-only matches filling any remaining budget.
@@ -219,6 +224,7 @@ class SearchService:
             query,
             (limit - len(keyword_docs)) + len(seen_ids),
             visible,
+            document_filter,
         )
         for doc in semantic_docs:
             if len(keyword_docs) >= limit:
@@ -234,15 +240,17 @@ class SearchService:
         query: str,
         wanted: int,
         visible: Callable[[Document], bool] | None,
+        document_filter: ColumnElement[bool] | None = None,
     ) -> Sequence[Document]:
         """Semantic matches the caller may see.
 
-        Hidden documents must not take a slot, so the chunk neighbour list is
-        widened until ``wanted`` visible documents are found or the index
-        itself ran out of chunks (the KNN returned fewer than it was asked
-        for). The query is embedded once.
+        The visibility rule is part of the vector query (``document_filter``),
+        so hidden documents never take a slot and the number of hidden chunks
+        cannot be observed. Several chunks of one document can still crowd the
+        list, so the neighbour list widens a bounded number of times
+        (``_SEMANTIC_MAX_CHUNKS``). The query is embedded once.
         """
-        if visible is None:
+        if visible is None and document_filter is None:
             return self.semantic_document_search(query, limit=wanted)
         from app.services.embeddings import embed_query, knn_chunks
 
@@ -251,17 +259,25 @@ class SearchService:
             return []
         chunk_k = max(wanted, 1) * _SEMANTIC_CHUNKS_PER_DOC
         while True:
-            hits = knn_chunks(self.db, embedding, k=chunk_k)
-            ordered: list[int] = []
-            for hit in hits:
-                if hit["document_id"] not in ordered:
-                    ordered.append(hit["document_id"])
+            chunk_k = min(chunk_k, _SEMANTIC_MAX_CHUNKS)
+            hits = knn_chunks(
+                self.db, embedding, k=chunk_k, document_filter=document_filter
+            )
+            ordered = list(dict.fromkeys(hit["document_id"] for hit in hits))
             by_id = {
                 d.id: d
                 for d in self.db.query(Document).filter(Document.id.in_(ordered))
             }
-            found = [by_id[i] for i in ordered if i in by_id and visible(by_id[i])]
-            if len(found) >= wanted or len(hits) < chunk_k:
+            found = [
+                by_id[i]
+                for i in ordered
+                if i in by_id and (visible is None or visible(by_id[i]))
+            ]
+            if (
+                len(found) >= wanted
+                or len(hits) < chunk_k
+                or chunk_k >= _SEMANTIC_MAX_CHUNKS
+            ):
                 return found[:wanted]
             chunk_k *= 4
 
