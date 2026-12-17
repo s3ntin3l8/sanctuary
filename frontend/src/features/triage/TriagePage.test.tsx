@@ -849,7 +849,7 @@ test('the checklist only counts what the backend flags', async () => {
   expect(within(list).queryByText(/claim link.* to confirm/)).not.toBeInTheDocument()
 })
 
-test('confirming an already-routed bundle pre-fills its case', async () => {
+test('confirming an already-routed bundle shows its case collapsed', async () => {
   const [bundle, ...rest] = triageView.bundles
   if (!bundle) throw new Error('fixture')
   stub({
@@ -866,7 +866,9 @@ test('confirming an already-routed bundle pre-fills its case', async () => {
   if (!row) throw new Error('row')
   await user.click(within(row).getByRole('button', { name: /^(Confirm|Route)/ }))
   const dialog = screen.getByRole('dialog')
-  expect(within(dialog).getByRole('menuitem', { current: true })).toHaveTextContent('ADV-024-A')
+  expect(within(dialog).getByText('ADV-024-A')).toBeVisible()
+  expect(within(dialog).getByText('Already assigned')).toBeVisible()
+  expect(within(dialog).queryByLabelText('Filter cases')).not.toBeInTheDocument()
 })
 
 test('the batch dialog skips a suggestion whose case does not exist yet', async () => {
