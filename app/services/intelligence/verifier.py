@@ -812,11 +812,14 @@ def _record_all(
 # --- Entry points ---------------------------------------------------------------
 
 
-def request_hash(model: str, system_prompt: str, user_prompt: str) -> str:
-    """What one request's answer depends on: the model and both prompts (document
-    text, offered items with their values, party names, groups, wording)."""
+def request_hash(
+    endpoint: str, model: str, system_prompt: str, user_prompt: str
+) -> str:
+    """What one request's answer depends on: the endpoint, the model and both
+    prompts (document text, offered items with their values, party names, groups,
+    wording)."""
     digest = hashlib.sha256()
-    for part in (model, system_prompt, user_prompt):
+    for part in (endpoint, model, system_prompt, user_prompt):
         digest.update(part.encode("utf-8"))
         digest.update(b"\x00")
     return digest.hexdigest()
@@ -852,7 +855,9 @@ def verify_document(db: Session, doc_id: int, *, force: bool = False) -> VerifyR
         "the document",
         _party_block(db, case_id),
     )
-    digest = request_hash(cfg.model, system_prompt, user_prompt)
+    digest = request_hash(
+        f"{cfg.provider}|{cfg.base_url}", cfg.model, system_prompt, user_prompt
+    )
     if not force and (doc.meta or {}).get("verified_request") == digest:
         logger.info("Doc #%d: verifier request unchanged, not sent again", doc.id)
         return VerifyResult(called=False, unchanged=True)

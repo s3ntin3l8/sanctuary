@@ -1330,18 +1330,45 @@ def _agree_claim(fake_api, claim: Claim) -> None:
 def test_verifying_a_case_twice_sends_each_document_once(
     db_session, sample_case, fake_api
 ):
-    from app.tasks.verify import verify_document_task
+    from app.tasks.verify import verify_case_task, verify_document_task
 
     _configure(db_session)
     docs = [_doc(db_session, sample_case.id) for _ in range(2)]
     for doc in docs:
         _claim(db_session, doc)
-    for _ in range(2):
-        for doc in docs:
-            verify_document_task.run(doc.id)
+
+    def run_inline(*args, **kwargs):
+        return verify_document_task.run(*args, **kwargs)
+
+    with patch(
+        "app.tasks.verify.verify_document_task.delay", side_effect=run_inline
+    ) as delay:
+        verify_case_task(sample_case.id)
+        verify_case_task(sample_case.id)
+    assert len(delay.call_args_list) == 4
+    assert all("force" not in c.kwargs for c in delay.call_args_list)
     assert len(fake_api.messages()) == 2
     db_session.expire_all()
     assert all("verified_request" in d.meta for d in docs)
+
+
+def test_another_endpoint_is_sent_again(db_session, sample_case, fake_api):
+    _configure(db_session)
+    doc = _doc(db_session, sample_case.id)
+    _claim(db_session, doc)
+    verifier.verify_document(db_session, doc.id)
+    ai_config.save_instance(
+        db_session,
+        {
+            "id": "inst_cloud",
+            "label": "Anthropic",
+            "base_url": "https://other.example.com",
+            "provider": "auto",
+            "api_key": SECRET,
+        },
+    )
+    result = verifier.verify_document(db_session, doc.id)
+    assert result.called and not result.unchanged
 
 
 def test_unchanged_result_and_marker(db_session, sample_case, fake_api):
