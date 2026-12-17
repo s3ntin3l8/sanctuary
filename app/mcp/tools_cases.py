@@ -119,6 +119,7 @@ def register(mcp: MCPServer) -> None:
     @mcp.tool(name="get_case")
     async def _get_case(ctx: Context, case_id: str) -> dict[str, Any]:
         """Overview of one case: proceedings (with court file numbers), parties,
-        the AI case brief, open deadlines, cost exposure, open claim count and
+        the AI case brief (addressed to the user: "you" in it is the user),
+        open deadlines, cost exposure, open claim count and
         any dormancy alert. Use list_documents for the documents themselves."""
         return await run(ctx, lambda db, p: get_case(db, p, case_id))

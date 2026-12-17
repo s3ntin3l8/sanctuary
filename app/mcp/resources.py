@@ -108,7 +108,7 @@ def render_case(c: dict[str, Any]) -> str:
     if brief.get("status") != "none" and (
         brief.get("posture") or brief.get("next_move")
     ):
-        out += ["", "## Case brief"]
+        out += ["", "## Case brief", '(Addressed to the user: "you" is the user.)']
         if brief.get("posture"):
             out.append(f"Posture: {brief['posture']}")
         for point in brief.get("pressure_points") or []:

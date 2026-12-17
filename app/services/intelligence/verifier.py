@@ -543,7 +543,7 @@ def _party_block(db: Session, case_id: str | None) -> str:
         own_self=identity.get("own_self", ""),
         own_parties=identity.get("own_parties", []),
         opposing_parties=get_case_opposing_parties(case_id, db) if case_id else [],
-        for_verifier=True,
+        purpose="verifier",
     )
 
 
