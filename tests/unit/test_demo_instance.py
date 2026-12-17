@@ -99,3 +99,10 @@ def test_env_flag_accepts_known_spellings_and_rejects_the_rest(
     monkeypatch.setenv("DEMO_FLAG", "on")
     with pytest.raises(SystemExit):
         instance._env_flag("DEMO_FLAG")
+
+
+def test_database_readiness_probe_uses_tcp() -> None:
+    # Without -h, pg_isready asks over the Unix socket, which Postgres's temporary init
+    # server also answers; the real server is the first to accept TCP.
+    command = instance._pg_isready_command("c")
+    assert command[command.index("pg_isready") + 1 :][:2] == ["-h", "127.0.0.1"]
