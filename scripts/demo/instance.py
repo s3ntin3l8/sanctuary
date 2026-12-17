@@ -170,6 +170,20 @@ class Demo:
         shutil.rmtree(self.demo_dir, ignore_errors=True)
 
 
+def _pg_isready_command(name: str) -> list[str]:
+    """The readiness probe for the throwaway database container.
+
+    `-h 127.0.0.1` makes it ask over TCP. Without `-h`, pg_isready uses the Unix socket, and the
+    official image's temporary init server (initdb, then the POSTGRES_DB setup) listens on the
+    socket only: the probe passes, the init server then shuts down, and the first TCP connection
+    from alembic gets "server closed the connection unexpectedly". The real server is the first
+    one that accepts TCP."""
+    return [
+        "docker", "exec", name,
+        "pg_isready", "-h", "127.0.0.1", "-U", "sanctuary", "-d", DEMO_DB_NAME,
+    ]  # fmt: skip
+
+
 def _start_database(demo: Demo, password: str) -> None:
     name = f"sanctuary-demo-{uuid.uuid4().hex[:8]}"
     # Set before `docker run` returns so a failure between create and start still
@@ -191,16 +205,7 @@ def _start_database(demo: Demo, password: str) -> None:
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         ready = subprocess.run(
-            [
-                "docker",
-                "exec",
-                name,
-                "pg_isready",
-                "-U",
-                "sanctuary",
-                "-d",
-                DEMO_DB_NAME,
-            ],
+            _pg_isready_command(name),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,
