@@ -166,3 +166,44 @@ def test_task_fails_without_retry_on_http_401(db_session, enriched_doc_id, stage
     assert _stage(db_session, enriched_doc_id, stage)["status"] == (
         StageStatus.FAILED.value
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("stage", list(_TASKS))
+def test_task_requeues_when_the_stream_ended_with_an_error(
+    db_session, enriched_doc_id, stage
+):
+    """A model unloaded mid-answer (SSE error event) is a transient failure in
+    every stage that retries a 5xx, not a terminal one."""
+    from importlib import import_module
+
+    from app.services.ai_provider import AiStreamError
+
+    task_path, extract_path, extra = _TASKS[stage]
+    mod, name = task_path.rsplit(".", 1)
+    task = getattr(import_module(mod), name)
+
+    with patch(
+        extract_path, side_effect=AiStreamError("AI stream error: Model unloaded.")
+    ):
+        with pytest.raises(AiStreamError):
+            task(enriched_doc_id)
+
+    st = _stage(db_session, enriched_doc_id, stage)
+    assert st["status"] == StageStatus.RETRYING.value
+    assert "Model unloaded" in st["error"]
+
+
+@pytest.mark.unit
+def test_helper_gives_up_on_a_stream_error_when_retries_are_exhausted():
+    from app.services.ai_provider import AiStreamError
+
+    task = _fake_task(3)
+    exc = AiStreamError("AI stream error: Model unloaded.")
+    with (
+        patch("app.tasks.ai_retry.get_db_session"),
+        patch("app.tasks.ai_retry.schedule_retry") as sched,
+    ):
+        retry_if_transient_ai_error(task, 1, PipelineStage.CLAIMS, exc)
+    task.retry.assert_not_called()
+    sched.assert_not_called()

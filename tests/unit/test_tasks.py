@@ -883,3 +883,42 @@ def test_extract_claims_soft_time_limit_fails_without_retry_and_triggers_case_br
     mock_retry.assert_not_called()
     mock_mark_failed.assert_called_once()
     mock_trigger_brief.assert_called_once_with(sample_document.id)
+
+
+@pytest.mark.unit
+def test_enrich_retries_when_the_stream_ended_with_an_error(
+    db_session, sample_document
+):
+    """An answer cut off by the server's SSE error event is retried like a
+    transient 5xx, never stored as a result or failed on the first attempt."""
+    from celery.exceptions import Retry
+
+    from app.services.ai_provider import AiStreamError
+
+    _set_doc_stages(
+        db_session, sample_document, {"batch_analysis": {"status": "completed"}}
+    )
+    err = AiStreamError("AI stream error: Model unloaded.")
+    with (
+        patch("app.dependencies.get_db_session") as mock_get_db,
+        patch("app.services.intelligence.document_enricher.enrich", side_effect=err),
+        patch("app.services.pipeline_status.mark_started"),
+        patch("app.services.pipeline_status.mark_failed") as mock_mark_failed,
+        patch("app.services.pipeline_status.schedule_retry") as mock_schedule_retry,
+        patch.object(
+            enrich_document_task, "retry", side_effect=Retry(exc=err)
+        ) as mock_task_retry,
+        patch("app.tasks.enrich_document._trigger_cost_rollup"),
+        patch.object(db_session, "close", return_value=None),
+    ):
+        mock_get_db.return_value = db_session
+        enrich_document_task.request.update({"retries": 0})
+        try:
+            with pytest.raises(Retry):
+                enrich_document_task.run(sample_document.id)
+        finally:
+            enrich_document_task.request.clear()
+
+    mock_schedule_retry.assert_called_once()
+    mock_task_retry.assert_called_once()
+    mock_mark_failed.assert_not_called()

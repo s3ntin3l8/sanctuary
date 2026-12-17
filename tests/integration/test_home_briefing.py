@@ -223,3 +223,114 @@ def test_task_marks_model_failures_readably(db_session, monkeypatch):
     assert body["error"] == "The model returned an unusable answer. Try again."
     row = db_session.query(HomeBriefing).filter_by(user_id=admin.id, day=day).one()
     assert row.queued_at is None  # claim released on terminal exit
+
+
+def _proxy_503(code):
+    import httpx
+
+    req = httpx.Request("POST", "http://turnstile:8080/v1/chat/completions")
+    return httpx.HTTPStatusError(
+        "HTTP 503",
+        request=req,
+        response=httpx.Response(
+            503,
+            request=req,
+            headers={"Retry-After": "5"},
+            json={"error": {"message": "m", "type": "server_error", "code": code}},
+        ),
+    )
+
+
+def test_task_treats_a_proxy_backend_unavailable_503_like_an_unreachable_server(
+    db_session, monkeypatch
+):
+    """Without a proxy a switched-off model server is a ConnectError and the
+    briefing is retried once; behind the proxy it is this 503."""
+    from app.tasks.generate_home_briefing import generate_home_briefing_task
+
+    admin = _admin(db_session)
+    day = gen.today_for_user()
+    assert gen.claim_for_dispatch(db_session, admin.id, day)
+    calls = []
+
+    def boom(*_):
+        calls.append(1)
+        raise _proxy_503("backend_unavailable")
+
+    monkeypatch.setattr(gen, "generate", boom)
+    from celery.exceptions import Retry
+
+    # First attempt: retried (the claim stays), as for a ConnectError.
+    with pytest.raises(Retry):
+        generate_home_briefing_task.apply(args=(admin.id, day.isoformat())).get()
+    row = db_session.query(HomeBriefing).filter_by(user_id=admin.id, day=day).one()
+    assert row.queued_at is not None
+
+    # Retries used up: failed with a readable reason, claim released.
+    generate_home_briefing_task.request.update(
+        {"retries": generate_home_briefing_task.max_retries}
+    )
+    try:
+        out = generate_home_briefing_task.run(admin.id, day.isoformat())
+    finally:
+        generate_home_briefing_task.request.clear()
+    assert out["status"] == "failed"
+    assert len(calls) == 2
+    db_session.expire_all()
+    body = client.get("/api/v1/home/briefing").json()
+    assert body["status"] == "failed"
+    assert body["error"].startswith("provider unreachable")
+    row = db_session.query(HomeBriefing).filter_by(user_id=admin.id, day=day).one()
+    assert row.queued_at is None
+
+
+def test_task_does_not_retry_other_proxy_503s(db_session, monkeypatch):
+    from app.tasks.generate_home_briefing import generate_home_briefing_task
+
+    admin = _admin(db_session)
+    day = gen.today_for_user()
+    assert gen.claim_for_dispatch(db_session, admin.id, day)
+    calls = []
+
+    def boom(*_):
+        calls.append(1)
+        raise _proxy_503("model_lost")
+
+    monkeypatch.setattr(gen, "generate", boom)
+    out = generate_home_briefing_task.apply(args=(admin.id, day.isoformat())).get()
+    assert len(calls) == 1
+    assert out["status"] == "failed"
+
+
+def test_task_retries_a_cut_off_stream_once_then_fails_readably(
+    db_session, monkeypatch
+):
+    from celery.exceptions import Retry
+
+    from app.services.ai_provider import AiStreamError
+    from app.tasks.generate_home_briefing import generate_home_briefing_task
+
+    admin = _admin(db_session)
+    day = gen.today_for_user()
+    assert gen.claim_for_dispatch(db_session, admin.id, day)
+
+    def boom(*_):
+        raise AiStreamError("AI stream error: Model unloaded.")
+
+    monkeypatch.setattr(gen, "generate", boom)
+    with pytest.raises(Retry):
+        generate_home_briefing_task.apply(args=(admin.id, day.isoformat())).get()
+    row = db_session.query(HomeBriefing).filter_by(user_id=admin.id, day=day).one()
+    assert row.queued_at is not None  # claim kept during the retry
+
+    generate_home_briefing_task.request.update(
+        {"retries": generate_home_briefing_task.max_retries}
+    )
+    try:
+        out = generate_home_briefing_task.run(admin.id, day.isoformat())
+    finally:
+        generate_home_briefing_task.request.clear()
+    assert out["status"] == "failed"
+    db_session.expire_all()
+    body = client.get("/api/v1/home/briefing").json()
+    assert body["error"] == "The model stopped answering midway. Try again."

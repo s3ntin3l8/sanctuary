@@ -18,7 +18,7 @@ from app.core.safe_error import describe_exception, sanitize_error_text
 from app.services import ai_debug_store
 from app.services.ai_config import get_chat_config
 from app.services.ai_inflight import track_ai_call
-from app.services.ai_provider import chat_provider
+from app.services.ai_provider import AiStreamError, chat_provider
 from app.services.ai_run_index import record_run
 from app.services.intelligence import ai_provenance
 from app.services.intelligence._json import is_effectively_empty, parse_json_response
@@ -30,6 +30,7 @@ from app.services.intelligence.prompts import (
 from app.services.model_gate import model_gate
 from app.services.request_slots import request_slot
 from app.services.timezone_service import get_user_tz
+from app.services.transient_errors import has_transient_backend_marker
 
 logger = logging.getLogger(__name__)
 
@@ -114,20 +115,6 @@ def _parse_litellm_error_summary(body: bytes) -> str | None:
     return msg or typ
 
 
-# LM Studio behind the litellm proxy returns 4xx for several operational-warmup
-# conditions that are actually transient: model loading, unloading mid-stream,
-# or cold-start. The proxy normalizes the bodies to BadRequestError /
-# MidStreamFallbackError; we look for the human-readable markers in the body
-# summary captured by _parse_litellm_error_summary above.
-_TRANSIENT_BACKEND_MARKERS = (
-    "Failed to load model",
-    "Model has not started loading",
-    "Model unloaded",
-    "MidStreamFallbackError",
-    "Lm_studioException",
-)
-
-
 def is_transient_backend_error(exc: Exception) -> bool:
     """True when the exception message carries a marker indicating the backend
     model is in a transient operational state (loading/unloading/restart).
@@ -135,8 +122,7 @@ def is_transient_backend_error(exc: Exception) -> bool:
     Callers should treat these like 5xx — retry with backoff — rather than
     like genuine 4xx client errors which would warrant immediate-fail.
     """
-    msg = str(exc)
-    return any(m in msg for m in _TRANSIENT_BACKEND_MARKERS)
+    return has_transient_backend_marker(str(exc))
 
 
 def is_transient_ai_http_error(exc: httpx.HTTPStatusError) -> bool:
@@ -523,7 +509,7 @@ def _stream_response(
         )
         raise
     except Exception as e:
-        if isinstance(e, httpx.HTTPStatusError):
+        if isinstance(e, httpx.HTTPStatusError | AiStreamError):
             # Compact form: full traceback is in the scope log; the 200-char
             # index entry should carry the status + LiteLLM error code.
             stream_error = str(e)

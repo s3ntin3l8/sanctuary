@@ -20,7 +20,7 @@ from app.repositories.chat import ChatRepository
 from app.schemas.chat import Citation
 from app.services.ai_config import get_chat_config
 from app.services.ai_inflight import track_ai_call_async
-from app.services.ai_provider import chat_provider
+from app.services.ai_provider import chat_provider, with_interactive_priority
 from app.services.case_dashboard_service import key_passages_for_template
 from app.services.chat.context_builder import (
     build_case_chat_prompt,
@@ -88,6 +88,9 @@ async def stream_answer(
     ptype = await chat_provider.get_type()
 
     full_response = ""
+    # Set when the stream failed: the notice is kept with the stored answer, so a
+    # reloaded conversation does not show the cut-off text as a complete one.
+    failure_note = ""
     async with (
         track_ai_call_async(f"chat:{scope_type}:{scope_id}"),
         # A person is waiting: counted against the host's limit, never queued.
@@ -103,7 +106,9 @@ async def stream_answer(
                     "POST",
                     params["url"],
                     json=params["json"],
-                    headers=params["headers"],
+                    headers=with_interactive_priority(
+                        params["headers"], chat_provider.base_url
+                    ),
                 ) as response:
                     response.raise_for_status()
                     async for line in response.aiter_lines():
@@ -126,21 +131,14 @@ async def stream_answer(
                     logger.warning(
                         "Chat context too large for model: %s", describe_exception(e)
                     )
-                    yield _sse(
-                        {
-                            "type": "token",
-                            "t": "\n\nThe conversation is too long for the model's context window. "
-                            "Start a new chat, or ask about a specific document rather than the full case.",
-                        }
+                    failure_note = (
+                        "\n\nThe conversation is too long for the model's context window. "
+                        "Start a new chat, or ask about a specific document rather than the full case."
                     )
                 else:
                     logger.error("Chat stream error: %s", describe_exception(e))
-                    yield _sse(
-                        {
-                            "type": "token",
-                            "t": "\n\n[Stream error — see server log]",
-                        }
-                    )
+                    failure_note = "\n\n[Stream error — see server log]"
+                yield _sse({"type": "token", "t": failure_note})
 
     cited_ids, cited_refs = _extract_citations(full_response)
 
@@ -174,7 +172,7 @@ async def stream_answer(
     repo.add_message(
         conversation.id,
         "assistant",
-        full_response,
+        full_response + failure_note,
         context_document_ids=list(cited_ids) if cited_ids else None,
     )
 

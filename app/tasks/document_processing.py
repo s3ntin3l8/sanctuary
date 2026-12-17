@@ -10,6 +10,7 @@ from app.core.safe_error import describe_exception
 from app.dependencies import get_db_session
 from app.models.database import Document
 from app.models.enums import PipelineStage, StageStatus
+from app.services.ai_provider import AiStreamError
 from app.services.intelligence._ai_call import is_transient_ai_http_error
 from app.services.model_gate import ModelGateTimeout
 from app.services.pipeline_status import (
@@ -17,6 +18,7 @@ from app.services.pipeline_status import (
     is_db_locked,
     stages_dict,
 )
+from app.services.transient_errors import retry_after_seconds
 from app.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -38,6 +40,7 @@ _TRANSIENT_AI_ERRORS = (
     httpx.RemoteProtocolError,
     httpx.ConnectError,
     httpx.ReadError,
+    AiStreamError,
 )
 
 
@@ -600,7 +603,11 @@ def _run_phase1_summary(doc_id: int) -> None:
                 last_error = e
                 db2.close()
                 if attempt < _METADATA_MAX_RETRIES - 1:
+                    # A 503 that says Retry-After (a queueing proxy) is waited
+                    # out, capped; the other errors keep the fixed backoff.
                     wait = _METADATA_BACKOFF[attempt]
+                    if isinstance(e, httpx.HTTPStatusError):
+                        wait = int(max(wait, retry_after_seconds(e.response) or 0))
                     logger.info(
                         f"Doc {doc_id}: METADATA transient error (attempt {attempt + 1}/{_METADATA_MAX_RETRIES}), "
                         f"retrying in {wait}s: {describe_exception(e)}"

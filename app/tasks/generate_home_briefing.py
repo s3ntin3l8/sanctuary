@@ -5,6 +5,8 @@ import httpx
 from celery.exceptions import SoftTimeLimitExceeded
 
 from app.core.safe_error import describe_exception
+from app.services.ai_provider import AiStreamError
+from app.services.transient_errors import is_backend_unavailable
 from app.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -61,16 +63,27 @@ def generate_home_briefing_task(self, user_id: int, day_iso: str):
         )
         mark_failed(user_id, day, "The model returned an unusable answer. Try again.")
         return {"status": "failed", "user_id": user_id, "error": str(e)}
-    except (httpx.ReadTimeout, httpx.ConnectError) as e:
+    except (httpx.ReadTimeout, httpx.ConnectError, AiStreamError) as e:
         if self.request.retries < self.max_retries:
             terminal = False
             raise self.retry(exc=e, countdown=60) from e
-        mark_failed(user_id, day, f"provider unreachable: {e}")
+        if isinstance(e, AiStreamError):
+            mark_failed(user_id, day, "The model stopped answering midway. Try again.")
+        else:
+            mark_failed(user_id, day, f"provider unreachable: {e}")
         return {"status": "failed", "user_id": user_id, "error": str(e)}
     except SoftTimeLimitExceeded as e:
         mark_failed(user_id, day, f"soft time limit exceeded: {e}")
         return {"status": "failed", "user_id": user_id, "error": str(e)}
     except Exception as e:
+        if isinstance(e, httpx.HTTPStatusError) and is_backend_unavailable(e):
+            # A queueing proxy's 503 for a model server that is switched off:
+            # the same as a connection error without the proxy.
+            if self.request.retries < self.max_retries:
+                terminal = False
+                raise self.retry(exc=e, countdown=60) from e
+            mark_failed(user_id, day, f"provider unreachable: {e}")
+            return {"status": "failed", "user_id": user_id, "error": str(e)}
         logger.error(
             "Briefing for user %s failed: %s",
             user_id,

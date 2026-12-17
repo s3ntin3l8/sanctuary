@@ -712,3 +712,71 @@ def test_about_reports_build_info_to_any_signed_in_user(auth_enabled, db_session
     assert body["version"]
     # The test schema is built from metadata, so there is no alembic row to read.
     assert body["db_revision"] is None
+
+
+def _proxy_handler(models_answer):
+    import httpx
+
+    def handler(request):
+        if request.url.path == "/v1/models":
+            return models_answer
+        return httpx.Response(
+            404,
+            json={"error": {"message": "x", "type": "not_found", "code": "not_found"}},
+        )
+
+    return handler
+
+
+def _test_route_with(db_session, monkeypatch, models_answer):
+    import httpx
+
+    inst = _create_instance(base_url="http://turnstile:8080")
+    from app.services.ai_config import get_instance
+
+    # What every stored instance uses.
+    assert get_instance(db_session, inst["id"])["provider"] == "auto"
+    real = httpx.AsyncClient
+    handler = _proxy_handler(models_answer)
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kw: real(transport=httpx.MockTransport(handler), **kw),
+    )
+    resp = client.post(f"/api/v1/settings/ai/instances/{inst['id']}/test")
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def test_instance_test_names_a_proxy_whose_model_server_is_off(db_session, monkeypatch):
+    import httpx
+
+    body = _test_route_with(
+        db_session,
+        monkeypatch,
+        httpx.Response(
+            503,
+            headers={"Retry-After": "5"},
+            json={
+                "error": {"message": "m", "type": "x", "code": "backend_unavailable"}
+            },
+        ),
+    )
+    assert body["ok"] is False
+    assert body["detail"] == (
+        "The proxy answers, but the model server behind it cannot be reached."
+    )
+
+
+def test_instance_test_keeps_the_generic_message_for_other_503s(
+    db_session, monkeypatch
+):
+    import httpx
+
+    body = _test_route_with(
+        db_session,
+        monkeypatch,
+        httpx.Response(503, json={"error": {"code": "overloaded"}}),
+    )
+    assert body["ok"] is False
+    assert body["detail"].startswith("Endpoint not reachable")

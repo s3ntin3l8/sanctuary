@@ -8,8 +8,9 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.config import AI_API_KEY, AI_BASE_URL, AI_PROVIDER
+from app.config import AI_API_KEY, AI_BASE_URL, AI_PRIORITY_HEADER, AI_PROVIDER
 from app.core.safe_error import describe_exception
+from app.services.transient_errors import is_backend_unavailable_response
 
 if TYPE_CHECKING:
     from app.services.ai_config import ChatConfig, EmbedConfig, OcrConfig
@@ -52,6 +53,39 @@ def is_external_endpoint(base_url: str) -> bool:
         # A dotted non-local hostname (public DNS like api.openai.com) is
         # external; a dotless one can only resolve on the local network.
         return "." in host
+
+
+class AiStreamError(RuntimeError):
+    """The model server ended a streamed answer with an error event (a model
+    unloaded mid-stream, an overloaded API) instead of finishing it.
+
+    The text received so far is not an answer. It is transient: the same
+    request is worth sending again, like a 5xx before the first token."""
+
+
+PROXY_BACKEND_UNAVAILABLE_TEXT = (
+    "The proxy answers, but the model server behind it cannot be reached."
+)
+
+
+class ProxyBackendUnavailable(RuntimeError):
+    """A queueing proxy answered, but the model server behind it is off (503
+    ``backend_unavailable``). A RuntimeError like every "no endpoint
+    responded" failure of ``detect_provider``, so callers that handle that
+    handle this the same way; nothing is detected, so nothing is cached."""
+
+
+def with_interactive_priority(headers: dict[str, str], base_url: str) -> dict[str, str]:
+    """``headers`` plus the priority header, for a request a person waits for.
+
+    Only when ``AI_PRIORITY_HEADER`` names one and the endpoint is not external;
+    otherwise ``headers`` itself, so nothing changes without the setting. Callers
+    are the interactive requests (chat stream, slicing review) only: background
+    calls, OCR and the verifier never go through here.
+    """
+    if not AI_PRIORITY_HEADER or is_external_endpoint(base_url):
+        return headers
+    return {**headers, AI_PRIORITY_HEADER: "high"}
 
 
 def openai_compat_headers(api_key: str | None) -> dict[str, str]:
@@ -256,6 +290,7 @@ async def detect_provider(base_url: str, api_key: str | None = None) -> Provider
     surface; auth will be supplied at request time.
     """
     headers = openai_compat_headers(api_key)
+    proxy_down = False
     async with httpx.AsyncClient(timeout=5.0) as client:
         # Ollama first: it also serves an OpenAI-compatible /v1/models, so
         # probing that first would label every Ollama server "lmstudio".
@@ -301,14 +336,25 @@ async def detect_provider(base_url: str, api_key: str | None = None) -> Provider
                 if isinstance(body, dict) and body.get("type") == "error":
                     return ProviderType.ANTHROPIC
                 return ProviderType.LMSTUDIO
+            proxy_down = is_backend_unavailable_response(resp)
         except Exception as e:
             logger.debug(f"OpenAI probe failed at {base_url}: {describe_exception(e)}")
 
+    if proxy_down:
+        raise ProxyBackendUnavailable(PROXY_BACKEND_UNAVAILABLE_TEXT)
     raise RuntimeError(
         f"AI provider unreachable: no endpoint responded at {base_url} "
         "(tried /v1/models for LM Studio / llama.cpp and /api/tags for Ollama "
         "— check that your AI server is running)"
     )
+
+
+def _stream_error_text(error: object) -> str:
+    """One line out of the `error` of a stream's error event: a string (LM
+    Studio) or an object with `message` (OpenAI shape)."""
+    if isinstance(error, dict):
+        error = error.get("message") or error.get("type") or error
+    return f"AI stream error: {error}"[:300]
 
 
 class AIProvider:
@@ -591,6 +637,12 @@ class AIProvider:
                     if provider != "auto"
                     else await detect_provider(base_url, api_key)
                 )
+            except ProxyBackendUnavailable:
+                return {
+                    "ok": False,
+                    "provider": "unknown",
+                    "detail": PROXY_BACKEND_UNAVAILABLE_TEXT,
+                }
             except Exception as e:
                 logger.debug(
                     f"probe_health: detect_provider failed at {base_url}: {describe_exception(e)}"
@@ -616,6 +668,14 @@ class AIProvider:
                         "provider": str(ptype),
                         "detail": f"{count} models available",
                     }
+            if is_backend_unavailable_response(resp):
+                # A queueing proxy that is up while the model server behind it
+                # is not: say so, as a connection error would.
+                return {
+                    "ok": False,
+                    "provider": str(ptype),
+                    "detail": PROXY_BACKEND_UNAVAILABLE_TEXT,
+                }
             return {
                 "ok": False,
                 "provider": str(ptype),
@@ -678,7 +738,7 @@ class AIProvider:
             return {"done": True}
         if kind == "error":
             err = ev.get("error") or {}
-            raise RuntimeError(
+            raise AiStreamError(
                 f"Anthropic stream error: {err.get('type', 'error')}: "
                 f"{err.get('message', '')}"[:300]
             )
@@ -695,6 +755,10 @@ class AIProvider:
         if ptype == ProviderType.OLLAMA:
             try:
                 data = json.loads(line)
+                if isinstance(data, dict) and data.get("error"):
+                    # Ollama reports a failure after the first token as a line
+                    # `{"error": "..."}` and then ends the stream.
+                    raise AiStreamError(_stream_error_text(data["error"]))
                 result = {
                     "response": data.get("response", ""),
                     "thinking": data.get("thinking", ""),
@@ -721,36 +785,40 @@ class AIProvider:
                     return {"done": True}
                 try:
                     chunk = json.loads(data_str)
+                except json.JSONDecodeError:
+                    return None
+                if isinstance(chunk, dict) and chunk.get("error"):
+                    # `event: error` + `data: {"error": ...}`, then no [DONE]
+                    # (LM Studio, OpenAI-compatible proxies): the answer so far
+                    # is cut off, not complete.
+                    raise AiStreamError(_stream_error_text(chunk["error"]))
+                # OpenAI-compatible token usage (usually in final chunk)
+                usage = chunk.get("usage")
 
-                    # OpenAI-compatible token usage (usually in final chunk)
-                    usage = chunk.get("usage")
-
-                    choices = chunk.get("choices", [])
-                    if not choices:
-                        return {
-                            "response": "",
-                            "thinking": "",
-                            "done": False,
-                            "usage": usage,
-                        }
-
-                    delta = choices[0].get("delta", {})
-                    content = delta.get("content") or ""
-                    thinking = (
-                        delta.get("reasoning_content") or delta.get("reasoning") or ""
-                    )
-
-                    result = {
-                        "response": content,
-                        "thinking": thinking,
+                choices = chunk.get("choices", [])
+                if not choices:
+                    return {
+                        "response": "",
+                        "thinking": "",
                         "done": False,
                         "usage": usage,
                     }
-                    if choices[0].get("finish_reason"):
-                        result["stop_reason"] = choices[0]["finish_reason"]
-                    return result
-                except json.JSONDecodeError:
-                    return None
+
+                delta = choices[0].get("delta", {})
+                content = delta.get("content") or ""
+                thinking = (
+                    delta.get("reasoning_content") or delta.get("reasoning") or ""
+                )
+
+                result = {
+                    "response": content,
+                    "thinking": thinking,
+                    "done": False,
+                    "usage": usage,
+                }
+                if choices[0].get("finish_reason"):
+                    result["stop_reason"] = choices[0]["finish_reason"]
+                return result
         return None
 
 

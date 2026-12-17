@@ -98,6 +98,7 @@ async def test_judgment_is_schema_constrained_so_a_reasoning_model_cannot_stall(
 
     class FakeProvider:
         host = "gpu-box"
+        base_url = "http://gpu-box:11434"
 
         async def get_generate_params(self, **kwargs):
             sent.update(kwargs)
@@ -138,6 +139,7 @@ async def test_judgment_is_schema_constrained_so_a_reasoning_model_cannot_stall(
 async def test_slicer_reads_text_blocks_of_an_anthropic_message(monkeypatch):
     class FakeProvider:
         host = "gpu-box"
+        base_url = "http://gpu-box:11434"
 
         async def get_generate_params(self, **kwargs):
             return {"url": "http://x", "json": {}, "headers": {}}

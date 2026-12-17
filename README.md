@@ -105,6 +105,7 @@ Security notes — what is encrypted at rest, key handling and rotation, and the
 | `DATABASE_URL` | built from `POSTGRES_USER/PASSWORD/DB` for `localhost:5432` | Database connection string; set it only to use another database (a value here wins) |
 | `AI_PROVIDER` | `ollama` | AI backend: `ollama`, `lmstudio`, `openai`, or `auto` |
 | `AI_BASE_URL` | `http://127.0.0.1:11434` | Base URL for the AI provider |
+| `AI_PRIORITY_HEADER` | _(empty: no header)_ | Name of a request header (e.g. `X-Turnstile-Priority`) that asks a [queueing proxy](#using-a-queueing-proxy-in-front-of-the-model-server) for priority: requests a person waits for (the chat stream, the slicing review) send it as `high`; every other request sends nothing. Never sent to an external endpoint. An invalid name stops startup |
 | `AI_SUMMARY_MODEL` | `qwen3.5-9b-16k:latest` | Model for document analysis and summaries |
 | `AI_EMBED_MODEL` | `nomic-embed-text:v1.5` | Model for semantic embeddings |
 | `AI_EMBED_DIM` | `768` | Embedding dimension (must match model output) |
@@ -114,6 +115,16 @@ Security notes — what is encrypted at rest, key handling and rotation, and the
 | `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET` / `GMAIL_REDIRECT_URI` | _(unset)_ | Fallback for the Google OAuth client; normally set in Settings → Gmail (UI values win) — see [docs/gmail-setup.md](docs/gmail-setup.md) |
 
 Alembic migrations run automatically on server startup. AI features require [Ollama](https://ollama.com/) or a compatible provider. See `.env.example` for all options.
+
+## Using a queueing proxy in front of the model server
+
+A model server that holds one large model at a time (LM Studio) swaps models the moment another app asks for one, and the request that was running fails with `400 {"error":"Model unloaded."}`. A queueing proxy such as [llm-turnstile](https://github.com/s3ntin3l8/llm-turnstile) takes the requests of all apps, loads the right model between them and answers a temporary problem with `503` and `Retry-After`. It is optional; without it nothing changes.
+
+- **What changes:** the endpoint's base URL (the proxy's, with or without `/v1`) and its API key, in Settings → AI. Sanctuary only calls the paths such a proxy serves (`/v1/models`, `/v1/chat/completions`, `/v1/embeddings`); the Ollama probe's `404` on `/api/tags` is expected.
+- **Waiting counts as reading:** a request may wait in the proxy's queue before the first byte arrives, so that time counts towards `AI_READ_TIMEOUT` (default 600 s) and, for OCR, towards `CHANDRA_DOCUMENT_DEADLINE_SECONDS`. Raise them if the queue is long.
+- **Retries:** an OCR page whose model was unloaded under it (`400` with LM Studio's "Model unloaded" / "Failed to load model" text) is read again, like a `5xx`; a `503` with a numeric `Retry-After` is waited out for at least that long (at most 60 s). A proxy `503` with code `backend_unavailable` (the model server is off) is handled like a connection error.
+- **The GPU gate** (`model_gate`) may stay on; behind the proxy it is only redundant.
+- **Priority:** set `AI_PRIORITY_HEADER=X-Turnstile-Priority` so that the chat answer and the slicing review a person waits for go ahead of background reading. Everything else uses the proxy's configured default for the app.
 
 ## Connecting an agent (MCP)
 

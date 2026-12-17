@@ -20,7 +20,11 @@ from app.core.safe_error import describe_exception
 from app.models.database import Document, IngestBatch
 from app.models.enums import IngestBatchStatus
 from app.services.ai_config import get_chat_config
-from app.services.ai_provider import ProviderType, chat_provider
+from app.services.ai_provider import (
+    ProviderType,
+    chat_provider,
+    with_interactive_priority,
+)
 from app.services.ai_run_index import record_run
 from app.services.ingestion import ocr_crosscheck
 from app.services.intelligence._court_identity import court_name_offset
@@ -358,7 +362,11 @@ async def _chat_json(
     # A person waits for the review: counted against the host's limit, never queued.
     async with request_slot_async(chat_provider.host, interactive=True, label="slice"):
         resp = await client.post(
-            params["url"], json=params["json"], headers=params["headers"]
+            params["url"],
+            json=params["json"],
+            headers=with_interactive_priority(
+                params["headers"], chat_provider.base_url
+            ),
         )
     resp.raise_for_status()
     data = resp.json()
