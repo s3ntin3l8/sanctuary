@@ -525,3 +525,100 @@ def test_shell_stays_up_when_the_ai_keys_cannot_be_decrypted(db_session, monkeyp
     resp = client.get("/api/v1/shell")
     assert resp.status_code == 200
     assert resp.json()["ai_external"] is False
+
+
+# --- card party names --------------------------------------------------------
+
+
+def _card_for(db_session, case_id, parties=None, opposing=None):
+    db_session.add(
+        Case(
+            id=case_id,
+            title="t",
+            status=CaseStatus.INTAKE,
+            parties=parties,
+            opposing_parties=opposing,
+        )
+    )
+    db_session.commit()
+    cards = client.get("/api/v1/cases").json()["cases"]
+    return next(c for c in cards if c["id"] == case_id)
+
+
+def _party(name, count, role="opposing"):
+    return {"name": name, "role": role, "document_count": count}
+
+
+def test_card_names_main_opponent_not_the_relative_with_one_document(db_session):
+    card = _card_for(
+        db_session,
+        "P-1",
+        [_party("Erika Beispiel", 21), _party("Karl Beispiel", 1)],
+    )
+    assert card["opposing_party"] == "Erika Beispiel"
+
+
+def test_card_prefers_opponent_over_law_firms_with_more_documents(db_session):
+    card = _card_for(
+        db_session,
+        "P-2",
+        [
+            _party("Müller Rechtsanwälte", 40),
+            _party("Kanzlei Schmidt & Partner", 30),
+            _party("Erika Beispiel", 5),
+        ],
+    )
+    assert card["opposing_party"] == "Erika Beispiel"
+
+
+def test_card_falls_back_to_law_firm_when_only_law_firms(db_session):
+    card = _card_for(
+        db_session,
+        "P-3",
+        [_party("Kanzlei A", 2), _party("Müller Rechtsanwälte", 7)],
+    )
+    assert card["opposing_party"] == "Müller Rechtsanwälte"
+
+
+def test_card_user_set_opposing_parties_win(db_session):
+    card = _card_for(
+        db_session,
+        "P-4",
+        [_party("Erika Beispiel", 21)],
+        opposing=["Kanzlei Huber", "Hans Meier"],
+    )
+    assert card["opposing_party"] == "Hans Meier"
+
+
+def test_card_user_set_all_law_firms_takes_first(db_session):
+    card = _card_for(
+        db_session,
+        "P-5",
+        [_party("Erika Beispiel", 21)],
+        opposing=["Kanzlei Huber", "Müller Rechtsanwälte"],
+    )
+    assert card["opposing_party"] == "Kanzlei Huber"
+
+
+def test_card_without_parties_is_unknown(db_session):
+    card = _card_for(db_session, "P-6")
+    assert card["opposing_party"] == "Unknown"
+    assert card["client_name"] == "Unknown"
+
+
+def test_card_client_is_configured_own_name(db_session):
+    from app.services.user_settings_service import set_party_identity
+
+    set_party_identity({"own_self": "Max Mustermann", "own_parties": []}, db_session)
+    db_session.commit()
+    card = _card_for(db_session, "P-7", [_party("Other Own", 3, role="own")])
+    assert card["client_name"] == "Max Mustermann"
+
+
+def test_card_client_falls_back_to_own_entry_with_most_documents(db_session):
+    card = _card_for(
+        db_session,
+        "P-8",
+        [_party("Small Own", 1, role="own"), _party("Big Own", 9, role="own")],
+    )
+    assert card["client_name"] == "Big Own"

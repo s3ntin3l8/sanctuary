@@ -47,12 +47,51 @@ from app.services.fees.calculator import (
 )
 from app.services.ingestion.extractors import strip_reply_prefix
 from app.services.ingestion.service import apply_review_reasons
+from app.services.normalization import looks_like_law_firm
 
 logger = logging.getLogger(__name__)
 
 _TRIAGE = "_TRIAGE"
 _SPLIT_RECOMPUTED_KEY = "split_ruling_exposure_recomputed"
 UNPROJECTED_RECOMPUTED_KEY = "unprojected_cost_exposure_recomputed"
+
+
+_OWN_ROLES = ("own", "klaegerin")
+_OPPOSING_ROLES = ("opposing", "beklagter")
+
+
+def _pick_party(parties: list[dict[str, Any]], roles: tuple[str, ...]) -> str:
+    """The name of the entry with one of `roles` and the most documents.
+
+    Entries that are not law firms come first; a missing `document_count`
+    counts as 0 and a tie keeps list order. "Unknown" when nothing matches.
+    """
+    matching = [
+        p
+        for p in parties
+        if isinstance(p, dict)
+        and (p.get("role") or p.get("key")) in roles
+        and str(p.get("name") or "").strip()
+    ]
+    for pool in (
+        [p for p in matching if not looks_like_law_firm(p["name"])],
+        matching,
+    ):
+        if pool:
+            # max() returns the first of equal maxima, which keeps list order.
+            best = max(pool, key=lambda p: p.get("document_count") or 0)
+            return str(best["name"])
+    return "Unknown"
+
+
+def _pick_opposing_name(
+    user_set: list[str] | None, parties: list[dict[str, Any]]
+) -> str:
+    """The opposing party a card names: the user's entry, else the computed one."""
+    entries = [str(n).strip() for n in (user_set or []) if n and str(n).strip()]
+    if entries:
+        return next((n for n in entries if not looks_like_law_firm(n)), entries[0])
+    return _pick_party(parties, _OPPOSING_ROLES)
 
 
 def get_case_opposing_parties(case_id: str, db: Session) -> list[str]:
@@ -1189,6 +1228,7 @@ class CaseService:
         last_home_visit: datetime | None = None,
         *,
         _batched: tuple[dict, dict, dict] | None = None,
+        own_self_name: str | None = None,
     ) -> dict[str, Any]:
         """Enrich a case with metadata needed for the dashboard/directory card.
 
@@ -1196,7 +1236,10 @@ class CaseService:
         the three per-case queries when rendering many cards. Falls back to
         per-case queries when omitted so single-card callers still work.
         """
-        from app.services.user_settings_service import count_new_since
+        from app.services.user_settings_service import (
+            count_new_since,
+            get_party_identity,
+        )
 
         if _batched is not None:
             next_action_by_case, last_doc_by_case, max_sig_by_case = _batched
@@ -1252,18 +1295,16 @@ class CaseService:
 
         proceeding_name = active_proc.court_name if active_proc else "Außergerichtlich"
 
-        # Extract client and opposing names from the parties list.
         parties: list[dict[str, Any]] = case.parties or []
-        client_name = "Unknown"
-        opposing_name = "Unknown"
-
-        if isinstance(parties, list):
-            for p in parties:
-                role = p.get("role") or p.get("key")  # handle both schema versions
-                if role in ("own", "klaegerin"):
-                    client_name = p.get("name", "Unknown")
-                elif role in ("opposing", "beklagter"):
-                    opposing_name = p.get("name", "Unknown")
+        if not isinstance(parties, list):
+            parties = []
+        own_self = (
+            own_self_name
+            if own_self_name is not None
+            else get_party_identity(self.db)["own_self"]
+        )
+        client_name = (own_self or "").strip() or _pick_party(parties, _OWN_ROLES)
+        opposing_name = _pick_opposing_name(case.opposing_parties, parties)
 
         return {
             "id": case.id,
@@ -1312,13 +1353,19 @@ class CaseService:
         )
         now = now_utc()
 
-        from app.services.user_settings_service import get_last_home_visit
+        from app.services.user_settings_service import (
+            get_last_home_visit,
+            get_party_identity,
+        )
 
         last_home_visit = get_last_home_visit(self.db, user_id)
+        own_self = get_party_identity(self.db)["own_self"]
 
         batched = self._batch_card_context([c.id for c in all_cases])
         enriched_cases = [
-            self.enrich_case_for_card(c, now, last_home_visit, _batched=batched)
+            self.enrich_case_for_card(
+                c, now, last_home_visit, _batched=batched, own_self_name=own_self
+            )
             for c in all_cases
         ]
 

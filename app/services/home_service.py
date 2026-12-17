@@ -183,6 +183,7 @@ class HomeService:
 
         # 5. Active Cases Strip
         from app.services.case_service import CaseService
+        from app.services.user_settings_service import get_party_identity
 
         case_service = CaseService(self.db)
         active_cases_query = (
@@ -194,9 +195,12 @@ class HomeService:
             active_cases_query = active_cases_query.filter(Case.id.in_(visible))
         active_cases = active_cases_query.order_by(Case.ingest_date.desc()).all()
 
+        own_self = get_party_identity(self.db)["own_self"]
         batched = case_service._batch_card_context([c.id for c in active_cases])
         enriched_cases = [
-            case_service.enrich_case_for_card(c, now, last_home_visit, _batched=batched)
+            case_service.enrich_case_for_card(
+                c, now, last_home_visit, _batched=batched, own_self_name=own_self
+            )
             for c in active_cases
         ]
         draft_cases = [c for c in enriched_cases if c["is_draft"]]
