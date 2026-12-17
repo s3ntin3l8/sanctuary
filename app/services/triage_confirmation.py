@@ -249,6 +249,7 @@ def confirm_bundle(
     case_id: str,
     proceeding_id: int | None = None,
     finalize: bool = False,
+    keep_case_source: bool = False,
 ) -> IngestBatch | None:
     """Cascade case/proceeding assignment to every doc in the bundle.
 
@@ -256,6 +257,10 @@ def confirm_bundle(
     explicit "Confirm bundle" action). finalize=False (the default, used by
     "Assign case") never touches batch status — the bundle stays in triage
     for further per-doc review.
+
+    keep_case_source=True leaves the case provenance of a document that is
+    already in ``case_id`` as it is (a filing under a proceeding chooses no
+    case).
     """
     from app.models.database import ActionItem, Proceeding
     from app.services.ingestion.service import apply_review_reasons
@@ -331,8 +336,9 @@ def confirm_bundle(
 
         ordered = sorted(docs, key=lambda d: relay_roots[d.id] is not None)
         for doc in ordered:
+            if not (keep_case_source and doc.case_id == case_id):
+                family_context.mark_case(doc, "user_set")
             doc.case_id = case_id
-            family_context.mark_case(doc, "user_set")
             sync_derived_case(db, doc)
             relay_root = relay_roots[doc.id]
             if proceeding_id is not None:

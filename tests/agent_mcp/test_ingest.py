@@ -391,7 +391,8 @@ def test_file_bundle_keeps_a_document_with_another_file_number(
     proc = make_proc("A-1")
     old = make_proc("A-1", az=OTHER_AZ)
     batch = make_batch(alice)
-    plain = make_doc(alice, batch, "Letter")
+    inherited = {"case_id": "inherited"}
+    plain = make_doc(alice, batch, "Letter", extraction_confidence=inherited)
     copy = make_doc(alice, batch, "Old ruling", az_court=OTHER_AZ)
     gone = make_doc(alice, batch, "Gone", status=DocumentStatus.DISMISSED)
     s = mcp_session(make_token(alice, access=RW))
@@ -405,6 +406,14 @@ def test_file_bundle_keeps_a_document_with_another_file_number(
     assert plain.proceeding_id == proc.id and copy.proceeding_id == old.id
     assert gone.proceeding_id is None
     assert plain.confirmed_at is None and copy.confirmed_at is None
+    # Filing under a proceeding chooses no case.
+    assert plain.extraction_confidence["case_id"] == "inherited"
+    assert "case_id" not in (copy.extraction_confidence or {})
+    audit = (
+        db_session.query(AuditLog).filter_by(event_type=AuditEventType.MCP_WRITE).one()
+    )
+    assert audit.payload["document_ids"] == [plain.id]
+    assert audit.payload["concerned_ids"] == [plain.id, copy.id]
 
 
 @pytest.mark.parametrize("by", ["document", "batch"])
@@ -428,6 +437,27 @@ def test_file_refuses_a_proceeding_of_another_case(
     kwargs = {"document_id": doc.id} if by == "document" else {"batch_id": batch.id}
     msg = _assert_refused(s, db_session, batch, [doc], proceeding_id=proc.id, **kwargs)
     assert "another case" in msg
+
+
+def test_file_refuses_a_dismissed_document(
+    mcp_session,
+    make_token,
+    make_case,
+    make_proc,
+    make_batch,
+    make_doc,
+    alice,
+    db_session,
+):
+    make_case("A-1", alice.id)
+    proc = make_proc("A-1")
+    batch = make_batch(alice)
+    gone = make_doc(alice, batch, "Gone", status=DocumentStatus.DISMISSED)
+    s = mcp_session(make_token(alice, access=RW))
+    msg = _assert_refused(
+        s, db_session, batch, [gone], proceeding_id=proc.id, document_id=gone.id
+    )
+    assert "dismissed" in msg
 
 
 @pytest.mark.parametrize("by", ["document", "batch"])

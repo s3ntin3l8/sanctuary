@@ -288,6 +288,8 @@ def file_under_proceeding(
     else:
         assert document_id is not None  # exactly one of the two ids is set
         doc = p.require_document(db, document_id, write=True)
+        if doc.status == DocumentStatus.DISMISSED:
+            raise ToolError("That document was dismissed; nothing was changed.")
         family_context.lock_family(db, doc)
         docs = family_context.members_in_reach(db, doc)
         # A member filed by hand does not follow, so only the named document's
@@ -326,7 +328,12 @@ def file_under_proceeding(
     if batch_id is not None:
         if (
             triage_confirmation.confirm_bundle(
-                db, batch_id, case_id, proceeding_id, finalize=False
+                db,
+                batch_id,
+                case_id,
+                proceeding_id,
+                finalize=False,
+                keep_case_source=True,
             )
             is None
         ):
@@ -361,6 +368,8 @@ def file_under_proceeding(
             "case_id": case_id,
             "proceeding_id": proceeding_id,
             "document_ids": now_in,
+            # A bundle call also touches the documents that keep their own.
+            "concerned_ids": concerned,
         },
         actor_user_id=p.user.id,
         actor_label=p.audit_label,
