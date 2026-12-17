@@ -181,7 +181,7 @@ async def _embed_document_chunks(doc: Document, db, cfg) -> int:
     db.query(DocumentChunk).filter(DocumentChunk.document_id == doc.id).delete()
 
     written = 0
-    with model_gate("embed", label=f"embed:doc:{doc.id}"):
+    with model_gate("embed", host=config_host_key(cfg), label=f"embed:doc:{doc.id}"):
         for idx, chunk_text in enumerate(texts):
             for part_text, embedding in await _embed_resilient(
                 chunk_text, cfg, f"embed:doc:{doc.id}:chunk:{idx}"

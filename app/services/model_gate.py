@@ -8,14 +8,25 @@ Background:
     parallel during batch ingest and force LMStudio to thrash, with each
     cross-model handoff costing tens of seconds.
 
-    This service exposes a sync context manager — ``with model_gate(family):``
-    — that callers wrap around their actual HTTP call. Same-family calls
+    The gate is kept per host (``ai_config.host_key``): ``with
+    model_gate(family, host=...):``. Calls on different hosts never block each
+    other, and the fairness rule below also applies per host. OCR and chat on
+    two machines therefore run side by side, and chat only waits for the
+    ``ingest`` queue when OCR (Chandra) shares its host.
+
+    This service exposes a sync context manager — ``with model_gate(family,
+    host=...):`` — that callers wrap around their actual HTTP call, always
+    before taking the host's ``request_slot`` (the slot is the innermost
+    resource, so the two cannot deadlock). Same-family calls
     proceed in parallel (vLLM batches them on the loaded model); a call for
     a different incompatible family blocks until the in-flight family
     drains. Embeddings (nomic-embed-text class) are small and treated as
     compatible with everything; this keeps the call sites uniform while
     leaving room to tighten the policy later by editing only the
-    ``COMPATIBILITY`` table.
+    ``COMPATIBILITY`` table. The ``verifier`` family is a second model that
+    is not the chat model: on one host it excludes ``chandra`` and ``qwen``
+    (a verifier running the chat model's own model takes ``qwen`` instead,
+    and one on an external endpoint takes no gate at all).
 
 Design choices:
     - Atomic acquire via a Redis Lua script: SCAN existing per-call
@@ -40,6 +51,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 import threading
 import time
 import uuid
@@ -66,6 +78,23 @@ class ModelGateTimeout(TimeoutError):
 _KEY_PREFIX = "sanctuary:model_gate:"
 _CALL_KEY_PREFIX = _KEY_PREFIX + "call:"
 _WAIT_KEY_PREFIX = _KEY_PREFIX + "wait:"
+
+
+def _host_segment(host: str | None) -> str:
+    """The host as one key segment: no ``:`` and no glob characters, so
+    ``call:<host>:*`` matches this host only."""
+    return re.sub(r"[^a-z0-9._-]", "_", (host or "localhost").strip().lower()) or (
+        "localhost"
+    )
+
+
+def _call_prefix(host: str | None) -> str:
+    return f"{_CALL_KEY_PREFIX}{_host_segment(host)}:"
+
+
+def _wait_prefix(host: str | None) -> str:
+    return f"{_WAIT_KEY_PREFIX}{_host_segment(host)}:"
+
 
 # Fairness: a blocked acquirer leaves a wait marker. Once an incompatible
 # waiter has been blocked this long, *new* acquirers of the family that holds
@@ -128,13 +157,15 @@ _INGEST_QUEUE_NAME = "ingest"
 _QUEUE_DEFER_CAP_SECONDS = 10 * 60.0  # 10 min
 
 # Compatibility table — keys are the family being acquired, values are the
-# set of families that may coexist in flight. chandra ↔ qwen exclude each
-# other; embed (small enough to coexist) is compatible with everything.
+# set of families that may coexist in flight (on one host). chandra, qwen and
+# verifier exclude each other; embed (small enough to coexist) is compatible
+# with everything.
 # Change this table to update policy; call sites stay uniform.
 COMPATIBILITY: dict[str, frozenset[str]] = {
     "chandra": frozenset({"chandra", "embed"}),
     "qwen": frozenset({"qwen", "embed"}),
-    "embed": frozenset({"chandra", "qwen", "embed"}),
+    "verifier": frozenset({"verifier", "embed"}),
+    "embed": frozenset({"chandra", "qwen", "verifier", "embed"}),
 }
 
 _VALID_FAMILIES = frozenset(COMPATIBILITY)
@@ -146,6 +177,8 @@ _VALID_FAMILIES = frozenset(COMPATIBILITY)
 #
 # KEYS[1] = sentinel key for this acquire attempt
 # KEYS[2] = this acquirer's wait-marker key
+# KEYS[3] = call-key prefix of this host (only its sentinels are looked at)
+# KEYS[4] = wait-key prefix of this host
 # ARGV[1] = family being acquired
 # ARGV[2] = sentinel TTL (seconds)
 # ARGV[3] = fairness threshold (seconds an incompatible waiter must have waited)
@@ -160,6 +193,8 @@ _VALID_FAMILIES = frozenset(COMPATIBILITY)
 _ACQUIRE_LUA = """
 local sentinel_key = KEYS[1]
 local wait_key = KEYS[2]
+local call_prefix = KEYS[3]
+local wait_prefix = KEYS[4]
 local family = ARGV[1]
 local ttl = tonumber(ARGV[2])
 local fairness = tonumber(ARGV[3])
@@ -181,7 +216,7 @@ local reason = 0
 
 local cursor = "0"
 repeat
-    local result = redis.call("SCAN", cursor, "MATCH", "{wait_prefix}*", "COUNT", 100)
+    local result = redis.call("SCAN", cursor, "MATCH", wait_prefix .. "*", "COUNT", 100)
     cursor = result[1]
     for _, key in ipairs(result[2]) do
         if key ~= wait_key then
@@ -202,7 +237,7 @@ until cursor == "0"
 if not blocked then
     cursor = "0"
     repeat
-        local result = redis.call("SCAN", cursor, "MATCH", "{call_prefix}*", "COUNT", 100)
+        local result = redis.call("SCAN", cursor, "MATCH", call_prefix .. "*", "COUNT", 100)
         cursor = result[1]
         for _, key in ipairs(result[2]) do
             if key ~= sentinel_key then
@@ -227,9 +262,7 @@ end
 redis.call("DEL", wait_key)
 redis.call("SET", sentinel_key, family, "EX", ttl)
 return 1
-""".replace("{call_prefix}", _CALL_KEY_PREFIX).replace(
-    "{wait_prefix}", _WAIT_KEY_PREFIX
-)
+"""
 
 
 # ---------------------------------------------------------------------------
@@ -308,6 +341,31 @@ def _run_heartbeat(
             _maybe_warn(exc)
 
 
+def _ocr_shares_host(host: str | None) -> bool:
+    """True when Chandra OCR is the extraction engine and runs on ``host``:
+    only then does chat have OCR work to drain first. Unreadable settings
+    count as shared (the conservative old behaviour)."""
+    from app.dependencies import get_db_session
+    from app.services.ai_config import ocr_host
+    from app.services.user_settings_service import get_extraction_engine
+
+    try:
+        db = get_db_session()
+        try:
+            if get_extraction_engine(db) != "chandra":
+                return False
+            return ocr_host(db) == (host or "localhost")
+        finally:
+            db.close()
+    except Exception as exc:
+        logger.warning(
+            "model_gate: cannot read the AI settings (%s); assuming OCR shares "
+            "the host",
+            describe_exception(exc),
+        )
+        return True
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -317,21 +375,26 @@ def _run_heartbeat(
 def model_gate(
     family: str,
     *,
+    host: str | None = None,
     timeout: float = _DEFAULT_ACQUIRE_TIMEOUT,
     label: str | None = None,
     defer_to_ingest: bool = True,
 ) -> Generator[str | None]:
-    """Acquire the gate for ``family`` for the duration of the with-block.
+    """Acquire the gate for ``family`` on ``host`` for the with-block.
 
     Args:
-        family: One of ``chandra``, ``qwen``, ``embed``. Unknown families
-            raise ValueError so call sites can't silently desync from the
-            compatibility policy.
+        family: One of ``chandra``, ``qwen``, ``verifier``, ``embed``. Unknown
+            families raise ValueError so call sites can't silently desync from
+            the compatibility policy.
+        host: The ``ai_config.host_key`` of the endpoint the call goes to. The
+            gate is per host: calls on different hosts never wait for each
+            other. ``None`` is the ``localhost`` key.
         timeout: Max seconds to wait before raising TimeoutError.
         label: Optional short string for logging (e.g. ``"enrich:doc:42"``).
         defer_to_ingest: ``False`` skips the drain-first wait of a ``qwen``
             acquire for pending ``ingest`` tasks, for a call a person is
             waiting on. It still waits for a call in flight and obeys fairness.
+            The wait only happens when OCR (Chandra) runs on ``host`` too.
 
     Yields:
         The sentinel key on success (or ``None`` when Redis is unavailable
@@ -350,8 +413,13 @@ def model_gate(
         )
 
     call_id = uuid.uuid4().hex
-    sentinel_key = _CALL_KEY_PREFIX + call_id
-    wait_key = _WAIT_KEY_PREFIX + call_id
+    call_prefix = _call_prefix(host)
+    wait_prefix = _wait_prefix(host)
+    sentinel_key = call_prefix + call_id
+    wait_key = wait_prefix + call_id
+    # Read once: a settings change while this call waits or runs cannot change
+    # which keys it holds (the sentinel and its release use the keys above).
+    defer_for_ingest = family == "qwen" and defer_to_ingest and _ocr_shares_host(host)
     acquired = False
     heartbeat_stop: threading.Event | None = None
     heartbeat_thread: threading.Thread | None = None
@@ -377,7 +445,7 @@ def model_gate(
             # with everyone so the check would be moot. Latched off once
             # the per-acquire defer cap is reached, so a perpetually-fed
             # ingest queue can't starve qwen forever.
-            if family == "qwen" and defer_to_ingest and not queue_defer_exhausted:
+            if defer_for_ingest and not queue_defer_exhausted:
                 try:
                     # redis-py's CoreCommands mixin is shared between the
                     # sync and async clients, so its stubs type llen() as
@@ -425,7 +493,7 @@ def model_gate(
 
             try:
                 result = script(
-                    keys=[sentinel_key, wait_key],
+                    keys=[sentinel_key, wait_key, call_prefix, wait_prefix],
                     args=[
                         family,
                         _SENTINEL_TTL_SECONDS,
@@ -510,7 +578,9 @@ def model_gate(
 
 
 def gate_snapshot() -> dict | None:
-    """Who holds the GPU gate right now: ``{"holders": [family, ...], "waiting": n}``.
+    """Who holds the GPU gate right now, per host:
+    ``{"holders": [family, ...], "waiting": n, "hosts": {host: {"holders": [...],
+    "waiting": n}}}``; ``holders`` and ``waiting`` are the totals over all hosts.
 
     Read-only, for the processing-queue status strip. None when Redis is
     unreachable (the gate fails open there, so there is nothing to show).
@@ -518,11 +588,30 @@ def gate_snapshot() -> dict | None:
     try:
         client = _get_client()
         keys = list(client.scan_iter(match=_CALL_KEY_PREFIX + "*", count=100))
-        holders = sorted({f for f in (client.mget(keys) if keys else []) if f})
-        waiting = sum(
-            1 for _ in client.scan_iter(match=_WAIT_KEY_PREFIX + "*", count=100)
-        )
+        values = client.mget(keys) if keys else []
+        wait_keys = list(client.scan_iter(match=_WAIT_KEY_PREFIX + "*", count=100))
     except (redis.RedisError, OSError) as exc:
         _maybe_warn(exc)
         return None
-    return {"holders": holders, "waiting": waiting}
+    hosts: dict[str, dict] = {}
+
+    def entry(host: str) -> dict:
+        return hosts.setdefault(host, {"holders": set(), "waiting": 0})
+
+    for key, family in zip(keys, values, strict=False):
+        if family:
+            entry(_host_of(key, _CALL_KEY_PREFIX))["holders"].add(family)
+    for key in wait_keys:
+        entry(_host_of(key, _WAIT_KEY_PREFIX))["waiting"] += 1
+    return {
+        "holders": sorted({f for h in hosts.values() for f in h["holders"]}),
+        "waiting": sum(h["waiting"] for h in hosts.values()),
+        "hosts": {
+            h: {"holders": sorted(v["holders"]), "waiting": v["waiting"]}
+            for h, v in sorted(hosts.items())
+        },
+    }
+
+
+def _host_of(key: str, prefix: str) -> str:
+    return key[len(prefix) :].split(":", 1)[0]

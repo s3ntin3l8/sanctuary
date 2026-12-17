@@ -19,7 +19,7 @@ from app.core.paths import resolve_storage_path
 from app.core.safe_error import describe_exception
 from app.models.database import Document, IngestBatch
 from app.models.enums import IngestBatchStatus
-from app.services.ai_config import get_chat_config
+from app.services.ai_config import config_host_key, get_chat_config
 from app.services.ai_provider import (
     ProviderType,
     chat_provider,
@@ -770,7 +770,12 @@ def _propose_cuts(
         slice_error: str | None = None
         try:
             # A person is waiting, so do not queue behind pending ingest work.
-            with model_gate("qwen", defer_to_ingest=False, label=gate_label):
+            with model_gate(
+                "qwen",
+                host=config_host_key(chat_cfg),
+                defer_to_ingest=False,
+                label=gate_label,
+            ):
                 slice_started = time.perf_counter()
                 ai_results = run_async(_ai_cut_judgments(candidates, summary_model))
             ai_failed = sum(1 for r in ai_results.values() if r.get("failed"))
@@ -814,7 +819,12 @@ def _propose_cuts(
         outline_error: str | None = None
         outline: dict = {}
         try:
-            with model_gate("qwen", defer_to_ingest=False, label=gate_label):
+            with model_gate(
+                "qwen",
+                host=config_host_key(chat_cfg),
+                defer_to_ingest=False,
+                label=gate_label,
+            ):
                 outline_started = time.perf_counter()
                 outline = run_async(
                     _ai_outline(outline_prompt, len(parts), summary_model)

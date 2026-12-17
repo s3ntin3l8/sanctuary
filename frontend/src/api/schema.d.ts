@@ -5326,6 +5326,13 @@ export interface components {
         GateStatus: {
             /** Holders */
             holders: string[];
+            /**
+             * Hosts
+             * @default {}
+             */
+            hosts: {
+                [key: string]: components["schemas"]["HostGateStatus"];
+            };
             /** Waiting */
             waiting: number;
         };
@@ -5894,6 +5901,13 @@ export interface components {
             triage_bundles: components["schemas"]["HomeTriageBundle"][];
             /** User Name */
             user_name: string;
+        };
+        /** HostGateStatus */
+        HostGateStatus: {
+            /** Holders */
+            holders: string[];
+            /** Waiting */
+            waiting: number;
         };
         /** HostLimitResult */
         HostLimitResult: {

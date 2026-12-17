@@ -361,7 +361,19 @@ def queue_for_host_role(db, role: str) -> str:
     host = embed_host(db) if role == "embed" else verifier_host(db)
     if host is None or host == chat_host(db):
         return "ai"
+    if role == "verifier" and _shares_gate_with_ocr(db, host):
+        # The verifier takes the model gate of its host, and a `remote` task
+        # holds the host's request slot before it can ask for the gate: with
+        # OCR holding the gate and needing slots, that could deadlock. On `ai`
+        # the task waits for the gate first and takes the slot after it.
+        return "ai"
     return "remote"
+
+
+def _shares_gate_with_ocr(db, host: str) -> bool:
+    from app.services.user_settings_service import get_extraction_engine
+
+    return get_extraction_engine(db) == "chandra" and ocr_host(db) == host
 
 
 def publish_host_limits(db) -> None:

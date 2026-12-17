@@ -147,13 +147,18 @@ def test_model_gate_heartbeat_logs_and_stops_if_sentinel_already_lapsed(caplog):
 def test_model_gate_passes_wait_marker_and_fairness_args_to_the_script():
     client, script = _mock_client(script_results=[1])
     client.llen.return_value = 0  # qwen consults the ingest queue first
-    with patch.object(model_gate_module, "_get_client", return_value=client):
+    with (
+        patch.object(model_gate_module, "_get_client", return_value=client),
+        patch.object(model_gate_module, "_ocr_shares_host", return_value=True),
+    ):
         with model_gate("qwen", label="doc:1") as token:
             pass
     kwargs = script.call_args.kwargs
-    sentinel_key, wait_key = kwargs["keys"]
+    sentinel_key, wait_key, call_prefix, wait_prefix = kwargs["keys"]
     assert sentinel_key == token
-    assert wait_key.startswith(model_gate_module._WAIT_KEY_PREFIX)
+    assert sentinel_key.startswith(call_prefix)
+    assert wait_key.startswith(wait_prefix)
+    assert wait_prefix.startswith(model_gate_module._WAIT_KEY_PREFIX)
     assert wait_key.rsplit(":", 1)[1] == sentinel_key.rsplit(":", 1)[1]
     assert kwargs["args"][:4] == [
         "qwen",
@@ -191,7 +196,10 @@ def test_qwen_without_ingest_deferral_ignores_pending_ingest_tasks():
 def test_qwen_defers_to_pending_ingest_tasks_by_default():
     client, script = _mock_client(script_results=[1])
     client.llen.return_value = 5
-    with patch.object(model_gate_module, "_get_client", return_value=client):
+    with (
+        patch.object(model_gate_module, "_get_client", return_value=client),
+        patch.object(model_gate_module, "_ocr_shares_host", return_value=True),
+    ):
         with pytest.raises(model_gate_module.ModelGateTimeout):
             with model_gate("qwen", timeout=0.05):
                 pass
@@ -207,3 +215,77 @@ def test_qwen_without_ingest_deferral_still_waits_for_a_running_chandra_call():
         with model_gate("qwen", defer_to_ingest=False, timeout=5):
             assert script.call_count == 3
     assert "chandra" not in script.call_args.kwargs["args"][4:]
+
+
+@pytest.mark.unit
+def test_qwen_does_not_wait_for_the_ingest_queue_when_ocr_is_on_another_host():
+    client, script = _mock_client(script_results=[1])
+    client.llen.return_value = 5
+    with (
+        patch.object(model_gate_module, "_get_client", return_value=client),
+        patch.object(model_gate_module, "_ocr_shares_host", return_value=False),
+    ):
+        with model_gate("qwen", host="chat-box", timeout=0.05) as token:
+            assert token is not None
+    client.llen.assert_not_called()
+    script.assert_called_once()
+
+
+@pytest.mark.unit
+def test_keys_are_per_host():
+    client, script = _mock_client(script_results=[1, 1])
+    with patch.object(model_gate_module, "_get_client", return_value=client):
+        with model_gate("chandra", host="Ocr-Box"):
+            pass
+        with model_gate("embed", host="chat:box*"):
+            pass
+    first, second = (c.kwargs["keys"] for c in script.call_args_list)
+    assert first[2] == model_gate_module._CALL_KEY_PREFIX + "ocr-box:"
+    assert second[2] == model_gate_module._CALL_KEY_PREFIX + "chat_box_:"
+
+
+@pytest.mark.unit
+def test_verifier_family_excludes_chandra_and_qwen_but_not_embed():
+    c = model_gate_module.COMPATIBILITY
+    assert c["verifier"] == frozenset({"verifier", "embed"})
+    assert "verifier" not in c["chandra"] and "verifier" not in c["qwen"]
+    assert "verifier" in c["embed"]
+
+
+@pytest.mark.unit
+def test_gate_snapshot_reports_holders_and_waiters_per_host():
+    client = MagicMock()
+    p, w = model_gate_module._CALL_KEY_PREFIX, model_gate_module._WAIT_KEY_PREFIX
+    client.scan_iter.side_effect = [
+        iter([p + "a:1", p + "b:2"]),
+        iter([w + "a:3"]),
+    ]
+    client.mget.return_value = ["chandra", "qwen"]
+    with patch.object(model_gate_module, "_get_client", return_value=client):
+        snap = model_gate_module.gate_snapshot()
+    assert snap == {
+        "holders": ["chandra", "qwen"],
+        "waiting": 1,
+        "hosts": {
+            "a": {"holders": ["chandra"], "waiting": 1},
+            "b": {"holders": ["qwen"], "waiting": 0},
+        },
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("host", ["fd00::5", "rack1:gpu", "gpu-box", None])
+def test_ocr_shares_host_compares_keys_without_reparsing(host):
+    """The host passed in is already an ``ai_config.host_key``: a key with a
+    colon (IPv6, "Runs on") must match itself, not be parsed a second time."""
+    ocr = host or "localhost"
+    for ocr_key, expected in ((ocr, True), ("other", False)):
+        with (
+            patch("app.dependencies.get_db_session", return_value=MagicMock()),
+            patch(
+                "app.services.user_settings_service.get_extraction_engine",
+                return_value="chandra",
+            ),
+            patch("app.services.ai_config.ocr_host", return_value=ocr_key),
+        ):
+            assert model_gate_module._ocr_shares_host(host) is expected

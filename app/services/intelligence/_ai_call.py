@@ -368,7 +368,7 @@ def _stream_response(
         # host, this blocks until extraction drains rather than letting
         # LMStudio swap models mid-request. Same-family calls coalesce on
         # the loaded qwen and run in parallel up to the worker concurrency.
-        with model_gate("qwen", label=debug_label):
+        with model_gate("qwen", host=chat_provider.host, label=debug_label):
             with track_ai_call(debug_label):
                 # The chat host's request limit, taken inside the gate and
                 # held only for the HTTP request (a background call waits

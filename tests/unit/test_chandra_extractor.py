@@ -136,7 +136,9 @@ def test_model_gate_held_once_for_whole_document_not_per_page():
     render, ocr_page, gate, slot, slot_mock = _patch_common(page_count=5)
     with render, ocr_page, gate as gate_mock, slot:
         extract_with_chandra("doc.pdf", ocr_config=_OCR_CFG, max_workers=8)
-    gate_mock.assert_called_once_with("chandra", label="chandra-extract:doc.pdf")
+    gate_mock.assert_called_once_with(
+        "chandra", host="ocr.local", label="chandra-extract:doc.pdf"
+    )
 
 
 @pytest.mark.unit

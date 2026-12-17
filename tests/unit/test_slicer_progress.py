@@ -283,7 +283,7 @@ def gate_log(monkeypatch):
     events: list = []
 
     @contextlib.contextmanager
-    def gate(family, *, label=None, defer_to_ingest=True):
+    def gate(family, *, host=None, label=None, defer_to_ingest=True):
         events.append(("enter", family, defer_to_ingest))
         try:
             yield "token"
