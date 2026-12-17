@@ -119,7 +119,7 @@ function SlicingReview() {
   // A held PDF opened by a plain link (the processing queue) has no proposal yet: start it, once.
   const begin = useStartDocumentSlicing()
   const begun = useRef(false)
-  const notStarted = view?.status === 'not_started'
+  const notStarted = scope.kind === 'document' && view?.status === 'not_started'
   function beginSplit() {
     begin.mutateAsync(scope.id).then(
       (started) => queryClient.setQueryData(['slicing', scope.kind, scope.id], started),
@@ -130,7 +130,8 @@ function SlicingReview() {
     if (!notStarted || begun.current) return
     begun.current = true
     beginSplit()
-  })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the status may start a proposal
+  }, [notStarted])
   // A proposal's page is where the new part starts; a cut is stored as the page it follows.
   // A low-confidence proposal stays visible at its gap but starts uncut: the AI is
   // asked about every boundary, so the unsure ones are mostly continuation pages.

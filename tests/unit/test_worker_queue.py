@@ -663,8 +663,12 @@ def test_a_sibling_is_still_listed_when_the_held_pdf_is_not_visible(
         wq, "_visible_to", lambda query, *_: query.filter(Document.id != packet.id)
     )
 
-    (item,) = app_client.get("/api/v1/worker-queue").json()["blocked"]
+    body = app_client.get("/api/v1/worker-queue").json()
 
+    assert [i["doc_id"] for i in body["queued"]] == [unread.id]
+    assert body["executing"] == []
+    assert body["counts"]["blocked"] == 1
+    (item,) = body["blocked"]
     assert item == {
         "kind": "email",
         "batch_id": batch.id,
