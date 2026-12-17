@@ -868,3 +868,24 @@ def test_search_finds_source_only_bundle_by_number(db_session):
             "doc_count": 0,
         }
     ]
+
+
+def test_search_hidden_text_match_does_not_take_a_slot(db_session):
+    me = _plain_user(db_session, "me4@example.com")
+    them = _plain_user(db_session, "them4@example.com")
+    # Created first, so it sorts ahead of the visible match.
+    theirs = Document(title="Secret", content="needle4711", owner_id=them.id)
+    db_session.add(theirs)
+    db_session.flush()
+    mine = Document(title="Mein Brief", content="needle4711", owner_id=me.id)
+    db_session.add(mine)
+    db_session.commit()
+    _as_user(me)
+    try:
+        # limit=6 leaves a single document slot.
+        body = _search("needle4711", limit=6)
+        assert [d["id"] for d in body["documents"]] == [mine.id]
+    finally:
+        from app.dependencies import get_current_user
+
+        app.dependency_overrides.pop(get_current_user, None)

@@ -118,7 +118,9 @@ class SearchService:
             )
 
         cases = self._search_cases(query_like, doc_limit)
-        documents = self._search_documents_merged(query, query_like, doc_limit)
+        documents = self._search_documents_merged(
+            query, query_like, doc_limit, document_visible
+        )
         bundle_id = None
         if number is not None:
             # The document with that number leads and counts towards the limit.
@@ -165,22 +167,39 @@ class SearchService:
             .all()
         )
 
-    def _search_documents(self, query: str, limit: int) -> Sequence[Document]:
-        return (
-            self.db.query(Document)
-            .filter(
-                or_(
-                    Document.title.ilike(query),
-                    Document.content.ilike(query),
-                    Document.sender.ilike(query),
-                )
+    def _search_documents(
+        self,
+        query: str,
+        limit: int,
+        visible: Callable[[Document], bool] | None = None,
+    ) -> Sequence[Document]:
+        base = self.db.query(Document).filter(
+            or_(
+                Document.title.ilike(query),
+                Document.content.ilike(query),
+                Document.sender.ilike(query),
             )
-            .limit(limit)
-            .all()
         )
+        if visible is None:
+            return base.limit(limit).all()
+        # Hidden matches must not take a slot: page until enough visible ones.
+        found: list[Document] = []
+        batch = max(limit * 4, 50)
+        offset = 0
+        while len(found) < limit:
+            rows = base.order_by(Document.id).offset(offset).limit(batch).all()
+            found.extend(d for d in rows if visible(d))
+            if len(rows) < batch:
+                break
+            offset += batch
+        return found[:limit]
 
     def _search_documents_merged(
-        self, query: str, query_like: str, limit: int
+        self,
+        query: str,
+        query_like: str,
+        limit: int,
+        visible: Callable[[Document], bool] | None = None,
     ) -> Sequence[Document]:
         """Keyword substring matches first (higher precision), then
         semantic-only matches filling any remaining budget.
@@ -189,14 +208,18 @@ class SearchService:
         unavailable — `semantic_document_search` already degrades to []
         on any failure.
         """
-        keyword_docs = list(self._search_documents(query_like, limit))
+        keyword_docs = list(self._search_documents(query_like, limit, visible))
         if len(keyword_docs) >= limit:
             return keyword_docs
 
         seen_ids = {d.id for d in keyword_docs}
         semantic_docs = self.semantic_document_search(
-            query, limit=(limit - len(keyword_docs)) + len(seen_ids)
+            query,
+            limit=((limit - len(keyword_docs)) + len(seen_ids))
+            * (1 if visible is None else 4),
         )
+        if visible is not None:
+            semantic_docs = [d for d in semantic_docs if visible(d)]
         for doc in semantic_docs:
             if len(keyword_docs) >= limit:
                 break
