@@ -221,10 +221,6 @@ def _parse_value(value: str | bytes | None) -> tuple[str, set[int]]:
     return role, {int(i) for i in docs.split(",") if i.isdigit()}
 
 
-def _decode_host(key: str, prefix: str) -> str:
-    return unquote(key[len(prefix) :].split(":", 1)[0])
-
-
 def usage_snapshot() -> dict | None:
     """What runs and what waits on the model hosts right now, from Redis:
     ``{"hosts": {host: {role: running requests}}, "running": {document ids with
@@ -376,7 +372,9 @@ def _next_backoff(backoff: float) -> float:
 
 
 @contextlib.contextmanager
-def task_slot(host: str, *, role: str | None = None) -> Generator[bool]:
+def task_slot(
+    host: str, *, role: str | None = None, doc_ids: Iterable[int] = ()
+) -> Generator[bool]:
     """Try once to take one of ``host``'s slots for the whole block.
 
     Yields True when it is held (or Redis cannot be read: no limit then), and
@@ -384,7 +382,7 @@ def task_slot(host: str, *, role: str | None = None) -> Generator[bool]:
     when the host is full, with nothing taken and nothing waited for. For a
     task that must not wait in its process.
     """
-    hold = _Hold(host, False, role)
+    hold = _Hold(host, False, role, frozenset(doc_ids))
     try:
         admitted = hold.try_acquire()
     except (redis.RedisError, OSError) as exc:

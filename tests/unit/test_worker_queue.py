@@ -1080,13 +1080,32 @@ def test_host_use_is_unknown_not_zero_without_redis(db_session, monkeypatch):
     "gate, depth, expected",
     [
         (
-            {"hosts": {"gpu1": {"holders": ["chandra"], "waiting": 1}}},
+            {
+                "hosts": {
+                    "gpu1": {"holders": ["chandra"], "waiting": 1, "chat_waiting": 1}
+                }
+            },
             {},
             "waiting for OCR",
         ),
-        (None, {"ai": 3, "ingest": 2}, "waiting for OCR"),
-        (None, {"ai": 3, "ingest": 0}, None),
-        (None, {"ai": 0, "ingest": 2}, None),  # no chat work waits
+        # one qwen call deferring for pending OCR, nothing queued on ai
+        (
+            {"hosts": {"gpu1": {"holders": [], "waiting": 0, "chat_waiting": 1}}},
+            {"ai": 0, "ingest": 2},
+            "waiting for OCR",
+        ),
+        # ai tasks that are not chat calls waiting (e.g. embeddings) are no reason
+        (None, {"ai": 3, "ingest": 2}, None),
+        (
+            {"hosts": {"gpu1": {"holders": [], "waiting": 0, "chat_waiting": 1}}},
+            {"ai": 1, "ingest": 0},
+            None,
+        ),
+        (
+            {"hosts": {"gpu1": {"holders": ["chandra"], "waiting": 0}}},
+            {"ai": 0, "ingest": 2},
+            None,  # no chat work waits
+        ),
     ],
 )
 def test_chat_host_with_free_slots_names_ocr_as_the_reason(
@@ -1118,7 +1137,11 @@ def test_host_names_are_for_admins_only(db_session, monkeypatch):
     snapshot = {
         "workers": None,
         "queue_depth": None,
-        "gpu_gate": None,
+        "gpu_gate": {
+            "holders": [],
+            "waiting": 0,
+            "hosts": {"gpu1.internal": {"holders": [], "waiting": 0}},
+        },
         "hosts": [
             {
                 "host": "gpu1.internal",
@@ -1136,6 +1159,7 @@ def test_host_names_are_for_admins_only(db_session, monkeypatch):
     admin = User(username="a", role=UserRole.ADMIN)
     other = User(username="u", role=UserRole.USER)
     assert _system_status(db_session, admin).hosts[0].host == "gpu1.internal"
+    assert "gpu1.internal" in _system_status(db_session, admin).gpu_gate.hosts
     seen = _system_status(db_session, other)
     assert seen.hosts[0].host is None
     assert "gpu1.internal" not in seen.model_dump_json()

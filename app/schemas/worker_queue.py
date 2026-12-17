@@ -84,6 +84,8 @@ class QueueDepth(BaseModel):
 class HostGateStatus(BaseModel):
     holders: list[str]
     waiting: int
+    # Chat calls waiting for the gate or deferring for pending OCR.
+    chat_waiting: int = 0
 
 
 class GateStatus(BaseModel):

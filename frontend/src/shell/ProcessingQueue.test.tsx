@@ -12,7 +12,7 @@ test('queue: says why a document is held back from relationship detection', asyn
     'GET /api/v1/worker-queue': {
       body: {
         ...emptyQueue,
-        counts: { executing: 0, queued: 2, blocked: 0, failed: 0, ai_inflight: 0 },
+        counts: { executing: 0, queued: 2, blocked: 0, failed: 0 },
         queued: [
           {
             kind: 'doc',
@@ -61,7 +61,7 @@ test('queue: opens on Failed when something failed, lists every failed stage and
     'GET /api/v1/worker-queue': {
       body: {
         ...emptyQueue,
-        counts: { executing: 1, queued: 0, blocked: 0, failed: 1, ai_inflight: 1 },
+        counts: { executing: 1, queued: 0, blocked: 0, failed: 1 },
         executing: [
           {
             kind: 'doc',
@@ -224,7 +224,7 @@ test('queue: tabs, numbers and links of blocked work', async () => {
     'GET /api/v1/worker-queue': {
       body: {
         ...emptyQueue,
-        counts: { executing: 2, queued: 36, blocked: 3, failed: 0, ai_inflight: 0 },
+        counts: { executing: 2, queued: 36, blocked: 3, failed: 0 },
         blocked: [
           {
             kind: 'email',
@@ -289,7 +289,7 @@ test('queue: an empty Queued tab does not claim all is done while work is blocke
     'GET /api/v1/worker-queue': {
       body: {
         ...emptyQueue,
-        counts: { executing: 0, queued: 0, blocked: 1, failed: 0, ai_inflight: 0 },
+        counts: { executing: 0, queued: 0, blocked: 1, failed: 0 },
       },
     },
   })

@@ -178,8 +178,11 @@ def _system_status(db: Session, user: User) -> SystemStatus:
     snapshot = system_snapshot(db)
     if not access_service.is_admin(user):
         # Host names can reveal the internal network; the roles say enough.
+        gate = snapshot["gpu_gate"]
         snapshot = {
             **snapshot,
+            # The gate's per-host entries are keyed by host name too.
+            "gpu_gate": {**gate, "hosts": {}} if gate is not None else None,
             "hosts": [{**h, "host": None} for h in snapshot["hosts"] or []]
             if snapshot["hosts"] is not None
             else None,

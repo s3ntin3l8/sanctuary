@@ -5904,6 +5904,11 @@ export interface components {
         };
         /** HostGateStatus */
         HostGateStatus: {
+            /**
+             * Chat Waiting
+             * @default 0
+             */
+            chat_waiting: number;
             /** Holders */
             holders: string[];
             /** Waiting */

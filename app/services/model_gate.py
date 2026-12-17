@@ -421,7 +421,7 @@ def model_gate(
     wait_prefix = _wait_prefix(host)
     sentinel_key = call_prefix + call_id
     wait_key = wait_prefix + call_id
-    wait_docs_key = _WAIT_DOCS_PREFIX + host_segment(host) + ":" + call_id
+    wait_docs_key = f"{_WAIT_DOCS_PREFIX}{host_segment(host)}:{family}:{call_id}"
     from app.services.intelligence import ai_provenance
 
     waiting_marked = False
@@ -596,9 +596,7 @@ def model_gate(
 
 
 def _mark_waiting(key: str, doc_ids: str) -> bool:
-    """Show the documents of a waiting call; True when it was written."""
-    if not doc_ids:
-        return False
+    """Show a waiting call (and its documents, when known); True when written."""
     try:
         _get_client().set(key, doc_ids, ex=_WAIT_KEY_TTL_SECONDS)
     except (redis.RedisError, OSError) as exc:
@@ -623,7 +621,9 @@ def waiting_documents() -> set[int] | None:
 def gate_snapshot() -> dict | None:
     """Who holds the GPU gate right now, per host:
     ``{"holders": [family, ...], "waiting": n, "hosts": {host: {"holders": [...],
-    "waiting": n}}}``; ``holders`` and ``waiting`` are the totals over all hosts.
+    "waiting": n, "chat_waiting": n}}}``; ``holders`` and ``waiting`` are the
+    totals over all hosts, ``chat_waiting`` the chat calls waiting for the gate
+    or deferring for pending OCR on that host.
 
     Read-only, for the processing-queue status strip. None when Redis is
     unreachable (the gate fails open there, so there is nothing to show).
@@ -633,24 +633,37 @@ def gate_snapshot() -> dict | None:
         keys = list(client.scan_iter(match=_CALL_KEY_PREFIX + "*", count=100))
         values = client.mget(keys) if keys else []
         wait_keys = list(client.scan_iter(match=_WAIT_KEY_PREFIX + "*", count=100))
+        waitdoc_keys = list(client.scan_iter(match=_WAIT_DOCS_PREFIX + "*", count=100))
     except (redis.RedisError, OSError) as exc:
         _maybe_warn(exc)
         return None
     hosts: dict[str, dict] = {}
 
     def entry(host: str) -> dict:
-        return hosts.setdefault(host, {"holders": set(), "waiting": 0})
+        return hosts.setdefault(
+            host, {"holders": set(), "waiting": 0, "chat_waiting": 0}
+        )
 
     for key, family in zip(keys, values, strict=False):
         if family:
             entry(_host_of(key, _CALL_KEY_PREFIX))["holders"].add(family)
     for key in wait_keys:
         entry(_host_of(key, _WAIT_KEY_PREFIX))["waiting"] += 1
+    for key in waitdoc_keys:
+        # <host>:<family>:<call id>; a qwen call also waits here while it
+        # defers for pending OCR, without a wait marker of the gate script.
+        host, _, rest = key[len(_WAIT_DOCS_PREFIX) :].partition(":")
+        if rest.partition(":")[0] == "qwen":
+            entry(host)["chat_waiting"] += 1
     return {
         "holders": sorted({f for h in hosts.values() for f in h["holders"]}),
         "waiting": sum(h["waiting"] for h in hosts.values()),
         "hosts": {
-            h: {"holders": sorted(v["holders"]), "waiting": v["waiting"]}
+            h: {
+                "holders": sorted(v["holders"]),
+                "waiting": v["waiting"],
+                "chat_waiting": v["chat_waiting"],
+            }
             for h, v in sorted(hosts.items())
         },
     }

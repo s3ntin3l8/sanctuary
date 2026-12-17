@@ -21,21 +21,21 @@ from app.tasks.celery_app import celery_app
 logger = logging.getLogger(__name__)
 
 
-def _hosted(task, args: tuple, since: float | None):
+def _hosted(task, args: tuple, since: float | None, doc_ids: tuple[int, ...] = ()):
     """None when the task was sent to the other queue (it must return), else
     the context that holds its host's slot or puts it back."""
     from app.tasks.host_routing import admitted, host_for_task, moved_to_right_queue
 
     if moved_to_right_queue(task, args, since):
         return None
-    return admitted(task, host_for_task(task.name), args, since)
+    return admitted(task, host_for_task(task.name), args, since, doc_ids=doc_ids)
 
 
 @celery_app.task(bind=True, name="app.tasks.verify.verify_document_task")
 def verify_document_task(
     self, doc_id: int, put_back_since: float | None = None
 ) -> dict:
-    admission = _hosted(self, (doc_id,), put_back_since)
+    admission = _hosted(self, (doc_id,), put_back_since, (doc_id,))
     if admission is None:
         return {"status": "moved", "doc_id": doc_id}
     with admission as go:

@@ -7868,6 +7868,11 @@
       },
       "HostGateStatus": {
         "properties": {
+          "chat_waiting": {
+            "default": 0,
+            "title": "Chat Waiting",
+            "type": "integer"
+          },
           "holders": {
             "items": {
               "type": "string"

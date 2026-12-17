@@ -142,8 +142,7 @@ def _chat_wait_reason(
     on_host = ((gate or {}).get("hosts") or {}).get(
         model_gate.host_segment(host["host"])
     )
-    gate_waiting = (on_host or {}).get("waiting", 0)
-    if not gate_waiting and not (depth or {}).get("ai"):
+    if not (on_host or {}).get("chat_waiting"):
         return None
     ocr_holds = "chandra" in (on_host or {}).get("holders", [])
     if ocr_holds or (depth or {}).get("ingest"):

@@ -308,6 +308,14 @@ def test_task_slot_counts_under_its_role(host):
         assert rs.usage_snapshot()["hosts"][host] == {"verifier": 1}
 
 
+def test_task_slot_records_the_documents_of_its_task(host):
+    with rs.task_slot(host, role="embed", doc_ids=(7,)) as held:
+        assert held
+        with rs.request_slot(host, role="embed"):  # uses the held slot
+            assert rs.usage_snapshot()["running"] == {7}
+    assert rs.usage_snapshot()["running"] == set()
+
+
 def test_usage_is_unknown_not_zero_when_redis_is_missing(host, monkeypatch):
     broken = redis.Redis(host="127.0.0.1", port=1, socket_connect_timeout=0.2)
     monkeypatch.setattr(rs, "_sync_client", broken)
