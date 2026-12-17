@@ -400,6 +400,80 @@ def test_confirm_names_the_work_that_would_be_lost(env, client):
     assert client.dispatched == []
 
 
+def _confirm(client, source_id, **body):
+    cuts = [c.model_dump() for c in CUTS]
+    return client.post(
+        f"/api/v1/slicing/documents/{source_id}/confirm",
+        json={"cuts": cuts, **body},
+    )
+
+
+@pytest.mark.unit
+def test_saving_an_unchanged_title_is_not_an_edit(env, client):
+    db, _batch, _body, source = env
+    url = f"/api/v1/triage/documents/{source.id}/title"
+
+    assert client.put(url, json={"title": f" {source.title} "}).status_code == 204
+    db.refresh(source)
+    assert "title" not in (source.extraction_confidence or {})
+
+    assert client.put(url, json={"title": "Klage"}).status_code == 204
+    db.refresh(source)
+    assert source.title == "Klage"
+    assert source.extraction_confidence["title"] == "user_set"
+
+
+@pytest.mark.unit
+def test_parts_are_named_after_an_edited_title(env, client):
+    db, _batch, _body, source = env
+    client.put(f"/api/v1/triage/documents/{source.id}/title", json={"title": "Klage"})
+
+    resp = _confirm(client, source.id)
+
+    assert resp.status_code == 200
+    db.expire_all()
+    parts = [db.get(Document, i) for i in resp.json()["document_ids"]]
+    assert [p.title for p in parts] == [f"Klage – Part {n}" for n in (1, 2, 3)]
+    assert all("title" not in (p.extraction_confidence or {}) for p in parts)
+
+
+@pytest.mark.unit
+def test_edited_fields_can_be_given_up(env, client):
+    db, _batch, _body, source = env
+    source.extraction_confidence = {"sender": "user_set"}
+    db.commit()
+
+    refused = _confirm(client, source.id)
+
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "has_user_edits"
+    assert "edited sender" in refused.json()["detail"]
+    assert client.dispatched == []
+    assert _confirm(client, source.id, discard_edits=True).status_code == 200
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("discard_edits", [False, True])
+def test_other_work_still_refuses_beside_edited_fields(env, client, discard_edits):
+    db, _batch, _body, source = env
+    source.extraction_confidence = {"sender": "user_set"}
+    db.add(
+        DocumentPin(
+            document_id=source.id,
+            user_id=source.owner_id,
+            passage_id="abc123def456",
+        )
+    )
+    db.commit()
+
+    resp = _confirm(client, source.id, discard_edits=discard_edits)
+
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "has_user_data"
+    assert "pins, edited sender" in resp.json()["detail"]
+    assert client.dispatched == []
+
+
 # --- Safety of replacing the source -----------------------------------------
 
 
@@ -456,7 +530,11 @@ def test_edits_and_chats_on_the_source_are_named(env):
     from app.models.database import Conversation
 
     db, _batch, _body, source = env
-    source.extraction_confidence = {"title": "user_set", "case_id": "user_set"}
+    source.extraction_confidence = {
+        "title": "user_set",
+        "case_id": "user_set",
+        "sender": "user_set",
+    }
     db.add(
         Conversation(
             scope_type="document", scope_id=str(source.id), user_id=source.owner_id
@@ -467,7 +545,8 @@ def test_edits_and_chats_on_the_source_are_named(env):
     with pytest.raises(slicing_service.SourceHasUserData) as err:
         slicing_service.confirm_document_slices(db, source, CUTS)
 
-    assert err.value.reasons == ["edited title", "chats"]
+    # The title describes the packet, not the parts: it is no reason to refuse.
+    assert err.value.reasons == ["edited sender", "chats"]
 
 
 @pytest.mark.unit

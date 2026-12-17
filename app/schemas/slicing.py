@@ -68,6 +68,9 @@ class SlicingConfirm(BaseModel):
     cuts: list[SliceCut] = Field(default_factory=list)
     # 1-based pages to drop; they end up in no document. Out-of-range pages are ignored.
     discard: list[int] = Field(default_factory=list)
+    # Split a document although fields edited by hand are lost with it.
+    # A scanned batch has no document yet and ignores this.
+    discard_edits: bool = False
 
 
 class SlicingConfirmed(BaseModel):

@@ -1,4 +1,4 @@
-import { type FormEvent, Fragment, useState } from 'react'
+import { type FormEvent, Fragment, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 
 import type { Schemas } from '../../api/client'
@@ -323,6 +323,8 @@ function Header({
   const setTitle = useSetTitle()
   const toast = useToast()
   const [editing, setEditing] = useState(false)
+  // Set by Escape: removing a focused input can still fire its blur, which must not save.
+  const cancelled = useRef(false)
   const tierTone: Tone =
     review.significance_tier === 'critical'
       ? 'danger'
@@ -340,8 +342,10 @@ function Header({
             onSubmit={(e: FormEvent<HTMLFormElement>) => {
               e.preventDefault()
               // Enter submits and the blur that follows would submit again.
-              if (setTitle.isPending) return
+              if (cancelled.current || setTitle.isPending) return
               const title = String(new FormData(e.currentTarget).get('title'))
+              // Leaving the input unchanged is not an edit.
+              if (title.trim() === review.title.trim()) return setEditing(false)
               setTitle.mutate(
                 { docId: review.id, title },
                 { onSuccess: () => setEditing(false), onError: (e) => toast(e.message, 'error') },
@@ -355,12 +359,23 @@ function Header({
               className={inputClass}
               aria-label="Document title"
               onBlur={(e) => e.currentTarget.form?.requestSubmit()}
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape') return
+                e.preventDefault()
+                // The page's own Escape handler would navigate away.
+                e.stopPropagation()
+                cancelled.current = true
+                setEditing(false)
+              }}
             />
           </form>
         ) : (
           <button
             type="button"
-            onClick={() => setEditing(true)}
+            onClick={() => {
+              cancelled.current = false
+              setEditing(true)
+            }}
             className="text-left font-display text-[14px] font-bold hover:underline"
             title="Rename"
           >

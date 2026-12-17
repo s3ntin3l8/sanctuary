@@ -744,7 +744,11 @@ def set_title(
     doc: Document = Depends(owned_document),
     db: Session = Depends(get_db),
 ):
-    doc.title = body.title.strip()
+    title = body.title.strip()
+    if title == doc.title:
+        # Not an edit: a mark would keep the AI from ever naming the document.
+        return
+    doc.title = title
     doc.extraction_confidence = {
         **(doc.extraction_confidence or {}),
         "title": "user_set",

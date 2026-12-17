@@ -30,6 +30,7 @@ from app.services.slicing_service import (
     SPLIT_SUGGESTION_KEY,
     SlicingFailed,
     SourceHasUserData,
+    SourceHasUserEdits,
     SourceInFlight,
     Unsliceable,
     confirm_document_slices,
@@ -361,9 +362,13 @@ def confirm_document_slicing(
         raise ApiError(409, "not_ready", "The split proposal is not ready yet.")
     batch_id = locked.ingest_batch_id
     try:
-        doc_ids = confirm_document_slices(db, locked, body.cuts, body.discard)
+        doc_ids = confirm_document_slices(
+            db, locked, body.cuts, body.discard, discard_edits=body.discard_edits
+        )
     except SourceInFlight as exc:
         raise ApiError(409, "in_flight", str(exc)) from exc
+    except SourceHasUserEdits as exc:
+        raise ApiError(409, "has_user_edits", str(exc)) from exc
     except SourceHasUserData as exc:
         raise ApiError(409, "has_user_data", str(exc)) from exc
     except SlicingFailed as exc:
