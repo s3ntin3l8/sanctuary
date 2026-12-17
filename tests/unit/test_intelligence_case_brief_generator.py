@@ -410,3 +410,63 @@ def test_compute_parties_third_party_lock_preserves_actual_opposing():
     parties = _compute_parties(docs)
     assert len(parties) == 1
     assert parties[0]["role"] == "opposing"
+
+
+@pytest.mark.unit
+def test_compute_parties_merges_reversed_spellings_without_configuration():
+    docs = [
+        _make_doc(attributed_originator="Erika Beispiel", originator_type="opposing"),
+        _make_doc(attributed_originator="Beispiel Erika", originator_type="opposing"),
+        _make_doc(attributed_originator="Beispiel Erika", originator_type="opposing"),
+    ]
+
+    parties = _compute_parties(docs)
+
+    assert len(parties) == 1
+    assert parties[0]["name"] == "Beispiel Erika"  # most documents
+    assert parties[0]["document_count"] == 3
+
+
+@pytest.mark.unit
+def test_compute_parties_merged_spellings_add_up_role_votes():
+    docs = [
+        _make_doc(attributed_originator="Erika Beispiel", originator_type="opposing"),
+        _make_doc(attributed_originator="Erika Beispiel", originator_type="court"),
+        _make_doc(attributed_originator="Beispiel Erika", originator_type="opposing"),
+        _make_doc(attributed_originator="Beispiel Erika", originator_type="court"),
+        _make_doc(
+            attributed_originator="Beispiel Erika", originator_type="third_party"
+        ),
+    ]
+
+    (party,) = _compute_parties(docs)
+
+    # opposing 2, third_party 1 (court votes are discounted)
+    assert party["role"] == "opposing"
+    assert party["document_count"] == 5
+
+
+@pytest.mark.unit
+def test_compute_parties_configured_spelling_wins_over_most_documents():
+    docs = [
+        _make_doc(attributed_originator="Erika Beispiel", originator_type="opposing"),
+        _make_doc(attributed_originator="Beispiel Erika", originator_type="opposing"),
+        _make_doc(attributed_originator="Beispiel Erika", originator_type="opposing"),
+    ]
+
+    (party,) = _compute_parties(docs, opposing_parties=["Erika Beispiel"])
+
+    assert party["name"] == "Erika Beispiel"
+    assert party["document_count"] == 3
+
+
+@pytest.mark.unit
+def test_compute_parties_keeps_people_sharing_only_a_surname_apart():
+    docs = [
+        _make_doc(attributed_originator="Erika Beispiel", originator_type="opposing"),
+        _make_doc(attributed_originator="Karl Beispiel", originator_type="opposing"),
+    ]
+
+    parties = _compute_parties(docs)
+
+    assert {p["name"] for p in parties} == {"Erika Beispiel", "Karl Beispiel"}

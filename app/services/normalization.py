@@ -13,6 +13,17 @@ from app.models.enums import EntityType
 if TYPE_CHECKING:
     from app.models.database import Case
 
+_LAW_FIRM_INDICATORS = re.compile(
+    r"\b(?:rechtsanw(?:ä|a\u0308|ae|a)lt|\w*kanzlei|partnerschaft|partner\b)",
+    re.IGNORECASE,
+)
+
+
+def looks_like_law_firm(name: str | None) -> bool:
+    """True when a name carries a law-firm word (Rechtsanwälte, Kanzlei, Partner …)."""
+    return bool(name and _LAW_FIRM_INDICATORS.search(name))
+
+
 _HM_PATTERN = re.compile(r"\bh\s*&\s*m\b|\bh\s+and\s+m\b", re.IGNORECASE)
 
 

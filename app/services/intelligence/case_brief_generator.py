@@ -30,6 +30,7 @@ from app.services.intelligence.claim_context import (
 from app.services.intelligence.prompts import CASE_BRIEF_SYSTEM, PROMPT_VERSION
 from app.services.intelligence.reaction_context import format_reactions_for_case
 from app.services.intelligence.schemas import CaseBrief
+from app.services.normalization import party_name_keys
 from app.services.timezone_service import local_date_or, local_date_str
 
 logger = logging.getLogger(__name__)
@@ -86,6 +87,50 @@ def _canonical_name(
     return name
 
 
+def _merge_name_variants(
+    role_counts: dict[str, dict[str, int]], configured: set[str]
+) -> dict[str, dict[str, int]]:
+    """Fold spellings of one name (another token order) into a single entry.
+
+    Names sharing a `party_name_keys` key are the same party: the counts and
+    role votes add up, and the shown spelling is the configured one, else the
+    one with the most documents (first seen on a tie). People who share only a
+    surname have no key in common and stay apart.
+    """
+    names = list(role_counts)
+    parent = {n: n for n in names}
+
+    def find(n: str) -> str:
+        while parent[n] != n:
+            parent[n] = parent[parent[n]]
+            n = parent[n]
+        return n
+
+    owner_of_key: dict[str, str] = {}
+    for n in names:
+        for key in party_name_keys(n):
+            if key in owner_of_key:
+                parent[find(n)] = find(owner_of_key[key])
+            else:
+                owner_of_key[key] = n
+
+    groups: dict[str, list[str]] = defaultdict(list)
+    for n in names:
+        groups[find(n)].append(n)
+
+    merged: dict[str, dict[str, int]] = {}
+    for members in groups.values():
+        shown = next((n for n in members if n in configured), None)
+        if shown is None:
+            shown = max(members, key=lambda n: sum(role_counts[n].values()))
+        votes: dict[str, int] = defaultdict(int)
+        for n in members:
+            for role, count in role_counts[n].items():
+                votes[role] += count
+        merged[shown] = votes
+    return merged
+
+
 def _compute_parties(
     docs: list,
     own_self: str = "",
@@ -118,6 +163,10 @@ def _compute_parties(
         name = _normalize_originator(doc.attributed_originator, raw_names)
         name = _canonical_name(name, own_self, own_parties, opposing_parties)
         role_counts[name][str(doc.originator_type)] += 1
+
+    role_counts = _merge_name_variants(
+        role_counts, {n for n in [own_self, *own_parties, *opposing_parties] if n}
+    )
 
     result: list[dict[str, Any]] = []
     court_role_key = str(OriginatorType.COURT)

@@ -40,6 +40,7 @@ from app.services.intelligence.ai_options import (
 )
 from app.services.intelligence.prompts import PHASE1_METADATA_SYSTEM, fence
 from app.services.intelligence.schemas import Phase1Metadata
+from app.services.normalization import looks_like_law_firm
 
 logger = logging.getLogger(__name__)
 
@@ -68,11 +69,6 @@ def _already_acknowledged(notes: list, acknowledged: list | None) -> bool:
     )
 
 
-_LAW_FIRM_INDICATORS = re.compile(
-    r"\b(?:rechtsanw[äa]lt(?:e|in)?|kanzlei|partnerschaft|partner\b)",
-    re.IGNORECASE,
-)
-
 # Strip Docling-rendered markdown image alt-text that occasionally leaks into
 # the AI-extracted `sender` when the document's first visible token is a red
 # court stamp rendered as ` ![Red stamp of …](…) `. Pure transport-layer
@@ -98,7 +94,7 @@ def _looks_like_court(name: str | None) -> bool:
     """Return False if name looks like a law firm rather than a court."""
     if not name:
         return False
-    return not (_LAW_FIRM_INDICATORS.search(name) and "gericht" not in name.lower())
+    return not (looks_like_law_firm(name) and "gericht" not in name.lower())
 
 
 def get_content_preview(doc: Document, max_chars: int = AI_CONTEXT_CHARS) -> str:
