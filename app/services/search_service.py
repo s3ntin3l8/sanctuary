@@ -18,6 +18,8 @@ from app.repositories.legal_cost import LegalCostRepository
 
 # Largest id the integer primary keys of documents and batches can hold.
 _MAX_ID = 2**31 - 1
+# Upper bound of the semantic neighbours inspected for visible documents.
+_SEMANTIC_MAX_K = 2000
 _NUMBER_RE = re.compile(r"(#?d-|#|ib-)?([0-9]+)")
 
 
@@ -213,13 +215,11 @@ class SearchService:
             return keyword_docs
 
         seen_ids = {d.id for d in keyword_docs}
-        semantic_docs = self.semantic_document_search(
+        semantic_docs = self._visible_semantic_documents(
             query,
-            limit=((limit - len(keyword_docs)) + len(seen_ids))
-            * (1 if visible is None else 4),
+            (limit - len(keyword_docs)) + len(seen_ids),
+            visible,
         )
-        if visible is not None:
-            semantic_docs = [d for d in semantic_docs if visible(d)]
         for doc in semantic_docs:
             if len(keyword_docs) >= limit:
                 break
@@ -228,6 +228,29 @@ class SearchService:
                 seen_ids.add(doc.id)
 
         return keyword_docs
+
+    def _visible_semantic_documents(
+        self,
+        query: str,
+        wanted: int,
+        visible: Callable[[Document], bool] | None,
+    ) -> Sequence[Document]:
+        """Semantic matches the caller may see.
+
+        Hidden documents must not take a slot, so the neighbour list is widened
+        until ``wanted`` visible ones are found or the index has no more
+        candidates (a shorter answer than asked for) or ``_SEMANTIC_MAX_K`` is
+        reached.
+        """
+        if visible is None:
+            return self.semantic_document_search(query, limit=wanted)
+        k = max(wanted, 1) * 4
+        while True:
+            docs = self.semantic_document_search(query, limit=k)
+            found = [d for d in docs if visible(d)]
+            if len(found) >= wanted or len(docs) < k or k >= _SEMANTIC_MAX_K:
+                return found
+            k = min(k * 4, _SEMANTIC_MAX_K)
 
     def _semantic_document_ids(self, query_text: str, k: int = 10) -> list[int]:
         """Return up to k document IDs ranked by vector similarity.

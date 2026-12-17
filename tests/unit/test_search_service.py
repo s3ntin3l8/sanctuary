@@ -172,3 +172,35 @@ def test_search_all_falls_back_to_keyword_only_when_semantic_empty(seeded):
     with patch.object(service, "_semantic_document_ids", return_value=[]):
         result = service.search_all("unterhalt", limit=30)
     assert any("Unterhalts" in d.title for d in result.documents)
+
+
+@pytest.mark.unit
+def test_hidden_semantic_neighbours_do_not_take_the_visible_one_s_slot(seeded):
+    """Hidden documents ranked ahead in the vector search never displace a
+    visible match, however many there are."""
+    service = SearchService(seeded)
+    case = service.db.query(Case).first()
+    batch = service.db.query(IngestBatch).first()
+    docs = [
+        Document(
+            title=f"Fremd {i}",
+            content="nothing in common",
+            ingest_batch_id=batch.id,
+            case_id=case.id,
+        )
+        for i in range(12)
+    ]
+    service.db.add_all(docs)
+    service.db.commit()
+    ranked = [d.id for d in docs]  # the last one is the only visible one
+    visible_id = ranked[-1]
+
+    def fake_ids(_query, k=10):
+        return ranked[:k]
+
+    with patch.object(service, "_semantic_document_ids", side_effect=fake_ids):
+        found = service._visible_semantic_documents(
+            "zzz", 1, lambda d: d.id == visible_id
+        )
+
+    assert [d.id for d in found] == [visible_id]
