@@ -76,6 +76,7 @@ def _run(monkeypatch, tmp_path, ptype, bodies, **call_kwargs):
     monkeypatch.setattr(_ai_call, "DATA_DIR", tmp_path)
     monkeypatch.setattr("app.services.ai_run_index.DATA_DIR", tmp_path, raising=True)
     monkeypatch.setattr(_ai_call, "get_chat_config", lambda _db: _Cfg())
+    monkeypatch.setattr(_ai_call.chat_provider, "reload_from_db", lambda _db: None)
     with (
         patch.object(_ai_call.chat_provider, "get_type", get_type),
         patch.object(_ai_call.chat_provider, "provider", ptype.value),

@@ -538,10 +538,6 @@ def _stream_response(
         ttfb_ms = (
             int((ttfb_perf - start_perf) * 1000) if ttfb_perf is not None else None
         )
-        if stop_reason == "refusal" and stream_error is None:
-            # The caller raises for it below; the index row must say so too.
-            stream_error = "refusal: the provider declined the request"
-
         if stop_reason == "refusal" and not stream_error:
             # HTTP 200, but no answer: the call is an error in the index. The
             # callers still see the (usually empty) text as before.
