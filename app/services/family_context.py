@@ -310,6 +310,22 @@ def _family_proceeding(
     return None
 
 
+def members_in_reach(db: Session, doc: Document) -> list[Document]:
+    """``doc`` and every family member :func:`propagate` may write when called
+    for it: all but those another case holds by their own reference or a
+    person's filing. A caller checks access and case on these before writing."""
+    members = family_members(db, doc)
+    case_id = _family_case(members)
+    if case_id is None:
+        return [doc]
+    reach = {doc.id: doc}
+    for m in members:
+        if case_source(m) in ("own", "user") and m.case_id != case_id:
+            continue
+        reach[m.id] = m
+    return list(reach.values())
+
+
 def propagate(db: Session, doc: Document) -> list[Document]:
     """Spread the family's case and proceeding to the members that lack their own.
 
