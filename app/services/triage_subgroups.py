@@ -352,6 +352,8 @@ def _set_parent(db: Session, doc: Document, parent: Document | None) -> None:
         stale = stale.filter(DocumentRelationship.from_document_id != parent.id)
     stale.delete(synchronize_session=False)
     if parent is not None:
+        # Placed under another cover, it is no longer the cover the user
+        # marked: the mark goes, so moving it out again does not restore it.
         _mark_user_cover(doc, False)
         insert_edge_if_absent(
             db,

@@ -288,6 +288,34 @@ def test_promoting_a_nested_document_keeps_its_children_and_makes_no_cycle(
     }
 
 
+def test_promoting_a_nested_document_with_children_keeps_them(db_session):
+    bundle = Bundle(db_session)
+    bundle.cover("a")
+    bundle.cover("b")
+    extra = Document(
+        title="e",
+        original_filename="e.pdf",
+        owner_id=bundle.docs["a"].owner_id,
+        case_id="_TRIAGE",
+        ingest_batch_id=bundle.id,
+        sub_group_id=bundle.docs["a"].sub_group_id,
+        pipeline_state=PipelineState.COMPLETED,
+        parent_id=bundle.docs["c"].id,
+        role=ENCLOSURE,
+    )
+    db_session.add(extra)
+    db_session.commit()
+    bundle.docs["e"] = extra
+    bundle.edge("c", "e")
+
+    bundle.cover("c")
+
+    state = bundle.state()
+    assert state["c"] == (None, COVER)
+    assert state["e"] == ("c", ENCLOSURE)
+    assert state["b"] == ("c", ENCLOSURE)
+
+
 def test_marking_the_mail_text_and_then_another_cover(db_session):
     bundle = Bundle(db_session)
 
