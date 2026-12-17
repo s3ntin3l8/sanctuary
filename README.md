@@ -155,7 +155,7 @@ make visual-check ROUTES=/triage       # before/after of the routes a change tou
 make screenshots-audit AUDIT=2026-11-frontend-ui-ux   # every route in every form factor, local evidence for an audit
 ```
 
-`make visual-check` renders the merge base (a temporary worktree) and your working tree, diffs them, and reports axe violations, console errors, horizontal overflow and unnamed controls next to the pixel diff. The same check runs on pull requests that touch the UI (advisory; it comments the summary and uploads the report), narrowed to the scenes in the `visual-expect` marker plus a smoke set; without a marker it renders every scene. No check images are committed: the merge base decides every verdict, and the comment shows the changed shots with a link to the full report. A weekly workflow (`visual-refresh.yml`) re-renders the README screenshots and opens a pull request only when an image changed. Needs Docker.
+`make visual-check` renders the merge base (a temporary worktree) and your working tree, diffs them, and reports axe violations, console errors, horizontal overflow and unnamed controls next to the pixel diff. The same check runs on pull requests that touch the UI (advisory; it comments the summary and uploads the report), narrowed to the scenes in the `visual-expect` marker plus a smoke set; without a marker it renders every scene. No check images are committed: the merge base decides every verdict, and the comment shows the changed shots with a link to the full report. A weekly workflow (`visual-refresh.yml`) re-renders the README screenshots and opens a pull request only when an image changed (a writer's `/refresh-screenshots` comment on a PR starts it on demand). Needs Docker.
 
 ## Seed Data
 

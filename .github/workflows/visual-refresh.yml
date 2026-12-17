@@ -3,7 +3,7 @@ name: Visual refresh
 # Weekly: regenerate the README screenshots, loop and landing stills (`make screenshots`) and, only when an image
 # changed by more than the pixel tolerance, open or update one rolling pull request from `bot/refresh-visuals`. The
 # mechanics, the tolerance and the self-approval of the PR's held checks live in the shared workflow in
-# s3ntin3l8/.github (visual-refresh.yml); `workflow_dispatch` runs it on demand.
+# s3ntin3l8/.github (visual-refresh.yml); `workflow_dispatch` or a writer's `/refresh-screenshots` comment on a pull request runs it on demand.
 #
 # `paths` is a git pathspec: `docs/screenshots/*.png` leaves out `case-views.{webm,mp4,jpg}`, the loop the readme
 # profile re-encodes on every run. The shared workflow refuses any changed file that is not a PNG, and a loop is
@@ -16,6 +16,8 @@ on:
   schedule:
     - cron: "47 5 * * 1"
   workflow_dispatch:
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: write
@@ -24,7 +26,10 @@ permissions:
 
 jobs:
   refresh:
-    if: ${{ !github.event.repository.fork }}
+    # A `/refresh-screenshots` comment on a pull request by a repository writer regenerates the refresh PR on demand
+    # (like Dependabot's `@dependabot rebase`). The author_association test only filters noise: the shared workflow
+    # itself refuses a commenter without write access. `issue_comment` runs from the default branch.
+    if: ${{ !github.event.repository.fork && (github.event_name != 'issue_comment' || (github.event.issue.pull_request && startsWith(github.event.comment.body, '/refresh-screenshots') && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))) }}
     uses: s3ntin3l8/.github/.github/workflows/visual-refresh.yml@main
     with:
       python-version: "3.14"
@@ -33,3 +38,4 @@ jobs:
       paths: "docs/screenshots/*.png"
       branch: bot/refresh-visuals
       title: "chore(ui): refresh screenshots"
+      footer: "Out of date? Comment `/refresh-screenshots` on this pull request to regenerate it now (repository writers only)."
