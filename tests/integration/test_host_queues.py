@@ -161,7 +161,9 @@ def _fake_http(tracker: _Tracker):
             new=AsyncMock(return_value={"url": "http://x", "json": {}, "headers": {}}),
         ),
         patch.object(
-            verifier, "_stream", lambda *a, **k: (tracker.request(), ("{}", {}))[1]
+            verifier,
+            "_stream",
+            lambda *a, **k: (tracker.request(), ("{}", {}, "end_turn", None))[1],
         ),
     ):
         yield

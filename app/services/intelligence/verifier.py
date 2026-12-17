@@ -427,10 +427,13 @@ def _system_prompt(groups: tuple[str, ...]) -> str:
 
 def _stream(
     provider: AIProvider, ptype: ProviderType, params: dict
-) -> tuple[str, dict]:
-    """POST the request and collect the streamed answer and token usage."""
+) -> tuple[str, dict, str | None, str | None]:
+    """POST the request and collect the streamed answer, token usage, stop
+    reason and refusal category."""
     response_text = ""
     usage: dict = {}
+    stop_reason: str | None = None
+    refusal_category: str | None = None
     with httpx.Client(
         timeout=httpx.Timeout(connect=10.0, read=AI_READ_TIMEOUT, write=30.0, pool=10.0)
     ) as client:
@@ -450,10 +453,14 @@ def _stream(
                     continue
                 if chunk.get("usage"):
                     usage = {**usage, **chunk["usage"]}
+                if chunk.get("stop_reason"):
+                    stop_reason = str(chunk["stop_reason"])[:40]
+                if chunk.get("refusal_category"):
+                    refusal_category = str(chunk["refusal_category"])
                 if chunk.get("done"):
                     break
                 response_text += chunk.get("response") or ""
-    return response_text, usage
+    return response_text, usage, stop_reason, refusal_category
 
 
 def _gate_for(db: Session, cfg: VerifierConfig) -> tuple[str, str] | None:
@@ -505,6 +512,8 @@ def _call(
     params: dict = {"json": {}}
     text = ""
     usage: dict = {}
+    stop_reason: str | None = None
+    refusal_category: str | None = None
     error: str | None = None
     try:
         # The verifier's host takes its own request limit (shared with the chat
@@ -537,7 +546,11 @@ def _call(
                     },
                 )
             )
-            text, usage = _stream(provider, ptype, params)
+            text, usage, stop_reason, refusal_category = _stream(
+                provider, ptype, params
+            )
+            if stop_reason == "refusal":
+                error = f"refused ({refusal_category or 'unknown'})"
     except Exception as exc:
         error = describe_exception(exc)
         logger.warning("Verifier call %s failed: %s", label, error)
@@ -579,6 +592,10 @@ def _call(
             error=sanitize_error_text(error, 200) if error else None,
             prompt_tokens=usage.get("prompt_tokens"),
             completion_tokens=usage.get("completion_tokens"),
+            stop_reason=stop_reason,
+            cache_read_tokens=usage.get("cache_read_tokens"),
+            cache_write_tokens=usage.get("cache_write_tokens"),
+            refusal_category=refusal_category,
             external=is_external_endpoint(cfg.base_url),
         )
     if error is not None:

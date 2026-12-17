@@ -946,7 +946,12 @@ def test_anthropic_stream_parsing_end_to_end():
         done = done or chunk.get("done", False)
 
     assert (text, thinking, done) == ("OK", "hmm", True)
-    assert usage == {"prompt_tokens": 12, "completion_tokens": 9}
+    assert usage == {
+        "prompt_tokens": 12,
+        "completion_tokens": 9,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+    }
 
 
 @pytest.mark.unit
@@ -1020,3 +1025,14 @@ async def test_probe_health_anthropic_counts_models_with_native_headers():
     }
     assert seen["url"] == "https://api.anthropic.com/v1/models?limit=1000"
     assert seen["headers"]["x-api-key"] == "sk-ant-x"  # pragma: allowlist secret
+
+
+def test_parse_stream_line_openai_cached_tokens():
+    p = AIProvider()
+    line = (
+        'data: {"choices": [], "usage": {"prompt_tokens": 100, '
+        '"prompt_tokens_details": {"cached_tokens": 40}}}'
+    )
+    result = p.parse_stream_line(line, ProviderType.LMSTUDIO)
+    assert result["usage"]["prompt_tokens"] == 100
+    assert result["usage"]["cache_read_tokens"] == 40

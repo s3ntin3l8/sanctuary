@@ -51,6 +51,9 @@ def record_run(
     stop_reason: str | None = None,
     started_at: str | None = None,
     external: bool = False,
+    cache_read_tokens: int | None = None,
+    cache_write_tokens: int | None = None,
+    refusal_category: str | None = None,
 ) -> None:
     """Append one entry to runs.jsonl.
 
@@ -62,11 +65,19 @@ def record_run(
     cross-referencing the chat pipeline uses: pass whichever are known so a
     doc's OCR row joins its chat rows under the same filters.
 
-    ``external`` marks a call whose prompt left this machine (the verifier on a
-    public endpoint), so the egress is visible in the index.
+    ``external`` marks a call whose prompt left this machine: every caller
+    passes ``is_external_endpoint`` of the base URL it called (False for a
+    local engine that makes no request), so the egress is visible in the index.
 
-    ``stop_reason`` is file-only: it is in ``runs.jsonl`` but not part of
-    ``DebugLogRow`` or the Settings -> AI -> Logs page.
+    ``prompt_tokens`` is the whole prompt; ``cache_read_tokens`` and
+    ``cache_write_tokens`` are the part of it served from / written to the
+    provider's prompt cache (None when the provider does not report them).
+    ``refusal_category`` is set when the model refused (``stop_reason``
+    ``refusal``); such a call is logged as ``status="error"``.
+
+    ``stop_reason``, the cache counts and ``refusal_category`` are file-only:
+    they are in ``runs.jsonl`` but not part of ``DebugLogRow`` or the
+    Settings -> AI -> Logs page.
     """
     entry = {
         "ts": started_at or datetime.now(get_user_tz()).isoformat(timespec="seconds"),
@@ -91,6 +102,9 @@ def record_run(
         "watchdog": watchdog,
         "stop_reason": stop_reason,
         "external": external,
+        "cache_read_tokens": cache_read_tokens,
+        "cache_write_tokens": cache_write_tokens,
+        "refusal_category": refusal_category,
     }
     line = json.dumps(entry, ensure_ascii=False) + "\n"
 
