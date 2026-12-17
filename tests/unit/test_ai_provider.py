@@ -946,7 +946,12 @@ def test_anthropic_stream_parsing_end_to_end():
         done = done or chunk.get("done", False)
 
     assert (text, thinking, done) == ("OK", "hmm", True)
-    assert usage == {"prompt_tokens": 12, "completion_tokens": 9}
+    assert usage == {
+        "prompt_tokens": 12,
+        "completion_tokens": 9,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+    }
 
 
 @pytest.mark.unit
