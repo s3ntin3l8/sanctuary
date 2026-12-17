@@ -590,3 +590,26 @@ async def test_embed_resilient_does_not_split_on_auth_errors_or_tiny_chunks():
     with patch.object(emb, "_post_embedding", side_effect=_status_error(400)):
         with pytest.raises(httpx.HTTPStatusError):
             await emb._embed_resilient("a" * 300, object(), "x")
+
+
+@pytest.mark.unit
+def test_knn_chunks_document_filter_excludes_hidden_documents(db_session, sample_case):
+    from app.services.embeddings import knn_chunks
+
+    shown = Document(title="Shown", content="x", case_id=sample_case.id)
+    hidden = Document(title="Hidden", content="x", case_id="_TRIAGE")
+    db_session.add_all([shown, hidden])
+    db_session.flush()
+    vec = [0.1] * AI_EMBED_DIM
+    db_session.add_all(
+        [
+            DocumentChunk(document_id=d.id, chunk_index=0, text="x", embedding=vec)
+            for d in (shown, hidden)
+        ]
+    )
+    db_session.commit()
+
+    everything = {h["document_id"] for h in knn_chunks(db_session, vec, k=50)}
+    assert {shown.id, hidden.id} <= everything
+    hits = knn_chunks(db_session, vec, k=50, document_filter=Document.id == shown.id)
+    assert {h["document_id"] for h in hits} == {shown.id}

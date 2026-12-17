@@ -676,8 +676,8 @@ def test_search_bare_number_leads_with_document_once_then_text(db_session, sampl
     exact = Document(title="Exact", case_id=sample_case.id)
     db_session.add(exact)
     db_session.commit()
-    texty.content = f"see {exact.id}"
-    exact.content = f"own number {exact.id}"
+    texty.content = f"see {exact.id:02d}"
+    exact.content = f"own number {exact.id:02d}"
     db_session.commit()
     body = _search(f"{exact.id:02d}", limit=12)
     ids = [d["id"] for d in body["documents"]]
@@ -783,7 +783,7 @@ def test_search_number_never_reveals_another_users_objects(db_session):
     db_session.commit()
     _as_user(me)
     try:
-        for q in (str(theirs.id), f"d-{theirs.id}", f"ib-{batch.id}", "secret"):
+        for q in (f"{theirs.id:02d}", f"d-{theirs.id}", f"ib-{batch.id}", "secret"):
             body = _search(q)
             assert body["documents"] == [] and body["bundles"] == []
             assert body["total"] == 0
@@ -832,7 +832,7 @@ def test_search_hidden_exact_document_does_not_take_a_slot(db_session):
     db_session.add(theirs)
     db_session.flush()
     mine = Document(
-        title="Mein Brief", content=f"Aktenzeichen {theirs.id}", owner_id=me.id
+        title="Mein Brief", content=f"Aktenzeichen {theirs.id:02d}", owner_id=me.id
     )
     db_session.add(mine)
     db_session.commit()
