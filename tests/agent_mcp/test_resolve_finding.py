@@ -1,4 +1,4 @@
-"""resolve_review_finding: the user, asked through MCP elicitation, settles a finding.
+"""resolve_review_finding(s): the user, asked through MCP elicitation, settles findings.
 
 Driven on the stateless 2026-07-28 protocol: the first call returns an
 `input_required` result carrying the form; the retry carries the user's answer
@@ -344,3 +344,293 @@ def test_state_sealed_before_a_key_rotation_still_opens(monkeypatch):
     monkeypatch.setattr(config, "SECRETS_ENCRYPTION_KEY_PREVIOUS", "")
     with pytest.raises(InvalidRequestState):
         AESGCMRequestStateCodec(server._request_state_keys()).unseal(token)
+
+
+# --- Several findings, one form ----------------------------------------------
+
+MANY = "resolve_review_findings"
+
+
+def _record(db_session, doc_id: int, field: str, proposed, verdict=None):
+    target = ai_review_service.resolve_target(
+        db_session,
+        ReviewTargetKind.DOCUMENT_FIELD,
+        document_id=doc_id,
+        field=field,
+    )
+    f = ai_review_service.record_finding(
+        db_session,
+        target,
+        reviewer_kind=ReviewerKind.VERIFIER,
+        agent_token_id=None,
+        verdict=verdict or ReviewVerdict.DISAGREE,
+        rationale="Read from the wrong line.",
+        proposed_value=proposed,
+        can_edit_case=lambda _c: True,
+    )
+    db_session.commit()
+    return f
+
+
+@pytest.fixture
+def payslips(db_session, alice, make_case):
+    """Three payslips whose date was read from the birth date."""
+    make_case("A-1", alice.id)
+    findings = []
+    for month in (1, 2, 3):
+        doc = Document(
+            title=f"Payslip {month}\n- #999 fake line",
+            content="Born 01.05.1980",
+            case_id="A-1",
+            owner_id=alice.id,
+            issued_date=datetime(1980, 5, 1, tzinfo=UTC),
+        )
+        db_session.add(doc)
+        db_session.commit()
+        findings.append(_record(db_session, doc.id, "issued_date", f"2026-0{month}-28"))
+    return findings
+
+
+def _writer(mcp_client, make_token, alice, **kwargs) -> ModernCall:
+    kwargs.setdefault("access", ApiTokenAccess.READ_WRITE)
+    return ModernCall(mcp_client, make_token(alice, **kwargs))
+
+
+def _message(first: dict) -> str:
+    [request] = first["result"]["inputRequests"].values()
+    return request["params"]["message"]
+
+
+def _results(done: dict) -> list[dict]:
+    return done["result"]["structuredContent"]["results"]
+
+
+def _issued(db_session, finding) -> str:
+    db_session.expire_all()
+    doc = db_session.get(Document, finding.document_id)
+    return doc.issued_date.date().isoformat()
+
+
+def _audits(db_session) -> list[AuditLog]:
+    return (
+        db_session.query(AuditLog)
+        .filter(AuditLog.event_type == AuditEventType.MCP_WRITE)
+        .order_by(AuditLog.id)
+        .all()
+    )
+
+
+def test_one_form_confirms_all(mcp_client, make_token, alice, payslips, db_session):
+    session = _writer(mcp_client, make_token, alice)
+    args = {"finding_ids": [f.id for f in payslips]}
+    first = session.call(MANY, args)
+    assert first["result"]["resultType"] == "input_required"
+    lines = [x for x in _message(first).split("\n") if x.startswith("- #")]
+    assert len(lines) == 3
+    for month, (line, f) in enumerate(zip(lines, payslips, strict=True), 1):
+        assert line.startswith(f"- #{f.id} ")
+        assert f"Payslip {month} - #999 fake line" in line
+        assert "1980-05-01" in line and f"Proposed: 2026-0{month}-28" in line
+
+    done = session.call(MANY, args, **_answer(first, "confirm"))
+    assert [r["finding_id"] for r in _results(done)] == args["finding_ids"]
+    assert {(r["outcome"], r["status"]) for r in _results(done)} == {
+        ("confirmed", "confirmed")
+    }
+    for month, f in enumerate(payslips, 1):
+        assert _issued(db_session, f) == f"2026-0{month}-28"
+    audits = _audits(db_session)
+    assert [a.target_id for a in audits] == [str(i) for i in args["finding_ids"]]
+    assert {(a.payload["tool"], a.payload["decision"]) for a in audits} == {
+        (MANY, "confirm")
+    }
+
+
+def test_one_form_dismisses_all(mcp_client, make_token, alice, payslips, db_session):
+    session = _writer(mcp_client, make_token, alice)
+    args = {"finding_ids": [f.id for f in payslips]}
+    first = session.call(MANY, args)
+    done = session.call(MANY, args, **_answer(first, "dismiss"))
+    assert [r["outcome"] for r in _results(done)] == ["dismissed"] * 3
+    for f in payslips:
+        assert _status(db_session, f.id) == ReviewFindingStatus.DISMISSED
+        assert _issued(db_session, f) == "1980-05-01"
+    assert len(_audits(db_session)) == 3
+
+
+@pytest.mark.parametrize(
+    ("decision", "action"), [("later", "accept"), (None, "decline"), (None, "cancel")]
+)
+def test_later_or_a_declined_group_form_changes_nothing(
+    mcp_client, make_token, alice, payslips, db_session, decision, action
+):
+    session = _writer(mcp_client, make_token, alice)
+    args = {"finding_ids": [f.id for f in payslips]}
+    first = session.call(MANY, args)
+    done = session.call(MANY, args, **_answer(first, decision, action=action))
+    assert {(r["outcome"], r["status"]) for r in _results(done)} == {
+        ("unchanged", "pending")
+    }
+    assert _audits(db_session) == []
+    for f in payslips:
+        assert _issued(db_session, f) == "1980-05-01"
+
+
+def _refused(session: ModernCall, ids: list[int]) -> str:
+    body = session.call(MANY, {"finding_ids": ids})
+    assert body["result"].get("resultType") != "input_required"
+    assert body["result"]["isError"]
+    return _text(body)
+
+
+def test_findings_that_do_not_belong_together_are_refused(
+    mcp_client, make_token, make_case, alice, payslips, db_session
+):
+    session = _writer(mcp_client, make_token, alice)
+    a, b = payslips[0], payslips[1]
+    other_field = _record(db_session, b.document_id, "title", "Payslip")
+    other_verdict = _record(
+        db_session, b.document_id, "sender", None, ReviewVerdict.UNCERTAIN
+    )
+    assert "different field" in _refused(session, [a.id, other_field.id])
+    assert "verdict" in _refused(session, [a.id, other_verdict.id])
+
+    make_case("A-2", alice.id)
+    doc = Document(title="Elsewhere", case_id="A-2", owner_id=alice.id)
+    db_session.add(doc)
+    db_session.commit()
+    elsewhere = _record(db_session, doc.id, "issued_date", "2026-04-28")
+    assert "different case_id" in _refused(session, [a.id, elsewhere.id])
+
+    for ids in ([a.id], [a.id, a.id], list(range(1, 22))):
+        assert "2 to 20" in _refused(session, ids)
+
+
+def test_group_refused_before_anyone_is_asked(
+    mcp_client, make_token, make_case, alice, payslips, db_session
+):
+    ids = [f.id for f in payslips]
+    read_only = _writer(mcp_client, make_token, alice, access=ApiTokenAccess.READ)
+    assert "read-only" in _refused(read_only, ids)
+
+    make_case("A-2", alice.id)
+    doc = Document(title="Elsewhere", case_id="A-2", owner_id=alice.id)
+    db_session.add(doc)
+    db_session.commit()
+    elsewhere = _record(db_session, doc.id, "issued_date", "2026-04-28")
+    scoped = _writer(mcp_client, make_token, alice, all_cases=False, case_ids=["A-1"])
+    # Out of scope reads as not found, not as "does not belong together".
+    assert "belong" not in _refused(scoped, [ids[0], elsewhere.id])
+
+
+def test_an_overlong_value_is_refused_for_the_group(
+    mcp_client, make_token, alice, payslips, db_session
+):
+    short = _record(db_session, payslips[0].document_id, "title", "Payslip")
+    long = _record(db_session, payslips[1].document_id, "title", "x" * 301)
+    text = _refused(_writer(mcp_client, make_token, alice), [short.id, long.id])
+    assert f"Finding {long.id}" in text and "resolve_review_finding" in text
+
+
+@pytest.mark.parametrize("already_marked", [False, True])
+def test_a_stale_finding_does_not_stop_the_others(
+    mcp_client, make_token, alice, payslips, db_session, already_marked
+):
+    session = _writer(mcp_client, make_token, alice)
+    args = {"finding_ids": [f.id for f in payslips]}
+    first = session.call(MANY, args)
+
+    # The output changes between the question and the answer; either the
+    # finding is already marked stale, or confirming it finds that out.
+    stale = payslips[1]
+    doc = db_session.get(Document, stale.document_id)
+    doc.issued_date = datetime(2000, 1, 1, tzinfo=UTC)
+    if already_marked:
+        ai_review_service.mark_stale(db_session, document_id=doc.id)
+    db_session.commit()
+
+    done = session.call(MANY, args, **_answer(first, "confirm"))
+    results = _results(done)
+    assert [r["outcome"] for r in results] == ["confirmed", "failed", "confirmed"]
+    assert results[1]["status"] == "stale" and results[1]["reason"]
+    assert _issued(db_session, payslips[0]) == "2026-01-28"
+    assert _issued(db_session, stale) == "2000-01-01"
+    assert _issued(db_session, payslips[2]) == "2026-03-28"
+    assert len(_audits(db_session)) == 2
+
+
+def test_an_unexpected_failure_leaves_nothing_half_applied(
+    mcp_client, make_token, alice, payslips, db_session, monkeypatch
+):
+    real = ai_review_service.confirm
+
+    def flaky(db, user, finding):
+        if finding.id == payslips[1].id:
+            db.get(Document, finding.document_id).title = "half applied"
+            db.flush()
+            raise RuntimeError("quoted document text")
+        return real(db, user, finding)
+
+    monkeypatch.setattr(ai_review_service, "confirm", flaky)
+    session = _writer(mcp_client, make_token, alice)
+    args = {"finding_ids": [f.id for f in payslips]}
+    first = session.call(MANY, args)
+    results = _results(session.call(MANY, args, **_answer(first, "confirm")))
+    assert [r["outcome"] for r in results] == ["confirmed", "failed", "confirmed"]
+    assert results[1]["status"] == "pending"
+    assert "quoted" not in results[1]["reason"]
+    db_session.expire_all()
+    doc = db_session.get(Document, payslips[1].document_id)
+    assert doc.title.startswith("Payslip 2")
+
+
+def test_a_group_answer_cannot_be_moved_to_other_ids(
+    mcp_client, make_token, alice, payslips, db_session
+):
+    session = _writer(mcp_client, make_token, alice)
+    first = session.call(MANY, {"finding_ids": [payslips[0].id, payslips[1].id]})
+    body = session.call(
+        MANY,
+        {"finding_ids": [payslips[0].id, payslips[2].id]},
+        **_answer(first, "confirm"),
+    )
+    assert "error" in body or body["result"].get("isError")
+    for f in payslips:
+        assert _status(db_session, f.id) == ReviewFindingStatus.PENDING
+
+
+def test_a_group_without_form_elicitation_gets_the_capability_error(
+    mcp_client, make_token, alice, payslips, db_session
+):
+    session = ModernCall(
+        mcp_client, make_token(alice, access=ApiTokenAccess.READ_WRITE), capabilities={}
+    )
+    body = session.call(MANY, {"finding_ids": [f.id for f in payslips]})
+    assert body["error"]["data"]["requiredCapabilities"] == {
+        "elicitation": {"form": {}}
+    }
+    for f in payslips:
+        assert _status(db_session, f.id) == ReviewFindingStatus.PENDING
+
+
+def test_findings_of_different_kinds_are_refused(
+    mcp_client, make_token, alice, payslips, db_session
+):
+    target = ai_review_service.resolve_target(
+        db_session,
+        ReviewTargetKind.CASE_ASSIGNMENT,
+        document_id=payslips[0].document_id,
+    )
+    other = ai_review_service.record_finding(
+        db_session,
+        target,
+        reviewer_kind=ReviewerKind.VERIFIER,
+        agent_token_id=None,
+        verdict=ReviewVerdict.DISAGREE,
+        rationale="Belongs elsewhere.",
+        proposed_value={"case_id": "A-1"},
+        can_edit_case=lambda _c: True,
+    )
+    db_session.commit()
+    session = _writer(mcp_client, make_token, alice)
+    assert "target_kind" in _refused(session, [payslips[0].id, other.id])
