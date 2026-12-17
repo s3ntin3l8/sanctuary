@@ -220,8 +220,8 @@ function SystemStrip({ queue }: { queue: Queue }) {
         )}
         {depth && (
           <span>
-            backlog {depth.interactive} interactive · {depth.ingest} ingest · {depth.ai} ai ·{' '}
-            {depth.maintenance} maint
+            backlog {depth.interactive} interactive · {depth.remote} remote · {depth.ingest} ingest
+            · {depth.ai} ai · {depth.maintenance} maint
           </span>
         )}
         {gate && (

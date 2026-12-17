@@ -364,6 +364,9 @@ class DocumentPipelineStage(Base):
     attempt: Mapped[int | None] = mapped_column(Integer, nullable=True)
     max_attempts: Mapped[int | None] = mapped_column(Integer, nullable=True)
     next_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Last time a task put this claimed (RUNNING, not started) stage back for a
+    # full model host. Never ``started_at``: that means a worker runs the stage.
+    put_back_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # How many times the orphan sweeper reset this stage after it provably blew
     # the Celery time limit. Past a small cap the stage is failed instead of
     # reset, so a poison document can't cycle reset->redispatch forever (#150).

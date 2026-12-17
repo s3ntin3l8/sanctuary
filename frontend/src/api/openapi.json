@@ -593,7 +593,9 @@
             "items": {
               "enum": [
                 "chat",
-                "ocr"
+                "ocr",
+                "embed",
+                "verifier"
               ],
               "type": "string"
             },
@@ -9518,10 +9520,15 @@
           "maintenance": {
             "title": "Maintenance",
             "type": "integer"
+          },
+          "remote": {
+            "title": "Remote",
+            "type": "integer"
           }
         },
         "required": [
           "interactive",
+          "remote",
           "ingest",
           "ai",
           "maintenance"

@@ -51,6 +51,7 @@ _ALLOWED_EXTRA_KEYS = frozenset(
         "attempt",
         "max_attempts",
         "next_at",
+        "put_back_at",
         "orphan_resets",
         "model",
         "provider",
@@ -282,6 +283,7 @@ def stages_dict(doc) -> dict:
                 "attempt": row.attempt,
                 "max_attempts": row.max_attempts,
                 "next_at": _iso(row.next_at),
+                "put_back_at": _iso(row.put_back_at),
             }.items()
             if v is not None
         }
@@ -333,10 +335,39 @@ def mark_started(doc_id: int, stage: PipelineStage, db: Session) -> None:
             "attempt": None,
             "max_attempts": None,
             "next_at": None,
+            "put_back_at": None,
             "reason": None,  # e.g. a RELATIONSHIPS hold that has now been released
         },
         commit=True,  # early commit so the UI flips to RUNNING immediately
     )
+
+
+def touch_dispatch_claim(doc_id: int, stage: PipelineStage, db: Session) -> None:
+    """Date a claimed (RUNNING, not yet started) stage's put-back as of now.
+
+    A task put back for a full host keeps its claim but is not started, and a
+    claim without ``started_at`` has no age: ``recover_orphaned_running_stages``
+    would reset it at once. ``put_back_at`` gives the sweep's min-age gate
+    something to measure; ``started_at`` stays for a worker really running the
+    stage (the queue view and the sweep's activity probe read it). Every
+    put-back stamps again. Only a stage that is still RUNNING and not started.
+    """
+    sk = stage.value
+    assert sk.isidentifier(), f"pipeline_status: invalid stage key {sk!r}"
+    db.execute(
+        text(
+            "UPDATE document_pipeline_stages SET put_back_at = :now "
+            "WHERE document_id = :doc_id AND stage = :stage AND status = :running "
+            "AND started_at IS NULL"
+        ),
+        {
+            "now": now_utc(),
+            "doc_id": doc_id,
+            "stage": sk,
+            "running": StageStatus.RUNNING.value,
+        },
+    )
+    db.commit()
 
 
 def claim_stage_for_dispatch(doc_id: int, stage: PipelineStage, db: Session) -> bool:
@@ -354,7 +385,8 @@ def claim_stage_for_dispatch(doc_id: int, stage: PipelineStage, db: Session) -> 
     assert sk.isidentifier(), f"pipeline_status: invalid stage key {sk!r}"
     result = db.execute(
         text(
-            "UPDATE document_pipeline_stages SET status = :running, started_at = NULL "
+            "UPDATE document_pipeline_stages SET status = :running, started_at = NULL, "
+            "put_back_at = NULL "
             "WHERE document_id = :doc_id AND stage = :stage AND status = :pending"
         ),
         {
@@ -627,6 +659,7 @@ _RESET_SETS: dict = {
     "attempt": None,
     "max_attempts": None,
     "next_at": None,
+    "put_back_at": None,
     "orphan_resets": 0,  # a user/pipeline retry starts the poison-doc count over
     # The row no longer holds the output those produced.
     "model": None,
@@ -1229,7 +1262,9 @@ def recover_orphaned_running_stages(
             # already killed whoever held it; a RETRYING row past its own
             # next_at (+grace) means the scheduled retry dispatch was lost.
             if status == StageStatus.RUNNING.value:
-                started_at = val.get("started_at")
+                # A claimed stage put back for a full host has no started_at;
+                # its put-back date ages it for both checks.
+                started_at = val.get("started_at") or val.get("put_back_at")
                 if started_at:
                     try:
                         stage_cutoff = (
@@ -1262,6 +1297,9 @@ def recover_orphaned_running_stages(
             # recently — they're presumed alive. started_at is stored as an
             # ISO string by stages_dict.
             started_at = val.get("started_at")
+            put_back_at = val.get("put_back_at")
+            if put_back_at and (not started_at or put_back_at > started_at):
+                started_at = put_back_at
             if started_at:
                 try:
                     parsed = ensure_utc(datetime.fromisoformat(started_at))
@@ -1312,6 +1350,7 @@ def recover_orphaned_running_stages(
                 status=StageStatus.PENDING,
                 extra_sets={
                     "started_at": None,
+                    "put_back_at": None,
                     "completed_at": None,
                     "error": None,
                     "attempt": None,

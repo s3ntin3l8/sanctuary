@@ -138,7 +138,7 @@ def test_hosts_in_use_shares_one_row_between_chat_and_ocr(db_session, ai_row):
         return_value="chandra",
     ):
         hosts = ai_config.hosts_in_use(db_session)
-    assert hosts == [{"host": "gpu-box", "roles": ["chat", "ocr"], "limit": 2}]
+    assert hosts == [{"host": "gpu-box", "roles": ["chat", "ocr", "embed"], "limit": 2}]
 
 
 @pytest.mark.unit
@@ -159,7 +159,7 @@ def test_hosts_in_use_separates_different_hosts_and_hides_ocr_for_docling(
     ):
         both = ai_config.hosts_in_use(db_session)
     assert both == [
-        {"host": "chat-box", "roles": ["chat"], "limit": 2},
+        {"host": "chat-box", "roles": ["chat", "embed"], "limit": 2},
         {"host": "ocr-box", "roles": ["ocr"], "limit": 5},
     ]
     with patch(
@@ -196,7 +196,7 @@ def test_ai_worker_runs_the_chat_limit_plus_two_processes(db_session, ai_row):
     )
     ai_config.set_host_limit(db_session, "chat-box", 4)
     ai_config.set_host_limit(db_session, "ocr-box", 3)
-    assert pool_sizes(db_session) == {"ai": 6, "ingest": 3}
+    assert pool_sizes(db_session) == {"ai": 6, "ingest": 5}
 
 
 @pytest.mark.unit
@@ -213,7 +213,7 @@ def test_live_resize_for_limit_four_sets_six_ai_processes(db_session, ai_row):
     with patch("app.tasks.celery_app.celery_app", celery):
         res = apply_pool_sizes(db_session)
     assert res["ai"]["nodes"] == [{"node": "ai@x", "from": 4, "to": 6}]
-    assert res["ingest"]["nodes"] == [{"node": "ingest@x", "from": 2, "to": 4}]
+    assert res["ingest"]["nodes"] == [{"node": "ingest@x", "from": 2, "to": 6}]
     celery.control.pool_grow.assert_any_call(2, destination=["ai@x"])
 
 
@@ -240,7 +240,7 @@ def test_sizes_follow_another_active_endpoint_and_runs_on(db_session, ai_row):
         ocr="a",
     )
     ai_config.set_host_limit(db_session, "box-b", 5)
-    assert pool_sizes(db_session) == {"ai": 7, "ingest": 5}
+    assert pool_sizes(db_session) == {"ai": 7, "ingest": 7}
 
 
 # --- migration -----------------------------------------------------------------

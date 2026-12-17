@@ -31,17 +31,25 @@ takes it right before its HTTP call and gives it back right after, and while
 holding it waits for nothing. A background request may wait for a slot while
 it holds a gate, but every slot is held by a request that is running and will
 end, so the wait ends.
+
+``task_slot(host)`` is the one exception to "only around the request": a task
+on the ``remote`` queue takes a slot once, without waiting, before it starts
+(a full host puts the task back instead of holding a process). While it runs,
+the requests the task makes to that host (``request_slot(host)`` in the same
+context) use that slot instead of taking another, so the task counts once.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import logging
 import threading
 import time
 import uuid
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Generator, Mapping
+from types import MappingProxyType
 from urllib.parse import quote
 
 import redis
@@ -56,6 +64,10 @@ _KEY_PREFIX = "sanctuary:request_slot:"
 # ai_config.DEFAULT_HOST_LIMIT by convention, not import: ai_config imports
 # this module lazily and the default must stay readable without it.
 DEFAULT_HOST_LIMIT = 2
+# Pseudo host counting the ``remote`` tasks that wait for their slot in place
+# (``app.tasks.host_routing``); its limit is published by
+# ``ai_config.publish_host_limits``.
+REMOTE_WAITERS_HOST = "remote-waiters"
 
 # A sentinel lives this long without a heartbeat, which is how long a slot of
 # a killed process stays taken. The heartbeat refreshes it every third of it.
@@ -68,6 +80,11 @@ _DEFAULT_ACQUIRE_TIMEOUT = 30 * 60.0
 _BACKOFF_INITIAL = 0.05
 _BACKOFF_MAX = 2.0
 _BACKOFF_GROWTH = 1.6
+
+# Slots a ``task_slot`` holds in the running context, by host: the sentinel key.
+_held: contextvars.ContextVar[Mapping[str, str]] = contextvars.ContextVar(
+    "request_slot_held", default=MappingProxyType({})
+)
 
 _last_warn_at: float = 0.0
 _WARN_INTERVAL = 60.0
@@ -256,6 +273,33 @@ def _next_backoff(backoff: float) -> float:
 
 
 @contextlib.contextmanager
+def task_slot(host: str) -> Generator[bool]:
+    """Try once to take one of ``host``'s slots for the whole block.
+
+    Yields True when it is held (or Redis cannot be read: no limit then), and
+    ``request_slot(host)`` calls inside the block take no further slot; False
+    when the host is full, with nothing taken and nothing waited for. For a
+    task that must not wait in its process.
+    """
+    hold = _Hold(host, False)
+    try:
+        admitted = hold.try_acquire()
+    except (redis.RedisError, OSError) as exc:
+        _maybe_warn(exc)
+        yield True
+        return
+    if not admitted:
+        yield False
+        return
+    token = _held.set({**_held.get(), host: hold.key})
+    try:
+        yield True
+    finally:
+        _held.reset(token)
+        hold.release()
+
+
+@contextlib.contextmanager
 def request_slot(
     host: str,
     *,
@@ -279,6 +323,10 @@ def request_slot(
     Yields the sentinel key, or ``None`` when Redis is unreachable (the
     request goes ahead without a limit).
     """
+    held = _held.get().get(host)
+    if held is not None:
+        yield held
+        return
     hold = _Hold(host, interactive)
     deadline = time.monotonic() + timeout
     backoff = _BACKOFF_INITIAL
@@ -351,6 +399,10 @@ async def request_slot_async(
     The Redis calls run on a thread so they never block the event loop; the
     slot is given back when the block ends or the task is cancelled.
     """
+    held = _held.get().get(host)
+    if held is not None:
+        yield held
+        return
     hold = _Hold(host, interactive)
     deadline = time.monotonic() + timeout
     backoff = _BACKOFF_INITIAL

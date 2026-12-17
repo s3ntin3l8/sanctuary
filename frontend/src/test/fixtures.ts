@@ -51,7 +51,7 @@ export const emptyQueue: Schemas['QueueView'] = {
       { name: 'ai', up: true, concurrency: 2 },
       { name: 'maintenance', up: true, concurrency: 1 },
     ],
-    queue_depth: { interactive: 0, ingest: 0, ai: 0, maintenance: 0 },
+    queue_depth: { interactive: 0, remote: 0, ingest: 0, ai: 0, maintenance: 0 },
     gpu_gate: { holders: [], waiting: 0 },
   },
 }

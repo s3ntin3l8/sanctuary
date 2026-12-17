@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 _WORKER_CACHE_SECONDS = 30.0
 # Node names are `<queue>@<host>` (see the Makefile / compose worker commands).
 # Not every queue has a worker named after it: `interactive` is served by the
-# ingest and ai workers.
+# ingest and ai workers, `remote` by the ingest worker.
 WORKER_QUEUES = ("ingest", "ai", "maintenance")
 
 _worker_cache: tuple[float, list[dict] | None] | None = None

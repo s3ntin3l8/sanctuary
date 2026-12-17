@@ -427,7 +427,12 @@ async def test_multi_chunk_embed_after_column_resized_to_other_dim(
 
     _resize(new_dim)
     try:
-        cfg = MagicMock(embed_dim=new_dim, embed_model="m")
+        cfg = MagicMock(
+            embed_dim=new_dim,
+            embed_model="m",
+            base_url="http://localhost:11434",
+            host_name="",
+        )
         with (
             patch(
                 "app.services.embeddings.embed_provider.get_embedding_params",

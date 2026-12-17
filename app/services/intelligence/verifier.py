@@ -64,6 +64,7 @@ from app.services import ai_review_service, family_context
 from app.services.ai_config import (
     DOCUMENT_VERIFIER_GROUPS,
     VerifierConfig,
+    config_host_key,
     verifier_for_case,
 )
 from app.services.ai_provider import AIProvider, ProviderType, is_external_endpoint
@@ -72,9 +73,14 @@ from app.services.ai_summary import content_windows
 from app.services.cost_service import has_single_winner
 from app.services.document_review_service import FIELD_SOURCE_MARKS
 from app.services.intelligence import prompts
-from app.services.intelligence._ai_call import _scope_file, _write_block
+from app.services.intelligence._ai_call import (
+    _release_read_transaction,
+    _scope_file,
+    _write_block,
+)
 from app.services.intelligence._json import parse_json_response
 from app.services.intelligence._party_context import format_party_context
+from app.services.request_slots import request_slot
 from app.services.timezone_service import get_user_tz, local_date_str
 
 logger = logging.getLogger(__name__)
@@ -458,22 +464,29 @@ def _call(
     usage: dict = {}
     error: str | None = None
     try:
-        ptype = run_async(provider.get_type())
-        ptype_label = str(ptype)
-        params = run_async(
-            provider.get_generate_params(
-                model=cfg.model,
-                prompt=user_prompt,
-                system_prompt=system_prompt,
-                stream=True,
-                options={
-                    **VERIFIER_OPTIONS,
-                    "_response_schema": VerifierFindings.model_json_schema(),
-                    "_schema_name": "VerifierFindings",
-                },
+        # The verifier's host takes its own request limit (shared with the chat
+        # model when it is the same host); waits in place unless the task
+        # already holds the slot (the `remote` queue). The slot also covers the
+        # provider detection (probe requests to the same host).
+        # (A wait for a slot never sits in the caller's read transaction.)
+        _release_read_transaction(db)
+        with request_slot(config_host_key(cfg), label=label):
+            ptype = run_async(provider.get_type())
+            ptype_label = str(ptype)
+            params = run_async(
+                provider.get_generate_params(
+                    model=cfg.model,
+                    prompt=user_prompt,
+                    system_prompt=system_prompt,
+                    stream=True,
+                    options={
+                        **VERIFIER_OPTIONS,
+                        "_response_schema": VerifierFindings.model_json_schema(),
+                        "_schema_name": "VerifierFindings",
+                    },
+                )
             )
-        )
-        text, usage = _stream(provider, ptype, params)
+            text, usage = _stream(provider, ptype, params)
     except Exception as exc:
         error = describe_exception(exc)
         logger.warning("Verifier call %s failed: %s", label, error)
