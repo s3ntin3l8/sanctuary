@@ -3976,10 +3976,6 @@
             "title": "Cost Count",
             "type": "integer"
           },
-          "db_size_mb": {
-            "title": "Db Size Mb",
-            "type": "number"
-          },
           "doc_count": {
             "title": "Doc Count",
             "type": "integer"
@@ -3989,8 +3985,7 @@
           "doc_count",
           "case_count",
           "claim_count",
-          "cost_count",
-          "db_size_mb"
+          "cost_count"
         ],
         "title": "DataView",
         "type": "object"
@@ -11165,6 +11160,74 @@
           "completed_at"
         ],
         "title": "StageView",
+        "type": "object"
+      },
+      "StorageGroup": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bytes",
+          "files"
+        ],
+        "title": "StorageGroup",
+        "type": "object"
+      },
+      "StorageView": {
+        "description": "What the workspace takes on disk. All sizes are bytes.",
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "database_bytes": {
+            "title": "Database Bytes",
+            "type": "integer"
+          },
+          "documents": {
+            "$ref": "#/components/schemas/StorageGroup"
+          },
+          "free_bytes": {
+            "title": "Free Bytes",
+            "type": "integer"
+          },
+          "mail": {
+            "$ref": "#/components/schemas/StorageGroup"
+          },
+          "other": {
+            "$ref": "#/components/schemas/StorageGroup"
+          },
+          "scans": {
+            "$ref": "#/components/schemas/StorageGroup"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "total_files": {
+            "title": "Total Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "documents",
+          "mail",
+          "scans",
+          "other",
+          "total_bytes",
+          "total_files",
+          "database_bytes",
+          "free_bytes",
+          "complete"
+        ],
+        "title": "StorageView",
         "type": "object"
       },
       "SummaryAction": {
@@ -19277,6 +19340,38 @@
           }
         },
         "summary": "V1 Reset Enrichment",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/data/storage": {
+      "get": {
+        "description": "Its own request: walking the files can be slow and must not hold up the page.",
+        "operationId": "v1_storage_api_v1_settings_data_storage_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "V1 Storage",
         "tags": [
           "settings"
         ]

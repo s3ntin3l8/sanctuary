@@ -178,17 +178,63 @@ test('ai: moving a role to another endpoint refreshes the privacy note', async (
   await waitFor(() => expect(shellCalls()).toBeGreaterThan(before))
 })
 
+const storageView = {
+  documents: { bytes: 1.8 * 1024 ** 3, files: 412 },
+  mail: { bytes: 3 * 1024 ** 2, files: 1 },
+  scans: { bytes: 2048, files: 2 },
+  other: { bytes: 0, files: 0 },
+  total_bytes: 1.9 * 1024 ** 3,
+  total_files: 415,
+  database_bytes: 84 * 1024 ** 2,
+  free_bytes: 120 * 1024 ** 3,
+  complete: true,
+}
+const dataView = { doc_count: 148, case_count: 12, claim_count: 63, cost_count: 27 }
+
+test('data: the storage card shows each group, the total and the free space', async () => {
+  stubApi({
+    'GET /api/v1/settings/data': { body: dataView },
+    'GET /api/v1/settings/data/storage': { body: storageView },
+  })
+  renderAt('/settings/data', <DataPage />)
+  const row = async (label: string) =>
+    (await screen.findByText(label, { selector: 'dt' })).parentElement
+  expect(await row('Documents')).toHaveTextContent('1.8 GB · 412 files')
+  expect(await row('Mail')).toHaveTextContent('3.0 MB · 1 file')
+  expect(await row('Scans')).toHaveTextContent('2 KB · 2 files')
+  expect(await row('Other')).toHaveTextContent('0 KB · 0 files')
+  expect(await row('Database')).toHaveTextContent('84.0 MB')
+  expect(await row('Total of files')).toHaveTextContent('1.9 GB · 415 files')
+  expect(await row('Free on disk')).toHaveTextContent('120.0 GB')
+  expect(screen.queryByText(/incomplete/)).not.toBeInTheDocument()
+})
+
+test('data: the storage card says when the figures are incomplete', async () => {
+  stubApi({
+    'GET /api/v1/settings/data': { body: dataView },
+    'GET /api/v1/settings/data/storage': { body: { ...storageView, complete: false } },
+  })
+  renderAt('/settings/data', <DataPage />)
+  expect(await screen.findByText(/figures are incomplete/)).toBeVisible()
+})
+
+test('data: a failed storage request leaves the rest of the page usable', async () => {
+  stubApi({
+    'GET /api/v1/settings/data': { body: dataView },
+    'GET /api/v1/settings/data/storage': {
+      status: 500,
+      body: { detail: 'Disk not available', code: 'error' },
+    },
+  })
+  renderAt('/settings/data', <DataPage />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Disk not available')
+  expect(screen.getByText('148')).toBeVisible()
+})
+
 test('data: clearing the workspace needs a confirmation and reports the result', async () => {
   const fetch = stubApi({
-    'GET /api/v1/settings/data': {
-      body: {
-        doc_count: 148,
-        case_count: 12,
-        claim_count: 63,
-        cost_count: 27,
-        db_size_mb: 84,
-      },
-    },
+    'GET /api/v1/settings/data': { body: dataView },
+    'GET /api/v1/settings/data/storage': { body: storageView },
     'POST /api/v1/settings/data/clear-all-data': {
       body: { message: 'Cleared 300 database rows; 12 disk artifacts removed.' },
     },
@@ -201,6 +247,12 @@ test('data: clearing the workspace needs a confirmation and reports the result',
   expect(fetch.mock.calls.some(([r]) => r.method === 'POST')).toBe(false)
   await user.click(within(dialog).getByRole('button', { name: 'Clear workspace' }))
   expect(await screen.findByRole('status')).toHaveTextContent('Cleared 300 database rows')
+  // The storage card reloads.
+  await waitFor(() =>
+    expect(fetch.mock.calls.filter(([r]) => r.url.endsWith('/settings/data/storage'))).toHaveLength(
+      2,
+    ),
+  )
 })
 
 test('admin: creates a user and never offers self-destructive actions on yourself', async () => {

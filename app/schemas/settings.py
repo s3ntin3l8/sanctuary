@@ -6,7 +6,7 @@ import re
 from datetime import UTC, date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import UserRole
 from app.services.ingestion.gmail import LABEL_FORBIDDEN
@@ -350,7 +350,27 @@ class DataView(BaseModel):
     case_count: int
     claim_count: int
     cost_count: int
-    db_size_mb: float
+
+
+class StorageGroup(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    bytes: int
+    files: int
+
+
+class StorageView(BaseModel):
+    """What the workspace takes on disk. All sizes are bytes."""
+
+    documents: StorageGroup
+    mail: StorageGroup
+    scans: StorageGroup
+    other: StorageGroup
+    total_bytes: int  # the files only, without the database
+    total_files: int
+    database_bytes: int
+    free_bytes: int  # on the disk that holds DATA_DIR
+    complete: bool  # False when a folder or file could not be read
 
 
 class MaintenanceResult(BaseModel):

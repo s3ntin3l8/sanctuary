@@ -2582,6 +2582,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/data/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * V1 Storage
+         * @description Its own request: walking the files can be slow and must not hold up the page.
+         */
+        get: operations["v1_storage_api_v1_settings_data_storage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/gmail": {
         parameters: {
             query?: never;
@@ -4681,8 +4701,6 @@ export interface components {
             claim_count: number;
             /** Cost Count */
             cost_count: number;
-            /** Db Size Mb */
-            db_size_mb: number;
             /** Doc Count */
             doc_count: number;
         };
@@ -6902,6 +6920,33 @@ export interface components {
             /** Reason */
             reason?: string | null;
             status: components["schemas"]["StageStatus"] | null;
+        };
+        /** StorageGroup */
+        StorageGroup: {
+            /** Bytes */
+            bytes: number;
+            /** Files */
+            files: number;
+        };
+        /**
+         * StorageView
+         * @description What the workspace takes on disk. All sizes are bytes.
+         */
+        StorageView: {
+            /** Complete */
+            complete: boolean;
+            /** Database Bytes */
+            database_bytes: number;
+            documents: components["schemas"]["StorageGroup"];
+            /** Free Bytes */
+            free_bytes: number;
+            mail: components["schemas"]["StorageGroup"];
+            other: components["schemas"]["StorageGroup"];
+            scans: components["schemas"]["StorageGroup"];
+            /** Total Bytes */
+            total_bytes: number;
+            /** Total Files */
+            total_files: number;
         };
         /** SummaryAction */
         SummaryAction: {
@@ -12146,6 +12191,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MaintenanceResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    v1_storage_api_v1_settings_data_storage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageView"];
                 };
             };
             /** @description Error */

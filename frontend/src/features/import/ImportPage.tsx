@@ -10,7 +10,7 @@ import {
 } from '../../api/gmailImport'
 import type { Schemas } from '../../api/client'
 import { useGmail } from '../../api/settings'
-import { pluralize } from '../../format'
+import { formatBytes, pluralize } from '../../format'
 import { formatIsoDate } from '../../time'
 import { Alert } from '../../ui/Alert'
 import { Button, buttonClass } from '../../ui/Button'
@@ -38,11 +38,6 @@ import { NewMailBanner } from './NewMailBanner'
 
 /** GmailImportRequest.gmail_ids accepts at most this many ids. */
 const MAX_SELECTED = 500
-
-function formatSize(bytes: number) {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
 
 /** Index the lawyer's mailbox, browse it by case reference, import the history oldest first. */
 export function ImportPage() {
@@ -193,7 +188,7 @@ export function ImportPage() {
           {index.indexed_count} messages indexed
           {index.last_indexed_at && ` · refreshed ${formatIsoDate(index.last_indexed_at)}`}
           {index.cached_count > 0 &&
-            ` · ${index.cached_count} cached (${formatSize(index.cached_bytes)})`}
+            ` · ${index.cached_count} cached (${formatBytes(index.cached_bytes)})`}
         </p>
         {index.indexed_count > 0 && (
           <div className="space-y-1">
