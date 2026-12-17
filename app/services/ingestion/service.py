@@ -541,6 +541,8 @@ def process_uploaded_document(doc: Document, db: Session):
         # The name the split gave the part; a title the user set since stays.
         if (doc.extraction_confidence or {}).get("title") != "user_set":
             doc.title = slice_title
+    elif (doc.extraction_confidence or {}).get("title") == "user_set":
+        pass  # a title the user set stays
     elif h1_text and len(h1_text) < 100 and _h1_looks_clean(h1_text):
         doc.title = h1_text
     elif not doc.title:

@@ -1035,7 +1035,10 @@ def _summarize_document_sync(doc_id: int, db: Session) -> Document | None:
         # A title the user set on the part since the split stays.
         if (doc.extraction_confidence or {}).get("title") != "user_set":
             doc.title = slice_title
-    elif doc.original_filename:
+    elif (
+        doc.original_filename
+        and (doc.extraction_confidence or {}).get("title") != "user_set"
+    ):
         from app.services.ingestion.service import extract_clean_title
 
         doc.title = extract_clean_title(doc.original_filename, doc.content)

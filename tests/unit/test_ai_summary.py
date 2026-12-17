@@ -58,6 +58,20 @@ def test_summarize_keeps_a_title_the_user_gave_a_split_part(
 
 
 @pytest.mark.unit
+def test_summarize_keeps_a_user_set_title_on_any_document(db_session, sample_document):
+    sample_document.original_filename = "packet.pdf"
+    sample_document.title = "Klageschrift"
+    sample_document.extraction_confidence = {"title": "user_set"}
+    db_session.commit()
+    with patch("app.services.ai_summary.generate_summary_sync") as mock_gen:
+        mock_gen.return_value = {}
+
+        updated_doc = _summarize_document_sync(sample_document.id, db_session)
+
+    assert updated_doc.title == "Klageschrift"
+
+
+@pytest.mark.unit
 def test_summarize_document_sync_failure(db_session, sample_document):
     with patch("app.services.ai_summary.generate_summary_sync") as mock_gen:
         mock_gen.side_effect = Exception("Ollama Error")
