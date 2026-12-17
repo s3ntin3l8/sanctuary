@@ -39,7 +39,7 @@ _SPLIT_RETRY_MIN_CHARS = 400
 # yields k distinct documents.
 _CHUNK_RETRIEVAL_OVERSAMPLE = 5
 
-from app.services.ai_provider import embed_provider
+from app.services.ai_provider import embed_provider, is_external_endpoint
 
 
 def _split_text(text: str, limit: int) -> list[str]:
@@ -263,6 +263,7 @@ async def generate_embedding(doc_id: int):
                 response_len=resp_len,
                 status=run_status,
                 error=run_error[:200] if run_error else None,
+                external=is_external_endpoint(cfg.base_url),
             )
         db.close()
 

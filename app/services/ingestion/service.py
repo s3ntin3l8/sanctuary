@@ -427,7 +427,10 @@ def _record_ocr_run(
     """
     if not conversion_metadata:
         return
+    from app.services.ai_provider import is_external_endpoint
     from app.services.ai_run_index import record_run
+
+    external = is_external_endpoint(conversion_metadata.get("ocr_base_url") or "")
 
     if conversion_metadata.get("extractor") == "chandra-ocr-2":
         record_run(
@@ -442,6 +445,7 @@ def _record_ocr_run(
             duration_ms=int(conversion_metadata.get("extraction_seconds", 0) * 1000),
             response_len=len(markdown_content or ""),
             status="ok",
+            external=external,
         )
     elif conversion_metadata.get("chandra_ocr_error"):
         record_run(
@@ -458,6 +462,9 @@ def _record_ocr_run(
             duration_ms=0,
             status="error",
             error=conversion_metadata["chandra_ocr_error"][:200],
+            external=is_external_endpoint(
+                conversion_metadata.get("chandra_ocr_base_url") or ""
+            ),
         )
 
 

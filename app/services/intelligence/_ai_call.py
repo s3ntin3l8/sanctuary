@@ -18,7 +18,11 @@ from app.core.safe_error import describe_exception, sanitize_error_text
 from app.services import ai_debug_store
 from app.services.ai_config import get_chat_config
 from app.services.ai_inflight import track_ai_call
-from app.services.ai_provider import AiStreamError, chat_provider
+from app.services.ai_provider import (
+    AiStreamError,
+    chat_provider,
+    is_external_endpoint,
+)
 from app.services.ai_run_index import record_run
 from app.services.intelligence import ai_provenance
 from app.services.intelligence._json import is_effectively_empty, parse_json_response
@@ -354,6 +358,7 @@ def _stream_response(
     final_usage: dict | None = None
     stream_error: str | None = None
     stop_reason: str | None = None
+    refusal_category: str | None = None
     _drain_mode = False
     _drain_deadline: float | None = None
     # When the watchdog fires, this records WHICH watchdog ("think_drain" or
@@ -426,6 +431,8 @@ def _stream_response(
                             # on the final chunk.
                             if chunk.get("stop_reason"):
                                 stop_reason = str(chunk["stop_reason"])[:40]
+                            if chunk.get("refusal_category"):
+                                refusal_category = str(chunk["refusal_category"])
 
                             if chunk.get("done"):
                                 break
@@ -524,11 +531,20 @@ def _stream_response(
             int((ttfb_perf - start_perf) * 1000) if ttfb_perf is not None else None
         )
 
+        if stop_reason == "refusal" and not stream_error:
+            # HTTP 200, but no answer: the call is an error in the index. The
+            # callers still see the (usually empty) text as before.
+            stream_error = f"refused ({refusal_category or 'unknown'})"
+
         prompt_tokens = None
         completion_tokens = None
         reasoning_tokens = None
+        cache_read_tokens = None
+        cache_write_tokens = None
         if final_usage:
             prompt_tokens = final_usage.get("prompt_tokens")
+            cache_read_tokens = final_usage.get("cache_read_tokens")
+            cache_write_tokens = final_usage.get("cache_write_tokens")
             completion_tokens = final_usage.get("completion_tokens")
             # OpenAI / LiteLLM specific detail field
             details = final_usage.get("completion_tokens_details") or {}
@@ -585,6 +601,10 @@ def _stream_response(
             # held a usable schema-constrained answer (channel promotion).
             watchdog=watchdog_event,
             stop_reason=stop_reason,
+            cache_read_tokens=cache_read_tokens,
+            cache_write_tokens=cache_write_tokens,
+            refusal_category=refusal_category,
+            external=is_external_endpoint(params["url"]),
         )
 
     return full_response, full_thinking, stop_reason in _CUT_OFF_STOP_REASONS

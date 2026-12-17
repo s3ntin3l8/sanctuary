@@ -23,6 +23,7 @@ from app.services.ai_config import config_host_key, get_chat_config
 from app.services.ai_provider import (
     ProviderType,
     chat_provider,
+    is_external_endpoint,
     with_interactive_priority,
 )
 from app.services.ai_run_index import record_run
@@ -799,6 +800,7 @@ def _propose_cuts(
             response_len=len(ai_results),
             status="error" if slice_error else "ok",
             error=slice_error[:200] if slice_error else None,
+            external=is_external_endpoint(chat_cfg.base_url),
         )
 
     # Combine heuristic + AI into proposed_cuts
@@ -844,6 +846,7 @@ def _propose_cuts(
             response_len=len(outline.get("parts") or []),
             status="error" if outline_error else "ok",
             error=outline_error[:200] if outline_error else None,
+            external=is_external_endpoint(chat_cfg.base_url),
         )
         proposed_cuts = _apply_outline(
             proposed_cuts, parts, outline, frozenset(marker_pages)

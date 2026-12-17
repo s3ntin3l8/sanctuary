@@ -716,24 +716,41 @@ class AIProvider:
             }
         if kind == "message_start":
             usage = (ev.get("message") or {}).get("usage") or {}
+            # `input_tokens` leaves the cached tokens out; the whole prompt is
+            # the three counts together.
+            fresh = usage.get("input_tokens") or 0
+            cache_read = usage.get("cache_read_input_tokens") or 0
+            cache_write = usage.get("cache_creation_input_tokens") or 0
             return {
                 "response": "",
                 "thinking": "",
                 "done": False,
                 "usage": {
-                    "prompt_tokens": usage.get("input_tokens", 0),
+                    "prompt_tokens": fresh + cache_read + cache_write,
                     "completion_tokens": usage.get("output_tokens", 0),
+                    "cache_read_tokens": cache_read,
+                    "cache_write_tokens": cache_write,
                 },
             }
         if kind == "message_delta":
             usage = ev.get("usage") or {}
-            return {
+            delta = ev.get("delta") or {}
+            stop_reason = delta.get("stop_reason")
+            result = {
                 "response": "",
                 "thinking": "",
                 "done": False,
                 "usage": {"completion_tokens": usage.get("output_tokens", 0)},
-                "stop_reason": (ev.get("delta") or {}).get("stop_reason"),
+                "stop_reason": stop_reason,
             }
+            if stop_reason == "refusal":
+                details = delta.get("stop_details") or ev.get("stop_details") or {}
+                category = (
+                    details.get("category") if isinstance(details, dict) else None
+                )
+                if category:
+                    result["refusal_category"] = str(category)[:40]
+            return result
         if kind == "message_stop":
             return {"done": True}
         if kind == "error":
@@ -794,6 +811,13 @@ class AIProvider:
                     raise AiStreamError(_stream_error_text(chunk["error"]))
                 # OpenAI-compatible token usage (usually in final chunk)
                 usage = chunk.get("usage")
+                if isinstance(usage, dict):
+                    cached = (usage.get("prompt_tokens_details") or {}).get(
+                        "cached_tokens"
+                    )
+                    if cached is not None:
+                        # `prompt_tokens` already is the whole prompt here.
+                        usage = {**usage, "cache_read_tokens": cached}
 
                 choices = chunk.get("choices", [])
                 if not choices:

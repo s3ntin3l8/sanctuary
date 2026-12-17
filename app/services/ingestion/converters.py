@@ -948,6 +948,7 @@ def convert_file(file_path: str, *, engine: str = "docling") -> dict:
             chandra_failure = {
                 "error": str(exc),
                 "model": ocr_cfg.ocr_model if ocr_cfg else None,
+                "base_url": ocr_cfg.base_url if ocr_cfg else None,
             }
         except SoftTimeLimitExceeded:
             # An Exception subclass — must come before the generic branch
@@ -971,6 +972,7 @@ def convert_file(file_path: str, *, engine: str = "docling") -> dict:
             chandra_failure = {
                 "error": str(exc),
                 "model": ocr_cfg.ocr_model if ocr_cfg else None,
+                "base_url": ocr_cfg.base_url if ocr_cfg else None,
             }
 
     result = _convert_document(file_path)
@@ -979,6 +981,7 @@ def convert_file(file_path: str, *, engine: str = "docling") -> dict:
         result.setdefault("metadata", {})
         result["metadata"]["chandra_ocr_error"] = chandra_failure["error"]
         result["metadata"]["chandra_ocr_model"] = chandra_failure["model"]
+        result["metadata"]["chandra_ocr_base_url"] = chandra_failure["base_url"]
 
     return result
 
