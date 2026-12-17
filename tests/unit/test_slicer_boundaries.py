@@ -1,11 +1,18 @@
 """Slicer boundary signals and the every-boundary AI judgment."""
 
 import asyncio
+import contextlib
 
 import pytest
 
 from app.services.ingestion import slicer
 from app.services.ingestion.slicer import _Boundary, _boundary_signals
+
+
+@contextlib.asynccontextmanager
+async def _no_slot(*_a, **_k):
+    """No Redis in unit tests: the request slot is not under test here."""
+    yield None
 
 
 def test_page_reset_matches_seite_n_von_m():
@@ -90,6 +97,8 @@ async def test_judgment_is_schema_constrained_so_a_reasoning_model_cannot_stall(
     sent = {}
 
     class FakeProvider:
+        host = "gpu-box"
+
         async def get_generate_params(self, **kwargs):
             sent.update(kwargs)
             return {"url": "http://x", "json": {}, "headers": {}}
@@ -112,6 +121,7 @@ async def test_judgment_is_schema_constrained_so_a_reasoning_model_cannot_stall(
             return FakeResponse()
 
     monkeypatch.setattr(slicer, "chat_provider", FakeProvider())
+    monkeypatch.setattr(slicer, "request_slot_async", _no_slot)
 
     result = await slicer._ai_cut_judgment(_Boundary(2, "t", "h"), "m", FakeClient())
 
@@ -127,6 +137,8 @@ async def test_judgment_is_schema_constrained_so_a_reasoning_model_cannot_stall(
 @pytest.mark.asyncio
 async def test_slicer_reads_text_blocks_of_an_anthropic_message(monkeypatch):
     class FakeProvider:
+        host = "gpu-box"
+
         async def get_generate_params(self, **kwargs):
             return {"url": "http://x", "json": {}, "headers": {}}
 
@@ -154,6 +166,7 @@ async def test_slicer_reads_text_blocks_of_an_anthropic_message(monkeypatch):
             return FakeResponse()
 
     monkeypatch.setattr(slicer, "chat_provider", FakeProvider())
+    monkeypatch.setattr(slicer, "request_slot_async", _no_slot)
 
     result = await slicer._ai_cut_judgment(_Boundary(2, "t", "h"), "m", FakeClient())
 

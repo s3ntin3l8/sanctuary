@@ -64,9 +64,9 @@ class _FakeLockClient:
 @pytest.fixture(autouse=True)
 def _reset_lock_singletons():
     """gmail_sync caches the lock client and registered release script as
-    module globals (same pattern as ocr_slots.py/model_gate.py) — reset
+    module globals (same pattern as request_slots.py/model_gate.py) — reset
     between tests so a fake client from one test isn't reused by another
-    (see tests/unit/test_ocr_slots.py for the established convention)."""
+    (see tests/integration/test_request_slots.py for the established convention)."""
     gmail_sync._lock_client = None
     gmail_sync._release_script = None
     yield

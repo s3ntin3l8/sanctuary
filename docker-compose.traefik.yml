@@ -111,8 +111,8 @@ services:
         condition: service_healthy
 
   # Two-queue split (see app/tasks/celery_app.py): heavy Docling/OCR is pinned to
-  # `ingest` (concurrency UI-controlled, default 4 — see get_ocr_concurrency /
-  # app/services/ocr_slots.py for the matching per-page semaphore); LLM/
+  # `ingest` (concurrency UI-controlled: the OCR host's request limit, see
+  # app/services/worker_control.py and app/services/request_slots.py); LLM/
   # embeddings/light I/O run on `ai`.
   # --max-tasks-per-child recycles pool children to cap RSS creep (Docling/torch);
   # --without-{gossip,mingle,heartbeat} trims chatter for this small static cluster.

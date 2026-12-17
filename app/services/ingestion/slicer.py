@@ -27,6 +27,7 @@ from app.services.intelligence._court_identity import court_name_offset
 from app.services.intelligence.prompts import SLICING_CUT_SYSTEM, SLICING_OUTLINE_SYSTEM
 from app.services.intelligence.schemas import CutJudgment, SliceOutline
 from app.services.model_gate import model_gate
+from app.services.request_slots import request_slot_async
 from app.services.slicing_service import SPLIT_SUGGESTION_KEY, suggested_cuts
 
 logger = logging.getLogger(__name__)
@@ -354,9 +355,11 @@ async def _chat_json(
         },
     )
     ptype = await chat_provider.get_type()
-    resp = await client.post(
-        params["url"], json=params["json"], headers=params["headers"]
-    )
+    # A person waits for the review: counted against the host's limit, never queued.
+    async with request_slot_async(chat_provider.host, interactive=True, label="slice"):
+        resp = await client.post(
+            params["url"], json=params["json"], headers=params["headers"]
+        )
     resp.raise_for_status()
     data = resp.json()
 

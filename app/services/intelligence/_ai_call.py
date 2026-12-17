@@ -28,6 +28,7 @@ from app.services.intelligence.prompts import (
     PROMPT_VERSION,
 )
 from app.services.model_gate import model_gate
+from app.services.request_slots import request_slot
 from app.services.timezone_service import get_user_tz
 
 logger = logging.getLogger(__name__)
@@ -309,6 +310,22 @@ def _resolve_run_ids(
     return doc_id, batch_id, case_id
 
 
+def _release_read_transaction(db) -> None:
+    """End the caller's transaction when it only read, so a background
+    request that waits for a host slot (up to 30 minutes) never sits idle in
+    a transaction holding a connection.
+
+    A session with unflushed changes is left alone (a rollback would drop
+    them); the callers write after the call, never before it. Caveat: a
+    change already flushed (``add`` + ``flush``) is no longer visible here and
+    would be rolled back, so a caller must not flush before the call. Objects loaded
+    earlier are expired and reload on their next access.
+    """
+    if not db.in_transaction() or db.new or db.dirty or db.deleted:
+        return
+    db.rollback()
+
+
 def _stream_response(
     *,
     params: dict,
@@ -367,11 +384,17 @@ def _stream_response(
         # the loaded qwen and run in parallel up to the worker concurrency.
         with model_gate("qwen", label=debug_label):
             with track_ai_call(debug_label):
-                with httpx.Client(
-                    timeout=httpx.Timeout(
-                        connect=5.0, read=AI_READ_TIMEOUT, write=30.0, pool=10.0
-                    )
-                ) as client:
+                # The chat host's request limit, taken inside the gate and
+                # held only for the HTTP request (a background call waits
+                # here until a request of the host ends).
+                with (
+                    request_slot(chat_provider.host, label=debug_label),
+                    httpx.Client(
+                        timeout=httpx.Timeout(
+                            connect=5.0, read=AI_READ_TIMEOUT, write=30.0, pool=10.0
+                        )
+                    ) as client,
+                ):
                     with client.stream(
                         "POST",
                         params["url"],
@@ -750,6 +773,9 @@ def call_json_ai(
             capture = get_ai_debug_capture(_cfg_db)
         finally:
             _cfg_db.close()
+
+    if db is not None:
+        _release_read_transaction(db)
 
     resolved_model = model or cfg.summary_model
     ptype = run_async(chat_provider.get_type())

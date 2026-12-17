@@ -7,7 +7,7 @@ stop reason's whole path is covered: parser → ``_stream_response`` →
 
 import contextlib
 import json
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy import text
@@ -102,7 +102,7 @@ def run_call(monkeypatch, tmp_path):
             debug_label="doc_7_enricher",
             schema=DocumentEnrichment,
             model="test-model",
-            db=object(),
+            db=MagicMock(),
             two_pass=two_pass,
             **kwargs,
         )

@@ -293,15 +293,13 @@ export function useSetVerifier() {
   })
 }
 
-export const useSetConcurrency = (kind: 'worker' | 'ocr') =>
-  useMutation<S['ConcurrencyResult'], ApiError, S['ConcurrencyUpdate']>({
-    mutationFn: (body) =>
-      unwrap(
-        kind === 'worker'
-          ? api.PUT('/api/v1/settings/ai/worker-concurrency', { body })
-          : api.PUT('/api/v1/settings/ai/ocr-concurrency', { body }),
-      ),
+export function useSetHostLimit() {
+  const invalidate = useAiInvalidate()
+  return useMutation<S['HostLimitResult'], ApiError, S['HostLimitUpdate']>({
+    mutationFn: (body) => unwrap(api.PUT('/api/v1/settings/ai/hosts', { body })),
+    onSuccess: invalidate,
   })
+}
 export const useSetDebugCapture = () =>
   useMutation<S['DebugCaptureUpdate'], ApiError, S['DebugCaptureUpdate']>({
     mutationFn: (body) => unwrap(api.PUT('/api/v1/settings/ai/debug-capture', { body })),

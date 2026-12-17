@@ -31,7 +31,7 @@ def test_convert_file_chandra_passes_ocr_concurrency_as_max_workers():
             return_value=MagicMock(ocr_model="chandra-ocr-2"),
         ),
         patch(
-            "app.services.user_settings_service.get_ocr_concurrency",
+            "app.services.ai_config.ocr_host_limit",
             return_value=6,
         ) as get_conc,
         patch(
@@ -50,9 +50,9 @@ def test_convert_file_chandra_passes_ocr_concurrency_as_max_workers():
 
 
 @pytest.mark.unit
-def test_convert_file_docling_engine_never_touches_ocr_concurrency():
-    """Non-Chandra engine must not import/call get_ocr_concurrency at all."""
-    with patch("app.services.user_settings_service.get_ocr_concurrency") as get_conc:
+def test_convert_file_docling_engine_never_touches_ocr_host_limit():
+    """Non-Chandra engine must not import/call ocr_host_limit at all."""
+    with patch("app.services.ai_config.ocr_host_limit") as get_conc:
         with patch(
             "app.services.ingestion.converters._convert_document",
             return_value={"content": "x", "metadata": {"pages": 1}, "chunks": []},
@@ -74,7 +74,7 @@ def test_convert_file_chandra_gate_timeout_propagates_instead_of_falling_back():
             return_value=MagicMock(ocr_model="chandra-ocr-2"),
         ),
         patch(
-            "app.services.user_settings_service.get_ocr_concurrency",
+            "app.services.ai_config.ocr_host_limit",
             return_value=4,
         ),
         patch(
@@ -99,7 +99,7 @@ def test_convert_file_chandra_crash_still_falls_back_to_docling():
             return_value=MagicMock(ocr_model="chandra-ocr-2"),
         ),
         patch(
-            "app.services.user_settings_service.get_ocr_concurrency",
+            "app.services.ai_config.ocr_host_limit",
             return_value=4,
         ),
         patch(

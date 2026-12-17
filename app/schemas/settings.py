@@ -193,11 +193,16 @@ class AiInstance(BaseModel):
     embed_model: str
     embed_dim: int | None
     ocr_model: str
+    # "Runs on": the host key when set; empty = the host of base_url.
+    host_name: str
 
 
 class AiInstanceInput(BaseModel):
     label: str = Field(min_length=1, max_length=120)
     base_url: str = Field(min_length=1, max_length=500)
+    # For a proxy serving several machines under one address, or one machine
+    # with several names. Empty = the host name of the address.
+    host_name: str = Field(default="", max_length=200)
     # None keeps the stored key; "" clears it.
     api_key: str | None = None
 
@@ -229,14 +234,21 @@ class ReindexJob(BaseModel):
     error: str | None = None
 
 
+class AiHost(BaseModel):
+    """A model host in use and the request limit its roles share."""
+
+    host: str
+    roles: list[Literal["chat", "ocr"]]
+    limit: int
+
+
 class AiSettingsView(BaseModel):
     instances: list[AiInstance]
     roles: list[AiRole]
     extraction_engine: Literal["chandra", "docling"]
     hold_packets: bool
     tesseract_available: bool
-    worker_concurrency: int
-    ocr_concurrency: int
+    hosts: list[AiHost]
     embed_index: EmbedIndex
     reindex_job: ReindexJob | None
 
@@ -268,12 +280,14 @@ class RoleUpdateResult(BaseModel):
     embed_index: EmbedIndex
 
 
-class ConcurrencyUpdate(BaseModel):
-    concurrency: int = Field(ge=1, le=16)
+class HostLimitUpdate(BaseModel):
+    host: str = Field(min_length=1, max_length=200)
+    limit: int = Field(ge=1, le=16)
 
 
-class ConcurrencyResult(BaseModel):
-    concurrency: int
+class HostLimitResult(BaseModel):
+    host: str
+    limit: int
     applied_live: bool
 
 

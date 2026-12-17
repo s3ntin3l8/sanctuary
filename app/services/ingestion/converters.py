@@ -293,20 +293,17 @@ def _accelerator_options():
     from docling.datamodel.accelerator_options import AcceleratorOptions
 
     from app.config import SessionLocal
-    from app.services.user_settings_service import (
-        DEFAULT_OCR_CONCURRENCY,
-        get_ocr_concurrency,
-    )
+    from app.services.ai_config import DEFAULT_HOST_LIMIT, ocr_host_limit
 
     try:
         db = SessionLocal()
         try:
-            concurrency = get_ocr_concurrency(db)
+            concurrency = ocr_host_limit(db)
         finally:
             db.close()
     except Exception:
-        logger.warning("OCR concurrency unreadable; using default", exc_info=True)
-        concurrency = DEFAULT_OCR_CONCURRENCY
+        logger.warning("OCR host limit unreadable; using default", exc_info=True)
+        concurrency = DEFAULT_HOST_LIMIT
     return AcceleratorOptions(
         num_threads=torch_threads_per_child(os.cpu_count(), concurrency)
     )
@@ -927,17 +924,16 @@ def convert_file(file_path: str, *, engine: str = "docling") -> dict:
         ocr_cfg = None
         try:
             from app.config import SessionLocal
-            from app.services.ai_config import get_ocr_config
+            from app.services.ai_config import get_ocr_config, ocr_host_limit
             from app.services.ingestion.chandra_extractor import (
                 ChandraExtractionError,
                 extract_with_chandra,
             )
-            from app.services.user_settings_service import get_ocr_concurrency
 
             session = SessionLocal()
             try:
                 ocr_cfg = get_ocr_config(session)
-                page_workers = get_ocr_concurrency(session)
+                page_workers = ocr_host_limit(session)
             finally:
                 session.close()
             return extract_with_chandra(

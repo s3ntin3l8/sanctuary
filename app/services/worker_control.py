@@ -50,11 +50,32 @@ def _resize_nodes(target: int, node_prefix: str) -> dict:
     return {"live": bool(applied), "nodes": applied}
 
 
-def apply_ai_concurrency(target: int) -> dict:
-    """Resize every live `ai@` worker's prefork pool to `target` processes."""
-    return _resize_nodes(target, _AI_NODE_PREFIX)
+def pool_sizes(db) -> dict[str, int]:
+    """Process count of each worker: the one place that computes them.
+
+    ``ai``: the chat host's limit plus ``AI_WORKER_EXTRA_PROCESSES``, so tasks
+    that are reading or saving data do not leave a request slot empty.
+    ``ingest``: the OCR host's limit.
+    """
+    from app.services.ai_config import (
+        AI_WORKER_EXTRA_PROCESSES,
+        chat_host,
+        get_host_limit,
+        ocr_host_limit,
+    )
+
+    return {
+        "ai": get_host_limit(db, chat_host(db)) + AI_WORKER_EXTRA_PROCESSES,
+        "ingest": ocr_host_limit(db),
+    }
 
 
-def apply_ocr_concurrency(target: int) -> dict:
-    """Resize every live `ingest@` worker's prefork pool to `target` processes."""
-    return _resize_nodes(target, _INGEST_NODE_PREFIX)
+def apply_pool_sizes(db) -> dict:
+    """Resize every live worker to its current size (after a limit, an active
+    endpoint or a "Runs on" changed). Returns ``{"ai": …, "ingest": …}`` with
+    the result of ``_resize_nodes`` for each."""
+    sizes = pool_sizes(db)
+    return {
+        "ai": _resize_nodes(sizes["ai"], _AI_NODE_PREFIX),
+        "ingest": _resize_nodes(sizes["ingest"], _INGEST_NODE_PREFIX),
+    }

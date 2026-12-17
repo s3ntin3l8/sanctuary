@@ -2193,6 +2193,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/ai/hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * V1 Host Limit
+         * @description Set how many requests a host takes at once; its workers follow live.
+         */
+        put: operations["v1_host_limit_api_v1_settings_ai_hosts_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/ai/instances": {
         parameters: {
             query?: never;
@@ -2302,23 +2322,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/settings/ai/ocr-concurrency": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** V1 Ocr Concurrency */
-        put: operations["v1_ocr_concurrency_api_v1_settings_ai_ocr_concurrency_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/settings/ai/rebuild-index": {
         parameters: {
             query?: never;
@@ -2416,23 +2419,6 @@ export interface paths {
          *     it is off the rest may be saved incomplete.
          */
         put: operations["v1_update_verifier_api_v1_settings_ai_verifier_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/settings/ai/worker-concurrency": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** V1 Worker Concurrency */
-        put: operations["v1_worker_concurrency_api_v1_settings_ai_worker_concurrency_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3650,6 +3636,18 @@ export interface components {
             /** Provider */
             provider?: string | null;
         };
+        /**
+         * AiHost
+         * @description A model host in use and the request limit its roles share.
+         */
+        AiHost: {
+            /** Host */
+            host: string;
+            /** Limit */
+            limit: number;
+            /** Roles */
+            roles: ("chat" | "ocr")[];
+        };
         /** AiInstance */
         AiInstance: {
             /** Base Url */
@@ -3660,6 +3658,8 @@ export interface components {
             embed_model: string;
             /** Has Api Key */
             has_api_key: boolean;
+            /** Host Name */
+            host_name: string;
             /** Id */
             id: string;
             /** Is External */
@@ -3677,6 +3677,11 @@ export interface components {
             api_key?: string | null;
             /** Base Url */
             base_url: string;
+            /**
+             * Host Name
+             * @default
+             */
+            host_name: string;
             /** Label */
             label: string;
         };
@@ -3708,17 +3713,15 @@ export interface components {
             extraction_engine: "chandra" | "docling";
             /** Hold Packets */
             hold_packets: boolean;
+            /** Hosts */
+            hosts: components["schemas"]["AiHost"][];
             /** Instances */
             instances: components["schemas"]["AiInstance"][];
-            /** Ocr Concurrency */
-            ocr_concurrency: number;
             reindex_job: components["schemas"]["ReindexJob"] | null;
             /** Roles */
             roles: components["schemas"]["AiRole"][];
             /** Tesseract Available */
             tesseract_available: boolean;
-            /** Worker Concurrency */
-            worker_concurrency: number;
         };
         /**
          * ApiTokenAccess
@@ -4344,18 +4347,6 @@ export interface components {
              * @enum {string}
              */
             role: "winner" | "loser" | "unset";
-        };
-        /** ConcurrencyResult */
-        ConcurrencyResult: {
-            /** Applied Live */
-            applied_live: boolean;
-            /** Concurrency */
-            concurrency: number;
-        };
-        /** ConcurrencyUpdate */
-        ConcurrencyUpdate: {
-            /** Concurrency */
-            concurrency: number;
         };
         /** ConfirmedCase */
         ConfirmedCase: {
@@ -5903,6 +5894,22 @@ export interface components {
             triage_bundles: components["schemas"]["HomeTriageBundle"][];
             /** User Name */
             user_name: string;
+        };
+        /** HostLimitResult */
+        HostLimitResult: {
+            /** Applied Live */
+            applied_live: boolean;
+            /** Host */
+            host: string;
+            /** Limit */
+            limit: number;
+        };
+        /** HostLimitUpdate */
+        HostLimitUpdate: {
+            /** Host */
+            host: string;
+            /** Limit */
+            limit: number;
         };
         /** IdentityView */
         IdentityView: {
@@ -11553,6 +11560,39 @@ export interface operations {
             };
         };
     };
+    v1_host_limit_api_v1_settings_ai_hosts_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostLimitUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostLimitResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     v1_create_instance_api_v1_settings_ai_instances_post: {
         parameters: {
             query?: never;
@@ -11783,39 +11823,6 @@ export interface operations {
             };
         };
     };
-    v1_ocr_concurrency_api_v1_settings_ai_ocr_concurrency_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ConcurrencyUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConcurrencyResult"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     v1_rebuild_index_api_v1_settings_ai_rebuild_index_post: {
         parameters: {
             query?: never;
@@ -11987,39 +11994,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VerifierView"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    v1_worker_concurrency_api_v1_settings_ai_worker_concurrency_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ConcurrencyUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConcurrencyResult"];
                 };
             };
             /** @description Error */
