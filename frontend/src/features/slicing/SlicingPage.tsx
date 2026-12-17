@@ -17,6 +17,7 @@ import { formatDocNumber } from '../../format'
 import type { Schemas } from '../../api/client'
 import { Badge } from '../../ui/Badge'
 import { Button } from '../../ui/Button'
+import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { Icon } from '../../ui/Icon'
 import { QueryState } from '../../ui/QueryState'
 import { useToast } from '../../ui/toast'
@@ -24,6 +25,7 @@ import { PageViewer } from './PageViewer'
 import { appPath, crumbLabel, isHudPath, searchOf, type SplitOrigin, withoutDoc } from './origin'
 
 type Kind = Schemas['SliceCut']['kind']
+type ConfirmBody = Parameters<ReturnType<typeof useSlicingConfirm>['mutate']>[0]
 
 /** Decide where a multi-page PDF (a scanned batch, or a document that came by email) splits
  * into documents, and whether each new part is a letter of its own or an attachment of the
@@ -50,6 +52,8 @@ function SlicingReview() {
   const [discarded, setDiscarded] = useState<Set<number> | null>(null)
   const [cursor, setCursor] = useState(1)
   const [viewing, setViewing] = useState<number | null>(null)
+  // A split refused only because fields were edited by hand, waiting for the user's answer.
+  const [refused, setRefused] = useState<{ body: ConfirmBody; detail: string } | null>(null)
   const view = query.data
   // A split of a document goes back to the view that started it (router state, set by the Split
   // button); without one the HUD is the way back and a finished split ends in triage.
@@ -148,6 +152,8 @@ function SlicingReview() {
   useEffect(() => {
     if (!view || view.status !== 'ready') return
     const onKey = (e: KeyboardEvent) => {
+      // The dialog owns the keyboard: Enter must not re-send, c/d/l/a must not change cuts.
+      if (refused !== null) return
       if (e.target instanceof HTMLInputElement) return
       if (viewing !== null) {
         // The viewer owns the keyboard: Esc closes it, not the page; Enter never confirms.
@@ -179,19 +185,24 @@ function SlicingReview() {
   })
 
   function submit() {
-    confirm.mutate(
-      {
-        cuts: [...activeCuts].sort(([a], [b]) => a - b).map(([page, kind]) => ({ page, kind })),
-        discard: [...activeDiscarded].sort((a, b) => a - b),
+    send({
+      cuts: [...activeCuts].sort(([a], [b]) => a - b).map(([page, kind]) => ({ page, kind })),
+      discard: [...activeDiscarded].sort((a, b) => a - b),
+      discard_edits: false,
+    })
+  }
+
+  function send(body: ConfirmBody) {
+    confirm.mutate(body, {
+      onSuccess: (r) => {
+        toast(`${r.document_ids.length} document(s) queued`)
+        void proceed(() => navigate(afterSplit))
       },
-      {
-        onSuccess: (r) => {
-          toast(`${r.document_ids.length} document(s) queued`)
-          void proceed(() => navigate(afterSplit))
-        },
-        onError: (e) => toast(e.message, 'error'),
+      onError: (e) => {
+        if (e.code === 'has_user_edits') setRefused({ body, detail: e.message })
+        else toast(e.message, 'error')
       },
-    )
+    })
   }
 
   function toggle(after: number) {
@@ -564,6 +575,19 @@ function SlicingReview() {
           onSetKind={setKind}
         />
       )}
+      <ConfirmDialog
+        open={refused !== null}
+        onClose={() => setRefused(null)}
+        onConfirm={() => {
+          if (!refused) return
+          setRefused(null)
+          send({ ...refused.body, discard_edits: true })
+        }}
+        title="Your edits will be lost"
+        body={`${refused?.detail}. These edits will be lost because the parts are read anew.`}
+        label="Split anyway"
+        danger
+      />
     </div>
   )
 }

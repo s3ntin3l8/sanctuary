@@ -537,14 +537,26 @@ def process_uploaded_document(doc: Document, db: Session):
     # title has been set yet (e.g. subject of an email body doc).
     h1 = re.search(r"^#\s+(.+)$", markdown_content or "", re.MULTILINE)
     h1_text = h1.group(1).strip() if h1 else ""
-    if h1_text and len(h1_text) < 100 and _h1_looks_clean(h1_text):
+    if slice_title := (doc.meta or {}).get("slice_title"):
+        # The name the split gave the part; a title the user set since stays.
+        if (doc.extraction_confidence or {}).get("title") != "user_set":
+            doc.title = slice_title
+    elif (doc.extraction_confidence or {}).get("title") == "user_set":
+        pass  # a title the user set stays
+    elif h1_text and len(h1_text) < 100 and _h1_looks_clean(h1_text):
         doc.title = h1_text
     elif not doc.title:
         doc.title = extract_clean_title(safe_filename, "")
     # Facts about where the document came from that conversion cannot know:
     # a person cut it out of a larger PDF; a mail was a pure inline forward; an exhibit label from its mail;
     # the user chose to keep a packet-like PDF as one document.
-    for key in ("slice_range", "inline_forward", "exhibit", "packet_kept"):
+    for key in (
+        "slice_range",
+        "slice_title",
+        "inline_forward",
+        "exhibit",
+        "packet_kept",
+    ):
         carried = (doc.meta or {}).get(key)
         if carried:
             conversion_metadata[key] = carried

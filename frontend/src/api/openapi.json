@@ -10828,6 +10828,11 @@
             },
             "title": "Discard",
             "type": "array"
+          },
+          "discard_edits": {
+            "default": false,
+            "title": "Discard Edits",
+            "type": "boolean"
           }
         },
         "title": "SlicingConfirm",

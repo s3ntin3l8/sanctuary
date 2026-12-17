@@ -152,6 +152,10 @@ class SourceHasUserData(ValueError):
         self.reasons = reasons
 
 
+class SourceHasUserEdits(SourceHasUserData):
+    """Only edited fields stand in the way; the user may give them up."""
+
+
 def confirm_slices(
     db: Session,
     batch: IngestBatch,
@@ -321,6 +325,19 @@ def _wire_bundles(db: Session, batch_id: int, bundles: list[list[Document]]) -> 
                 doc.sub_group_sort_order = pos
 
 
+def _edited_fields(doc: Document) -> list[str]:
+    """Fields the user set by hand that a split would lose.
+
+    The case carries over to the parts, and the title describes the whole
+    packet, so neither counts.
+    """
+    return sorted(
+        key
+        for key, value in (doc.extraction_confidence or {}).items()
+        if key not in ("case_id", "role", "title") and value == "user_set"
+    )
+
+
 def user_data_reasons(db: Session, doc: Document) -> list[str]:
     """What on ``doc`` was made by a person or an agent, not by the pipeline."""
     reasons: list[str] = []
@@ -361,13 +378,8 @@ def user_data_reasons(db: Session, doc: Document) -> list[str]:
         .first()
     ):
         reasons.append("relationships")
-    edited = [
-        key
-        for key, value in (doc.extraction_confidence or {}).items()
-        if key not in ("case_id", "role") and value == "user_set"
-    ]
-    if edited:
-        reasons.append("edited " + "/".join(sorted(edited)))
+    if edited := _edited_fields(doc):
+        reasons.append("edited " + "/".join(edited))
     if (
         db.query(ActionItem.id)
         .filter(
@@ -397,6 +409,7 @@ def confirm_document_slices(
     doc: Document,
     cuts: list[SliceCut],
     discard: list[int] | None = None,
+    discard_edits: bool = False,
 ) -> list[int]:
     """Replace an extracted PDF document by parts cut at ``cuts``.
 
@@ -406,9 +419,11 @@ def confirm_document_slices(
     bundle's lead takes the document's place in its family (same parent, same
     sub-group) and the rest of the bundle become its enclosures. A part gets the
     source's reading of its own pages, so it is not OCR'd again. The source
-    document and its derived rows are deleted. Raises :class:`SourceHasUserData`
-    when that would lose work of the user, ``ValueError`` when the document
-    cannot be split and :class:`SlicingFailed` when writing fails. Commits; the
+    document and its derived rows are deleted. Parts are named after a title the
+    user set, else after the file. Raises :class:`SourceHasUserData`
+    when that would lose work of the user (:class:`SourceHasUserEdits` when that
+    is only edited fields, which ``discard_edits`` gives up), ``ValueError``
+    when the document cannot be split and :class:`SlicingFailed` when writing fails. Commits; the
     caller dispatches processing of the returned ids.
     """
     from app.services.document_service import DocumentService
@@ -433,9 +448,17 @@ def confirm_document_slices(
         raise SourceInFlight("The document is still being processed; try again later.")
     reasons = user_data_reasons(db, doc)
     if reasons:
-        raise SourceHasUserData(reasons)
+        # "edited …" is one reason, so a single reason plus edits means only edits.
+        if len(reasons) > 1 or not _edited_fields(doc):
+            raise SourceHasUserData(reasons)
+        if not discard_edits:
+            raise SourceHasUserEdits(reasons)
 
-    base_name = Path(doc.original_filename or "").stem or pdf_path.stem
+    title_set = (doc.extraction_confidence or {}).get("title") == "user_set"
+    if title_set:
+        base_name = doc.title
+    else:
+        base_name = Path(doc.original_filename or "").stem or pdf_path.stem
     case_mark = (doc.extraction_confidence or {}).get("case_id")
     import pypdfium2 as pdfium
 
@@ -461,6 +484,10 @@ def confirm_document_slices(
 
             pages = [p + 1 for p in page_indices]
             meta: dict = {"slice_range": [pages[0], pages[-1]], "pages": pages}
+            if title_set:
+                # Read by EXTRACT and METADATA, which otherwise reset the title
+                # from the file name or heading; ENRICH may still rename the part.
+                meta["slice_title"] = f"{base_name} – Part {part_idx + 1}"
             prefilled = page_text.extraction_for_pages(doc, pages)
             if prefilled is not None:
                 meta["prefilled_extraction"] = prefilled

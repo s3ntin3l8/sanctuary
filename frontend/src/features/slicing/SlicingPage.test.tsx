@@ -67,6 +67,7 @@ test('starts from the AI proposal, lets the user toggle cuts, and confirms', asy
         { page: 2, kind: 'attachment' },
       ],
       discard: [],
+      discard_edits: false,
     })
   })
   expect(await screen.findByTestId('where')).toHaveTextContent(/^\/triage /)
@@ -177,7 +178,7 @@ test('the card toggle discards a page and the confirm body carries it', async ()
   await user.click(await screen.findByRole('button', { name: 'Discard page 2' }))
   expect(screen.getByRole('button', { name: 'Keep page 2' })).toBeVisible()
   expect(screen.getByText(/1 discarded/)).toBeVisible()
-  expect(await confirmedBody(fetch)).toEqual({ cuts: [], discard: [2] })
+  expect(await confirmedBody(fetch)).toEqual({ cuts: [], discard: [2], discard_edits: false })
 })
 
 test('D in the viewer toggles the open page, D in the list the page below the highlight', async () => {
@@ -189,7 +190,7 @@ test('D in the viewer toggles the open page, D in the list the page below the hi
   await user.keyboard('{Escape}')
   await user.keyboard('d') // opening page 1 left the cursor on gap 1
   expect(screen.getByRole('button', { name: 'Keep page 2' })).toBeVisible()
-  expect(await confirmedBody(fetch)).toEqual({ cuts: [], discard: [1, 2] })
+  expect(await confirmedBody(fetch)).toEqual({ cuts: [], discard: [1, 2], discard_edits: false })
 })
 
 test('blank pages start discarded and Reset to proposal restores that', async () => {
@@ -201,7 +202,7 @@ test('blank pages start discarded and Reset to proposal restores that', async ()
   await user.click(screen.getByRole('button', { name: 'Keep page 2' }))
   await user.click(screen.getByRole('button', { name: 'Discard page 1' }))
   await user.click(screen.getByRole('button', { name: 'Reset to proposal' }))
-  expect(await confirmedBody(fetch)).toEqual({ cuts: [], discard: [2] })
+  expect(await confirmedBody(fetch)).toEqual({ cuts: [], discard: [2], discard_edits: false })
 })
 
 function renderSplit(
@@ -377,6 +378,40 @@ test('a document that carries your own work is not replaced, and says why', asyn
   await confirmSplit()
   expect(await screen.findByText(/your own work attached: pins/)).toBeVisible()
   expect(screen.queryByTestId('where')).toBeNull()
+})
+
+test('edited fields are given up only after the user agrees, with the same cuts', async () => {
+  const sent: unknown[] = []
+  const fetch = renderSplit(FROM_TRIAGE, {
+    'POST /api/v1/slicing/documents/113/confirm': {
+      status: 409,
+      body: {
+        code: 'has_user_edits',
+        detail: 'The document has your own work attached: edited sender',
+      },
+    },
+  })
+  const posts = async () => {
+    const requests = fetch.mock.calls.map(([r]) => r).filter((r) => r.method === 'POST')
+    sent.splice(0, sent.length, ...(await Promise.all(requests.map((r) => r.clone().json()))))
+    return sent
+  }
+  await confirmSplit()
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText(/edited sender\. These edits will be lost/)).toBeVisible()
+  const user = userEvent.setup()
+  // The page's own shortcuts are off under the dialog.
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByTestId('where')).toBeNull()
+  expect(await posts()).toHaveLength(1)
+
+  await user.click(screen.getByRole('button', { name: /^Confirm/ }))
+  await user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Split anyway' }),
+  )
+  await waitFor(async () => expect(await posts()).toHaveLength(3))
+  expect(sent[2]).toEqual({ ...(sent[0] as object), discard_edits: true })
 })
 
 test('a document that is not held offers no keep button', async () => {

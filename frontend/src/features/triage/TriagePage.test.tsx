@@ -901,6 +901,31 @@ test('⌘↵ is ignored while typing in a field', async () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
+test.each([
+  ['leaving it unchanged', '', '{Tab}'],
+  ['pressing Escape', 'x', '{Escape}'],
+])('the title input saves nothing when %s', async (_name, typed, key) => {
+  const fetch = stub()
+  renderAt('/triage?bundle=batch-42', <TriagePage />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByTitle('Rename'))
+  const input = await screen.findByLabelText('Document title')
+  if (typed) await user.type(input, typed)
+  await user.keyboard(key)
+  expect(screen.queryByLabelText('Document title')).not.toBeInTheDocument()
+  expect(fetch.mock.calls.filter(([r]) => r.method === 'PUT')).toHaveLength(0)
+})
+
+test('the title input saves a changed title when left', async () => {
+  const fetch = stub()
+  renderAt('/triage?bundle=batch-42', <TriagePage />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByTitle('Rename'))
+  await user.type(await screen.findByLabelText('Document title'), 'x')
+  await user.tab()
+  await waitFor(() => expect(fetch.mock.calls.filter(([r]) => r.method === 'PUT')).toHaveLength(1))
+})
+
 test('a deep link to a bundle that is no longer in the feed is dropped', async () => {
   stub()
   renderAt(

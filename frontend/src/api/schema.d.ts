@@ -6832,6 +6832,11 @@ export interface components {
             cuts?: components["schemas"]["SliceCut"][];
             /** Discard */
             discard?: number[];
+            /**
+             * Discard Edits
+             * @default false
+             */
+            discard_edits: boolean;
         };
         /** SlicingConfirmed */
         SlicingConfirmed: {
