@@ -1,5 +1,7 @@
 import logging
+import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -14,6 +16,32 @@ from app.repositories.document import DocumentRepository
 from app.repositories.entity import EntityRepository
 from app.repositories.legal_cost import LegalCostRepository
 
+# Largest id the integer primary keys of documents and batches can hold.
+_MAX_ID = 2**31 - 1
+_NUMBER_RE = re.compile(r"(#?d-|#|ib-)?([0-9]+)")
+
+
+@dataclass(frozen=True)
+class NumberQuery:
+    """A query that names a document or a bundle by its number.
+
+    ``kind`` is ``any`` for a bare number (document and bundle, then the
+    text matches), ``document`` for ``d-126``, ``#126``, ``#d-126`` and
+    ``bundle`` for ``ib-126`` / ``ib-0126``.
+    """
+
+    kind: str
+    number: int
+
+
+def parse_number_query(query: str) -> NumberQuery | None:
+    match = _NUMBER_RE.fullmatch(query.strip().lower())
+    if not match:
+        return None
+    prefix = match.group(1)
+    kind = "any" if prefix is None else "bundle" if prefix == "ib-" else "document"
+    return NumberQuery(kind, int(match.group(2)))
+
 
 class SearchResult:
     def __init__(
@@ -24,7 +52,9 @@ class SearchResult:
         hearings: Sequence[ActionItem] = [],
         costs: Sequence[LegalCost] = [],
         entities: Sequence[Entity] = [],
+        bundle_id: int | None = None,
     ):
+        self.bundle_id = bundle_id
         self.cases = cases
         self.documents = documents
         self.deadlines = deadlines
@@ -62,8 +92,30 @@ class SearchService:
         query_like = f"%{query}%"
         doc_limit = limit // 6
 
+        number = parse_number_query(query)
+        if number is not None and number.kind != "any":
+            # A number written as d-126, #126 or ib-126 names one object.
+            found = (
+                self._document_by_number(number) if number.kind == "document" else None
+            )
+            return SearchResult(
+                documents=[found] if found else [],
+                bundle_id=number.number
+                if number.kind == "bundle" and number.number <= _MAX_ID
+                else None,
+            )
+
         cases = self._search_cases(query_like, doc_limit)
         documents = self._search_documents_merged(query, query_like, doc_limit)
+        bundle_id = None
+        if number is not None:
+            # The document with that number leads and counts towards the limit.
+            exact = self._document_by_number(number)
+            if exact is not None:
+                documents = [exact] + [d for d in documents if d.id != exact.id]
+                documents = documents[:doc_limit]
+            if number.number <= _MAX_ID:
+                bundle_id = number.number
         deadlines = self._search_action_items(
             query_like, doc_limit, ActionItemType.DEADLINE
         )
@@ -78,7 +130,13 @@ class SearchService:
             deadlines=deadlines,
             hearings=hearings,
             costs=costs,
+            bundle_id=bundle_id,
         )
+
+    def _document_by_number(self, number: NumberQuery) -> Document | None:
+        if number.number > _MAX_ID:
+            return None
+        return self.db.get(Document, number.number)
 
     def _search_cases(self, query: str, limit: int) -> Sequence[Case]:
         return (

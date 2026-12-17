@@ -24,6 +24,7 @@ function renderShell(shell = shellView) {
     'GET /api/v1/search': {
       body: {
         documents: [{ id: 2211, title: 'Klageerwiderung', case_id: 'ADV-024-A' }],
+        bundles: [],
         cases: [],
         contacts: [],
         total: 1,

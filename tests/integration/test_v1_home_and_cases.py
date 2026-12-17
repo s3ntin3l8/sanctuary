@@ -8,7 +8,14 @@ from fastapi.testclient import TestClient
 
 from app.core.timezone import now_utc
 from app.main import app
-from app.models.database import ActionItem, Case, Document, IngestBatch, Proceeding
+from app.models.database import (
+    ActionItem,
+    Case,
+    Document,
+    IngestBatch,
+    Proceeding,
+    User,
+)
 from app.models.enums import (
     ActionItemStatus,
     ActionItemType,
@@ -622,3 +629,197 @@ def test_card_client_falls_back_to_own_entry_with_most_documents(db_session):
         [_party("Small Own", 1, role="own"), _party("Big Own", 9, role="own")],
     )
     assert card["client_name"] == "Big Own"
+
+
+# --- search by number ----------------------------------------------------------
+
+
+def _as_user(user):
+    from app.dependencies import get_current_user
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+
+def _plain_user(db, email):
+    from app.models.enums import UserRole
+
+    user = User(email=email, password_hash="x", role=UserRole.USER)
+    db.add(user)
+    db.flush()
+    return user
+
+
+def _search(q, **params):
+    resp = client.get("/api/v1/search", params={"q": q, **params})
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+@pytest.mark.parametrize("q", ["d-%d", "D-%d", " #%d ", "#d-%d", "#D-%d"])
+def test_search_document_number_forms_find_only_that_document(
+    db_session, sample_case, q
+):
+    other = Document(title="Other", content="mentions 126", case_id=sample_case.id)
+    doc = Document(title="Target", case_id=sample_case.id)
+    db_session.add_all([other, doc])
+    db_session.commit()
+    body = _search(q % doc.id)
+    assert [d["id"] for d in body["documents"]] == [doc.id]
+    assert body["bundles"] == []
+    assert body["cases"] == []
+
+
+def test_search_bare_number_leads_with_document_once_then_text(db_session, sample_case):
+    texty = Document(title="Aaa", content="see 9999999", case_id=sample_case.id)
+    db_session.add(texty)
+    db_session.flush()
+    exact = Document(title="Exact", case_id=sample_case.id)
+    db_session.add(exact)
+    db_session.commit()
+    texty.content = f"see {exact.id}"
+    exact.content = f"own number {exact.id}"
+    db_session.commit()
+    body = _search(str(exact.id), limit=12)
+    ids = [d["id"] for d in body["documents"]]
+    assert ids[0] == exact.id
+    assert ids.count(exact.id) == 1
+    assert texty.id in ids
+    assert len(ids) <= 2
+
+
+def test_search_number_finds_dismissed_document(db_session, sample_case):
+    from app.models.enums import DocumentStatus
+
+    doc = Document(
+        title="Gone", case_id=sample_case.id, status=DocumentStatus.DISMISSED
+    )
+    db_session.add(doc)
+    db_session.commit()
+    assert [d["id"] for d in _search(f"d-{doc.id}")["documents"]] == [doc.id]
+
+
+def test_search_number_finds_bundle_in_triage(db_session):
+    admin = _admin(db_session)
+    batch = IngestBatch(
+        owner_id=admin.id,
+        source_type=IngestBatchSourceType.EMAIL,
+        status=IngestBatchStatus.OPEN,
+        subject="Klage vom Montag",
+    )
+    db_session.add(batch)
+    db_session.flush()
+    docs = [
+        Document(title=f"Part {i}", owner_id=admin.id, ingest_batch_id=batch.id)
+        for i in range(2)
+    ]
+    db_session.add_all(docs)
+    db_session.commit()
+    for q in (f"ib-{batch.id}", f"IB-{batch.id:04d}"):
+        body = _search(q)
+        assert body["documents"] == []
+        assert body["bundles"] == [
+            {
+                "batch_id": batch.id,
+                "key": f"batch-{batch.id}",
+                "title": "Klage vom Montag",
+                "doc_count": 2,
+            }
+        ]
+        assert body["total"] == 1
+    body = _search(f"{batch.id:04d}")
+    assert [b["batch_id"] for b in body["bundles"]] == [batch.id]
+    # Documents in triage carry their bundle.
+    doc_body = _search(f"d-{docs[0].id}")
+    assert doc_body["documents"][0]["batch_id"] == batch.id
+    assert doc_body["documents"][0]["triage_key"] == f"batch-{batch.id}"
+    batch.subject = None
+    db_session.commit()
+    assert _search(f"ib-{batch.id}")["bundles"][0]["title"] == "Part 0"
+
+
+def test_search_filed_bundle_is_not_returned(db_session, sample_case):
+    admin = _admin(db_session)
+    batch = IngestBatch(
+        owner_id=admin.id,
+        source_type=IngestBatchSourceType.EMAIL,
+        status=IngestBatchStatus.CONFIRMED,
+        case_id=sample_case.id,
+    )
+    db_session.add(batch)
+    db_session.flush()
+    doc = Document(
+        title="Filed",
+        owner_id=admin.id,
+        ingest_batch_id=batch.id,
+        case_id=sample_case.id,
+        confirmed_at=now_utc(),
+    )
+    db_session.add(doc)
+    db_session.commit()
+    assert _search(f"ib-{batch.id}")["bundles"] == []
+    assert _search(f"d-{doc.id}")["documents"][0]["triage_key"] is None
+
+
+def test_search_huge_number_is_no_error(db_session):
+    for q in ("99999999999999999999", "d-99999999999999999999", "ib-4294967296"):
+        body = _search(q)
+        assert body["documents"] == [] and body["bundles"] == []
+
+
+def test_search_number_never_reveals_another_users_objects(db_session):
+    me = _plain_user(db_session, "me@example.com")
+    them = _plain_user(db_session, "them@example.com")
+    batch = IngestBatch(
+        owner_id=them.id,
+        source_type=IngestBatchSourceType.EMAIL,
+        status=IngestBatchStatus.OPEN,
+    )
+    db_session.add(batch)
+    db_session.flush()
+    theirs = Document(
+        title="Secret", content="secret", owner_id=them.id, ingest_batch_id=batch.id
+    )
+    db_session.add(theirs)
+    db_session.commit()
+    _as_user(me)
+    try:
+        for q in (str(theirs.id), f"d-{theirs.id}", f"ib-{batch.id}", "secret"):
+            body = _search(q)
+            assert body["documents"] == [] and body["bundles"] == []
+            assert body["total"] == 0
+    finally:
+        from app.dependencies import get_current_user
+
+        app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_search_user_finds_own_triage_document_by_number_and_text(db_session):
+    me = _plain_user(db_session, "me2@example.com")
+    batch = IngestBatch(
+        owner_id=me.id,
+        source_type=IngestBatchSourceType.EMAIL,
+        status=IngestBatchStatus.OPEN,
+    )
+    db_session.add(batch)
+    db_session.flush()
+    mine = Document(
+        title="Mein Entwurf",
+        content="Zebrastreifen",
+        owner_id=me.id,
+        ingest_batch_id=batch.id,
+    )
+    db_session.add(mine)
+    db_session.commit()
+    _as_user(me)
+    try:
+        for q in (f"d-{mine.id}", "Zebrastreifen"):
+            body = _search(q)
+            assert [d["id"] for d in body["documents"]] == [mine.id]
+            assert body["documents"][0]["triage_key"] == f"batch-{batch.id}"
+        assert [b["batch_id"] for b in _search(f"ib-{batch.id}")["bundles"]] == [
+            batch.id
+        ]
+    finally:
+        from app.dependencies import get_current_user
+
+        app.dependency_overrides.pop(get_current_user, None)

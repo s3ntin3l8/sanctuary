@@ -7,16 +7,19 @@ import { renderAt, stubApi } from '../../test/render'
 import { SearchPage } from './SearchPage'
 
 const results: Schemas['SearchResults'] = {
-  documents: [{ id: 1, title: 'Weber letter', case_id: 'ADV-024-A' }],
+  documents: [
+    { id: 126, title: 'Weber letter', case_id: 'ADV-024-A', batch_id: 42, triage_key: 'batch-42' },
+  ],
+  bundles: [{ batch_id: 42, key: 'batch-42', title: 'Klage', doc_count: 3 }],
   cases: [{ id: 'ADV-024-A', title: 'Weber ./. Weber', status: 'discovery' }],
   contacts: [{ name: 'RA Weber' }],
-  total: 2,
+  total: 3,
 }
 
 test('lists every result kind and links contacts by name', async () => {
   const fetch = stubApi({ 'GET /api/v1/search': { body: results } })
   renderAt('/search?q=Weber', <SearchPage />)
-  expect(await screen.findByText('3 results for “Weber”')).toBeVisible()
+  expect(await screen.findByText('4 results for “Weber”')).toBeVisible()
   const url = new URL(fetch.mock.calls.map(([r]) => r.url)[0] ?? '')
   expect(url.searchParams.get('q')).toBe('Weber')
   expect(url.searchParams.get('limit')).toBe('120')
@@ -39,7 +42,11 @@ test('submitting the box updates the query', async () => {
 })
 
 test('an empty search can be reset without leaving the previous query in the input', async () => {
-  stubApi({ 'GET /api/v1/search': { body: { documents: [], cases: [], contacts: [], total: 0 } } })
+  stubApi({
+    'GET /api/v1/search': {
+      body: { documents: [], bundles: [], cases: [], contacts: [], total: 0 },
+    },
+  })
   renderAt('/search?q=Nobody', <SearchPage />)
   expect(await screen.findByText(/No results for/)).toBeVisible()
   await userEvent.setup().click(screen.getByRole('button', { name: 'Reset search' }))
@@ -56,5 +63,28 @@ test('a failed search is reported separately from no matches and can be retried'
   expect(await screen.findByRole('alert')).toHaveTextContent('Search unavailable')
   expect(screen.queryByText(/No results for/)).not.toBeInTheDocument()
   await userEvent.setup().click(screen.getByRole('button', { name: 'Retry search' }))
-  expect(await screen.findByText('3 results for “Weber”')).toBeVisible()
+  expect(await screen.findByText('4 results for “Weber”')).toBeVisible()
+})
+
+test('a document row shows its number and bundle, and opens with the results as origin', async () => {
+  stubApi({
+    'GET /api/v1/search': {
+      body: {
+        ...results,
+        documents: [
+          ...results.documents,
+          { id: 7, title: 'Filed letter', case_id: 'ADV-024-A', batch_id: 9, triage_key: null },
+        ],
+      },
+    },
+  })
+  renderAt('/search?q=Weber', <SearchPage />)
+  const row = await screen.findByRole('link', { name: /Weber letter/ })
+  expect(row).toHaveTextContent('d-126 · ib-0042 · ADV-024-A')
+  // A filed document shows no bundle.
+  expect(screen.getByRole('link', { name: /Filed letter/ })).toHaveTextContent('d-7 · ADV-024-A')
+  expect(screen.getByRole('link', { name: /Klage/ })).toHaveAttribute(
+    'href',
+    '/triage?bundle=batch-42',
+  )
 })

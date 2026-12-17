@@ -6710,6 +6710,17 @@ export interface components {
             /** Warning */
             warning: string | null;
         };
+        /** SearchBundle */
+        SearchBundle: {
+            /** Batch Id */
+            batch_id: number;
+            /** Doc Count */
+            doc_count: number;
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+        };
         /** SearchCase */
         SearchCase: {
             /** Id */
@@ -6725,15 +6736,21 @@ export interface components {
         };
         /** SearchDocument */
         SearchDocument: {
+            /** Batch Id */
+            batch_id?: number | null;
             /** Case Id */
             case_id: string | null;
             /** Id */
             id: number;
             /** Title */
             title: string;
+            /** Triage Key */
+            triage_key?: string | null;
         };
         /** SearchResults */
         SearchResults: {
+            /** Bundles */
+            bundles: components["schemas"]["SearchBundle"][];
             /** Cases */
             cases: components["schemas"]["SearchCase"][];
             /** Contacts */

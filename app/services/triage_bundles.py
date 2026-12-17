@@ -277,6 +277,27 @@ def triage_keys(db: Session, doc_ids: list[int], owner_id: int) -> dict[int, str
     return {doc_id: _bundle_key(doc_id, batch_id) for doc_id, batch_id in rows}
 
 
+def triage_bundle_for_batch(
+    db: Session, batch_id: int, owner_id: int
+) -> tuple[str, str, int] | None:
+    """(key, title, document count) of a batch that is in this user's triage
+    feed, else None. The title is the batch subject, else its first document's."""
+    docs = (
+        db.query(Document.title, IngestBatch.subject)
+        .join(IngestBatch, Document.ingest_batch_id == IngestBatch.id)
+        .filter(
+            IngestBatch.id == batch_id,
+            Document.owner_id == owner_id,
+            _in_triage_feed(),
+        )
+        .order_by(Document.id)
+        .all()
+    )
+    if not docs:
+        return None
+    return _bundle_key(0, batch_id), docs[0][1] or docs[0][0], len(docs)
+
+
 def _build_bundles(
     db: Session, include_sub_groups: bool = True, owner_id: int | None = None
 ) -> dict[str, BundleView]:
