@@ -255,9 +255,18 @@ def test_reextracting_a_part_keeps_a_title_the_user_gave_it(env, monkeypatch, re
     from app.services.ingestion import service
 
     db, _batch, _body, source = env
+    source.title = "Packet"
+    source.extraction_confidence = {
+        **(source.extraction_confidence or {}),
+        "title": "user_set",
+    }
+    db.commit()
     ids = slicing_service.confirm_document_slices(db, source, CUTS)
     part = db.get(Document, ids[0])
     split_title = part.meta["slice_title"]
+    part.extraction_confidence = {
+        k: v for k, v in (part.extraction_confidence or {}).items() if k != "title"
+    }
     if renamed:
         part.title = "Klageschrift"
         part.extraction_confidence = {
