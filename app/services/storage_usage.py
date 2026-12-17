@@ -90,10 +90,12 @@ def storage_usage() -> StorageUsage:
                 child = group or _group(usage, os.path.basename(path))
                 pending.append((path, child))
             elif stat.S_ISREG(info.st_mode):
-                inode = (info.st_dev, info.st_ino)
-                if inode in seen:
-                    continue
-                seen.add(inode)
+                # Only a file with several links can turn up twice.
+                if info.st_nlink > 1:
+                    inode = (info.st_dev, info.st_ino)
+                    if inode in seen:
+                        continue
+                    seen.add(inode)
                 target = group or usage.other  # a loose file in DATA_DIR
                 target.bytes += info.st_size
                 target.files += 1

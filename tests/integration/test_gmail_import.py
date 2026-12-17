@@ -665,3 +665,18 @@ def test_clear_all_data_keeps_the_cache_directory_and_its_files(db_session):
     gmail_cache.write(uid, "a", b"raw")
     clear_all_data(db_session)
     assert gmail_cache.read(uid, "a") == b"raw"
+
+
+def test_clear_all_data_removes_email_sources_but_not_the_gmail_cache(db_session):
+    from app import config as cfg
+    from app.services import gmail_cache
+    from app.services.maintenance_service import clear_all_data
+
+    uid = _admin(db_session)
+    gmail_cache.write(uid, "a", b"raw")
+    stored = cfg.DATA_DIR / "email_sources" / str(uid)
+    stored.mkdir(parents=True, exist_ok=True)
+    (stored / "1.eml").write_bytes(b"mail")
+    clear_all_data(db_session)
+    assert not (cfg.DATA_DIR / "email_sources").exists()
+    assert gmail_cache.read(uid, "a") == b"raw"

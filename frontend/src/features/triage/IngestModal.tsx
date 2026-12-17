@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router'
 
 import type { Schemas } from '../../api/client'
 import { useDocumentStatus, useUpload, useUploadTarget } from '../../api/triage'
+import { formatBytes } from '../../format'
 import { Badge } from '../../ui/Badge'
 import { Button } from '../../ui/Button'
 import { Field, inputClass } from '../../ui/Field'
@@ -110,9 +111,7 @@ export function IngestModal({ open, onClose, caseId }: Props) {
                     className="text-muted"
                   />
                   <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                  <span className="font-mono text-[10px] text-muted">
-                    {(f.size / 1024).toFixed(0)} KB
-                  </span>
+                  <span className="font-mono text-[10px] text-muted">{formatBytes(f.size)}</span>
                   <button
                     type="button"
                     aria-label={`Remove ${f.name}`}
