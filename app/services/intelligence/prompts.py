@@ -105,6 +105,15 @@ PASS2_USER_SUFFIX = (
     "downgrade to a safer or blander answer than what you reasoned to. ---"
 )
 
+# The only suffix of a single schema-constrained pass on Anthropic: there is no
+# prior analysis to point at, and nothing here asks the model to write out its
+# reasoning (a request to do so can be refused as `reasoning_extraction`).
+SINGLE_PASS_USER_SUFFIX = (
+    "--- Output ONLY the JSON object matching the schema. No prose.\n"
+    "Where the document does not settle a field, use null, or set its "
+    'confidence to "low". ---'
+)
+
 # ---------------------------------------------------------------------------
 # Slicing
 # ---------------------------------------------------------------------------
