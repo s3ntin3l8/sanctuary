@@ -14,10 +14,13 @@ external endpoint takes no gate. Each call is written to the
 runs index with ``external`` set when the endpoint is public, and its prompt is
 dumped only while ``ai.ai_debug_capture`` is on (encrypted, like every dump).
 
-The model's answer is a list of findings on the numbered items it was given.
-Only items that were actually offered are recorded (a made-up id is dropped),
-each through ``ai_review_service.record_finding`` as ``reviewer_kind=verifier``;
-a finding the service refuses (a bad proposed value) is skipped, not fatal.
+The model's answer lists the numbers of the items it found correct (``agreed``)
+and gives a finding only for the ones it disputes (``findings``, by number).
+Only items that were actually offered are recorded (an unknown number is
+dropped), each through ``ai_review_service.record_finding`` as
+``reviewer_kind=verifier``; an agreed item is recorded as ``agree`` with a
+constant rationale, and a finding the service refuses (a bad proposed value) is
+skipped, not fatal.
 """
 
 from __future__ import annotations
