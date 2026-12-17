@@ -442,7 +442,7 @@ def test_items_are_numbered_and_agreed_ones_stored_without_a_rationale(
             }
         ],
     }
-    result = verifier.verify_document(db_session, doc.id)
+    result = verifier.verify_document(db_session, doc.id, force=True)
     assert result.recorded == 2 and result.dropped == 0
     by_field = {f.field: f for f in _findings(db_session)}
     agreed = by_field["sender"]
@@ -487,7 +487,7 @@ def test_unknown_number_dropped_both_lists_is_a_finding_unlisted_is_left_out(
         ],
     }
     with caplog.at_level(logging.INFO):
-        result = verifier.verify_document(db_session, doc.id)
+        result = verifier.verify_document(db_session, doc.id, force=True)
     # Two unknown numbers dropped; sender and title recorded; the rest left out.
     assert result.recorded == 2 and result.dropped == 2
     by_field = {f.field: f for f in _findings(db_session)}
@@ -521,7 +521,7 @@ def test_summary_with_one_disputed_and_two_agreed_bullets_is_one_finding(
             }
         ],
     }
-    verifier.verify_document(db_session, doc.id)
+    verifier.verify_document(db_session, doc.id, force=True)
     (finding,) = _findings(db_session)
     assert finding.target_kind == ReviewTargetKind.SUMMARY
     assert finding.verdict == ReviewVerdict.DISAGREE
