@@ -63,8 +63,7 @@ jobs:
       # Comma-separated scene names (a path would select every scene under it). Each renders desktop and phone.
       #   home         the app shell and icon-rail navigation, on the landing page
       #   triage       the main work list (the inbox of bundles)
-      #   case-review  the primary detail view, the case dashboard. Also the first `serial` scene, so it records the
-      #                visit to ADV-024-A before any other case tab, as in the full base render (without it,
-      #                `case-graph` alone shows a false change)
+      #   case-review  the primary detail view, the case dashboard (also the first `serial` scene, so it adds no other
+      #                scenes to a run)
       #   document     the Document HUD, the other detail view (its phone shot covers the stacked reader layout)
       smoke-routes: "home,triage,case-review,document"
