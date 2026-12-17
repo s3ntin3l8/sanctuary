@@ -378,6 +378,15 @@ function SlicingReview() {
                 yourself or run the proposal again.
               </p>
             )}
+            {view.suggested_by_agent && (
+              <p
+                role="note"
+                className="mb-3 flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-2 text-[12px]"
+              >
+                <Icon name="smart_toy" size={16} className="text-warning" />
+                These cuts were suggested by an agent. Check them before you confirm.
+              </p>
+            )}
             <p className="mb-3 text-[11px] text-muted">
               Click a gutter (or press <kbd className="font-mono">C</kbd> on the highlighted one) to
               split after that page, then mark the new part as a <b>new letter</b> or an{' '}

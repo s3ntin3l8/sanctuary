@@ -27,6 +27,7 @@ from app.services.intelligence._court_identity import court_name_offset
 from app.services.intelligence.prompts import SLICING_CUT_SYSTEM, SLICING_OUTLINE_SYSTEM
 from app.services.intelligence.schemas import CutJudgment, SliceOutline
 from app.services.model_gate import model_gate
+from app.services.slicing_service import SPLIT_SUGGESTION_KEY, suggested_cuts
 
 logger = logging.getLogger(__name__)
 
@@ -683,6 +684,7 @@ def _write_progress(
     Merges into the existing ``meta["slicing"]`` so ``dispatched_at`` /
     ``recovered`` (read by the stuck-prep sweep) survive.
     """
+    _lock_row(db, source)
     meta = dict(source.meta or {})
     meta["slicing"] = {
         **meta.get("slicing", {}),
@@ -690,6 +692,152 @@ def _write_progress(
     }
     source.meta = meta
     db.commit()
+
+
+def _propose_cuts(
+    db: Session,
+    source: IngestBatch | Document,
+    page_data: list[dict[str, Any]],
+    *,
+    run_ids: dict[str, Any],
+    batch_id: int | None,
+) -> tuple[list[dict], int]:
+    """The local model's proposal: judge every boundary, then the whole outline.
+
+    Returns the cuts and how many page breaks the AI gave no answer for."""
+    page_count = len(page_data)
+    label = run_ids["kind"]
+    source_id = source.id
+    # Every boundary between page i and i+1 (cut position = i+1) gets judged;
+    # the heuristic signals only travel with it as hints.
+    candidates = [
+        _Boundary(
+            page=i + 2,
+            prev_tail=page_data[i]["text_tail"],
+            curr_head=page_data[i + 1]["text_head"],
+            prev_head=page_data[i]["text_head"],
+            signals=tuple(
+                _boundary_signals(
+                    page_data[i]["text_head"],
+                    page_data[i]["text_tail"],
+                    page_data[i + 1]["text_head"],
+                )
+            ),
+        )
+        for i in range(page_count - 1)
+    ]
+    if page_count > _AI_MAX_PAGES:
+        signalled = [c for c in candidates if c.signals]
+        logger.info(
+            "prepare_slicing: %s %d has %d pages (> %d) — judging only the "
+            "%d boundaries with a heuristic signal, skipping %d",
+            label,
+            source_id,
+            page_count,
+            _AI_MAX_PAGES,
+            len(signalled),
+            len(candidates) - len(signalled),
+        )
+        candidates = signalled
+    marker_pages = {
+        c.page for c in candidates if _ATTACHMENT_SIGNALS.intersection(c.signals)
+    }
+
+    # AI pass
+    if candidates:
+        _write_progress(db, source, page_count, page_count, "ai")
+    chat_provider.reload_from_db(db)
+    chat_cfg = get_chat_config(db)
+    summary_model = chat_cfg.summary_model
+    ai_results: dict[int, dict] = {}
+    # Page breaks the AI gave no answer for; the review page says so.
+    ai_failed = 0
+    gate_label = f"slice:{label}:{source_id}"
+    if candidates:
+        slice_started = time.perf_counter()
+        slice_error: str | None = None
+        try:
+            # A person is waiting, so do not queue behind pending ingest work.
+            with model_gate("qwen", defer_to_ingest=False, label=gate_label):
+                slice_started = time.perf_counter()
+                ai_results = run_async(_ai_cut_judgments(candidates, summary_model))
+            ai_failed = sum(1 for r in ai_results.values() if r.get("failed"))
+        except Exception as exc:
+            logger.warning("AI cut judgment batch failed: %s", describe_exception(exc))
+            slice_error = describe_exception(exc)
+            # No verdicts at all: _combine_proposed_cuts proposes nothing.
+            ai_results = {}
+            ai_failed = len(candidates)
+        # One aggregate entry per slicing run — the candidates fan out to
+        # many small parallel judgment calls (see _ai_cut_judgments), and
+        # docs don't exist yet at this point, so per-call/per-doc rows
+        # aren't meaningful here.
+        record_run(
+            **run_ids,
+            stage="slice",
+            batch_id=batch_id,
+            model=summary_model,
+            provider=chat_cfg.provider,
+            duration_ms=int((time.perf_counter() - slice_started) * 1000),
+            response_len=len(ai_results),
+            status="error" if slice_error else "ok",
+            error=slice_error[:200] if slice_error else None,
+        )
+
+    # Combine heuristic + AI into proposed_cuts
+    proposed_cuts = _combine_proposed_cuts(
+        candidates, ai_results, page_count, frozenset(marker_pages)
+    )
+
+    # Per-boundary judgments cannot see the cover letter before them, so
+    # court-forwarded letters and service sheets come back as "letter".
+    # One call over the whole outline decides which parts are enclosures.
+    # Low-confidence proposals start uncut, so they are not parts: when
+    # every cut is a continuation page there is a single part, no outline
+    # call, and the kinds stay as judged.
+    parts = _outline_parts(proposed_cuts, page_count)
+    outline_prompt = _outline_prompt(parts, page_data) if len(parts) > 1 else None
+    if outline_prompt is not None:
+        outline_started = time.perf_counter()
+        outline_error: str | None = None
+        outline: dict = {}
+        try:
+            with model_gate("qwen", defer_to_ingest=False, label=gate_label):
+                outline_started = time.perf_counter()
+                outline = run_async(
+                    _ai_outline(outline_prompt, len(parts), summary_model)
+                )
+        except Exception as exc:
+            logger.warning("AI slice outline failed: %s", describe_exception(exc))
+            outline_error = describe_exception(exc)
+        if not isinstance(outline, dict):
+            outline = {}
+        record_run(
+            **run_ids,
+            stage="slice",
+            batch_id=batch_id,
+            model=summary_model,
+            provider=chat_cfg.provider,
+            duration_ms=int((time.perf_counter() - outline_started) * 1000),
+            response_len=len(outline.get("parts") or []),
+            status="error" if outline_error else "ok",
+            error=outline_error[:200] if outline_error else None,
+        )
+        proposed_cuts = _apply_outline(
+            proposed_cuts, parts, outline, frozenset(marker_pages)
+        )
+
+    if len(parts) > 1:
+        proposed_cuts = _apply_relay_spans(proposed_cuts, parts, page_data)
+
+    return proposed_cuts, ai_failed
+
+
+def _lock_row(db: Session, source: IngestBatch | Document) -> None:
+    """Lock the source and re-read it, so a ``meta`` write keeps the keys others
+    (an agent's split suggestion) wrote meanwhile. Held until the commit."""
+    # FOR UPDATE: KEY SHARE locks exclude neither each other nor a plain UPDATE.
+    db.refresh(source, with_for_update=True)
 
 
 def prepare(batch_id: int) -> None:
@@ -804,130 +952,21 @@ def _prepare(model: type[IngestBatch] | type[Document], source_id: int) -> None:
         finally:
             pdf_doc.close()
 
-        # Every boundary between page i and i+1 (cut position = i+1) gets judged;
-        # the heuristic signals only travel with it as hints.
-        candidates = [
-            _Boundary(
-                page=i + 2,
-                prev_tail=page_data[i]["text_tail"],
-                curr_head=page_data[i + 1]["text_head"],
-                prev_head=page_data[i]["text_head"],
-                signals=tuple(
-                    _boundary_signals(
-                        page_data[i]["text_head"],
-                        page_data[i]["text_tail"],
-                        page_data[i + 1]["text_head"],
-                    )
-                ),
-            )
-            for i in range(page_count - 1)
-        ]
-        if page_count > _AI_MAX_PAGES:
-            signalled = [c for c in candidates if c.signals]
-            logger.info(
-                "prepare_slicing: %s %d has %d pages (> %d) — judging only the "
-                "%d boundaries with a heuristic signal, skipping %d",
-                label,
-                source_id,
-                page_count,
-                _AI_MAX_PAGES,
-                len(signalled),
-                len(candidates) - len(signalled),
-            )
-            candidates = signalled
-        marker_pages = {
-            c.page for c in candidates if _ATTACHMENT_SIGNALS.intersection(c.signals)
-        }
-
-        # AI pass
-        if candidates:
-            _write_progress(db, source, page_count, page_count, "ai")
-        chat_provider.reload_from_db(db)
-        chat_cfg = get_chat_config(db)
-        summary_model = chat_cfg.summary_model
-        ai_results: dict[int, dict] = {}
-        # Page breaks the AI gave no answer for; the review page says so.
-        ai_failed = 0
-        gate_label = f"slice:{label}:{source_id}"
-        if candidates:
-            slice_started = time.perf_counter()
-            slice_error: str | None = None
-            try:
-                # A person is waiting, so do not queue behind pending ingest work.
-                with model_gate("qwen", defer_to_ingest=False, label=gate_label):
-                    slice_started = time.perf_counter()
-                    ai_results = run_async(_ai_cut_judgments(candidates, summary_model))
-                ai_failed = sum(1 for r in ai_results.values() if r.get("failed"))
-            except Exception as exc:
-                logger.warning(
-                    "AI cut judgment batch failed: %s", describe_exception(exc)
-                )
-                slice_error = describe_exception(exc)
-                # No verdicts at all: _combine_proposed_cuts proposes nothing.
-                ai_results = {}
-                ai_failed = len(candidates)
-            # One aggregate entry per slicing run — the candidates fan out to
-            # many small parallel judgment calls (see _ai_cut_judgments), and
-            # docs don't exist yet at this point, so per-call/per-doc rows
-            # aren't meaningful here.
-            record_run(
-                **run_ids,
-                stage="slice",
-                batch_id=batch_id,
-                model=summary_model,
-                provider=chat_cfg.provider,
-                duration_ms=int((time.perf_counter() - slice_started) * 1000),
-                response_len=len(ai_results),
-                status="error" if slice_error else "ok",
-                error=slice_error[:200] if slice_error else None,
-            )
-
-        # Combine heuristic + AI into proposed_cuts
-        proposed_cuts = _combine_proposed_cuts(
-            candidates, ai_results, page_count, frozenset(marker_pages)
+        suggestion = (
+            (source.meta or {}).get(SPLIT_SUGGESTION_KEY)
+            if isinstance(source, Document)
+            else None
         )
-
-        # Per-boundary judgments cannot see the cover letter before them, so
-        # court-forwarded letters and service sheets come back as "letter".
-        # One call over the whole outline decides which parts are enclosures.
-        # Low-confidence proposals start uncut, so they are not parts: when
-        # every cut is a continuation page there is a single part, no outline
-        # call, and the kinds stay as judged.
-        parts = _outline_parts(proposed_cuts, page_count)
-        outline_prompt = _outline_prompt(parts, page_data) if len(parts) > 1 else None
-        if outline_prompt is not None:
-            outline_started = time.perf_counter()
-            outline_error: str | None = None
-            outline: dict = {}
-            try:
-                with model_gate("qwen", defer_to_ingest=False, label=gate_label):
-                    outline_started = time.perf_counter()
-                    outline = run_async(
-                        _ai_outline(outline_prompt, len(parts), summary_model)
-                    )
-            except Exception as exc:
-                logger.warning("AI slice outline failed: %s", describe_exception(exc))
-                outline_error = describe_exception(exc)
-            if not isinstance(outline, dict):
-                outline = {}
-            record_run(
-                **run_ids,
-                stage="slice",
-                batch_id=batch_id,
-                model=summary_model,
-                provider=chat_cfg.provider,
-                duration_ms=int((time.perf_counter() - outline_started) * 1000),
-                response_len=len(outline.get("parts") or []),
-                status="error" if outline_error else "ok",
-                error=outline_error[:200] if outline_error else None,
-            )
-            proposed_cuts = _apply_outline(
-                proposed_cuts, parts, outline, frozenset(marker_pages)
+        if suggestion and suggestion.get("page_count") != page_count:
+            suggestion = None
+        if suggestion:
+            proposed_cuts, ai_failed = suggested_cuts(suggestion), 0
+        else:
+            proposed_cuts, ai_failed = _propose_cuts(
+                db, source, page_data, run_ids=run_ids, batch_id=batch_id
             )
 
-        if len(parts) > 1:
-            proposed_cuts = _apply_relay_spans(proposed_cuts, parts, page_data)
-
+        _lock_row(db, source)
         meta = dict(source.meta or {})
         meta["slicing"] = {
             "status": "ready",
@@ -935,6 +974,7 @@ def _prepare(model: type[IngestBatch] | type[Document], source_id: int) -> None:
             "pages": page_data,
             "proposed_cuts": proposed_cuts,
             "ai_failed": ai_failed,
+            "suggested_by_agent": bool(suggestion),
         }
         source.meta = meta
         db.commit()
@@ -954,7 +994,10 @@ def _prepare(model: type[IngestBatch] | type[Document], source_id: int) -> None:
             exc_info=True,
         )
         try:
-            failed = cast("IngestBatch | Document | None", db.get(model, source_id))
+            failed = cast(
+                "IngestBatch | Document | None",
+                db.get(model, source_id, populate_existing=True, with_for_update=True),
+            )
             if failed:
                 meta = dict(failed.meta or {})
                 meta["slicing"] = {"status": "failed", "error": describe_exception(exc)}

@@ -1,4 +1,5 @@
-"""Ingest tools: upload a file, file a triage item into a case, retry processing.
+"""Ingest tools: upload a file, file a triage item into a case, retry processing,
+suggest where a PDF should be split.
 
 All need a read-write token. ``upload_document`` is the programmatic twin of
 ``POST /api/v1/upload`` for one file; ``assign_to_case`` moves the owner's own
@@ -11,11 +12,12 @@ import base64
 import binascii
 import hashlib
 import os
+from typing import Annotated
 
 from fastapi import HTTPException
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app import config
@@ -24,7 +26,8 @@ from app.mcp.db import run
 from app.mcp.principal import NOT_FOUND, READ_ONLY, McpPrincipal
 from app.models.database import Document, IngestBatch, Proceeding
 from app.models.enums import AuditEventType, PipelineStage
-from app.services import audit_service, triage_routing_service
+from app.schemas.slicing import SuggestedCut
+from app.services import audit_service, slicing_service, triage_routing_service
 from app.services.ingestion.converters import ALLOWED_EXTENSIONS
 from app.services.stage_retry import (
     RetryRefused,
@@ -231,7 +234,8 @@ def _held_refusal(held: list[int]) -> ToolError:
     ids = ", ".join(str(i) for i in held)
     return ToolError(
         f"Document(s) {ids} wait for the user to split them or keep them as one. "
-        "Only the user can decide that, in the app; nothing was reset."
+        "Only the user can decide that, in the app (suggest_split can propose the "
+        "cuts); nothing was reset."
     )
 
 
@@ -315,6 +319,49 @@ def retry_processing(
     )
 
 
+class SplitSuggestionResult(BaseModel):
+    document_id: int
+    pages: list[int]
+    url: str
+    hint: str
+
+
+def suggest_split(
+    db: Session, p: McpPrincipal, document_id: int, cuts: list[SuggestedCut]
+) -> SplitSuggestionResult:
+    _require_write(p)
+    doc = p.require_document(db, document_id, write=True)
+    try:
+        applied = slicing_service.suggest_cuts(db, doc, cuts, p.token_id)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    pages = sorted(c.page for c in cuts)
+    audit_service.record(
+        db,
+        AuditEventType.MCP_WRITE,
+        target_type="document",
+        target_id=str(document_id),
+        payload={
+            "tool": "suggest_split",
+            "api_token_id": p.token_id,
+            "cuts": [{"page": c.page, "kind": c.kind} for c in cuts],
+        },
+        actor_user_id=p.user.id,
+        actor_label=p.audit_label,
+    )
+    return SplitSuggestionResult(
+        document_id=document_id,
+        pages=pages,
+        url=f"/document/{document_id}/slice",
+        hint=(
+            "The open split review now shows these cuts."
+            if applied
+            else "The split review will open with these cuts."
+        )
+        + " Nothing is split: the user checks and confirms in the app.",
+    )
+
+
 def register(mcp: MCPServer) -> None:
     @mcp.tool(name="upload_document")
     async def _upload_document(
@@ -387,3 +434,23 @@ def register(mcp: MCPServer) -> None:
             ctx,
             lambda db, p: retry_processing(db, p, document_id, batch_id, stage),
         )
+
+    @mcp.tool(name="suggest_split")
+    async def _suggest_split(
+        ctx: Context,
+        document_id: int,
+        cuts: Annotated[list[SuggestedCut], Field(min_length=1, max_length=50)],
+    ) -> SplitSuggestionResult:
+        """Suggest where a PDF that holds several letters should be split.
+
+        Each cut names the first page of a new part (from 2 to the page count,
+        each page once), its kind (letter: a letter of its own; attachment: an
+        enclosure of the letter before it) and optionally a short note saying
+        why. Read the whole text first (read_document_text). The cuts are only a
+        proposal the user's split review opens with: nothing is split, released
+        or reprocessed, and only the user can confirm it or keep the PDF as one.
+        A second call replaces the suggestion. Only for a PDF with more than one
+        page; refused while the review is being prepared (try again later).
+        Needs a read-write token that may edit the document.
+        """
+        return await run(ctx, lambda db, p: suggest_split(db, p, document_id, cuts))

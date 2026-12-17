@@ -696,7 +696,8 @@ def register(mcp: MCPServer) -> None:
         needs_classification (no case yet) or needs_review. awaiting_split means
         a PDF that looks like several letters is held: nothing more happens
         until the user splits it or keeps it as one, in the app. You cannot do
-        either; held_for_split marks the document.
+        either, but suggest_split proposes the cuts the user's review opens
+        with; held_for_split marks the document.
 
         `total` counts all bundles. Pass next_cursor back as cursor for the next
         page (null on the last one; limit max 100); the cursor is an offset, so
