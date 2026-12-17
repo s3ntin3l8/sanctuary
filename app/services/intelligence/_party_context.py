@@ -6,7 +6,7 @@ def format_party_context(
     own_parties: list[str],
     opposing_parties: list[str],
     *,
-    for_verifier: bool = False,
+    purpose: str = "originator",
 ) -> str:
     """Return a prompt-injection block for party-identity context.
 
@@ -17,8 +17,10 @@ def format_party_context(
     Returns an empty string when no parties are configured so callers can
     safely prepend it without adding noise to an unconfigured instance.
 
-    ``for_verifier`` words the block for the second-opinion model, which judges
-    already extracted values and sets no originator_type itself.
+    ``purpose`` words the block: ``"originator"`` (default) sets originator_type,
+    ``"verifier"`` is for the second-opinion model, which judges already
+    extracted values and sets no originator_type itself, ``"brief"`` tells the
+    case brief who the reader is (the user, addressed as "you").
     """
     own_self = (own_self or "").strip()
     own_parties = [p.strip() for p in (own_parties or []) if p and str(p).strip()]
@@ -29,7 +31,19 @@ def format_party_context(
 
     own_names = [n for n in ([own_self] + own_parties) if n]
 
-    if for_verifier:
+    if purpose == "brief":
+        lines = ["### The reader of this brief (authoritative):"]
+        if own_self:
+            lines.append(f'- THE USER (the reader, address as "you"): {own_self}')
+        if own_parties:
+            lines.append(f"- THE USER'S COUNSEL: {', '.join(own_parties)}")
+        if opposing:
+            lines.append(
+                f"- OPPOSING SIDE (the other party and their counsel): {', '.join(opposing)}"
+            )
+        return "\n".join(lines)
+
+    if purpose == "verifier":
         lines = [
             "### Known parties (authoritative — the user's side and the other side):"
         ]

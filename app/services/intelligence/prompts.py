@@ -4,7 +4,7 @@ import re
 
 # Bump when any prompt in this module changes.
 # Used to correlate AI debug log entries to prompt versions.
-PROMPT_VERSION = "2026-12-17.1"
+PROMPT_VERSION = "2026-12-17.2"
 # Bumping convention: every commit that edits a system prompt or user-suffix
 # string in this file bumps PROMPT_VERSION in the same commit. Format
 # `YYYY-MM-DD.N` (N starts at 1 each day, increments within the day). The
@@ -724,6 +724,8 @@ Extract these fields:
   Anchor your choice in the most recent CRITICAL or SIGNIFICANT document and any UPCOMING hearing in the chronology. If the only signals are administrative/informational documents, keep intake.
 - status_rationale: one short sentence naming the concrete signal that pinned the status (cite a dated event from the chronology, not generic reasoning).
 
+Who the brief is for: it is written for the user named in the "The reader of this brief" block at the start of the input. Address the user as "you"/"your" in every text field (posture, pressure_points, next_move, status_rationale); never use the user's name or a role label such as "the applicant" or "the plaintiff" for them. The user's lawyer is "your lawyer"; the other party is called by name. When the user's name is not given, write neutrally and do not guess which side is the user's.
+
 If the case has no documents yet, return:
 {"posture": "No documents have been processed yet.", "pressure_points": [], "next_move": "Ingest the first document to begin analysis.", "detected_status": "intake", "status_rationale": "No documents ingested yet."}"""
     + "\n\n"
@@ -800,7 +802,7 @@ VERIFIER_ACTION_ITEMS = """Section "action_items" (target_kind "action_item" wit
 - status: one of the values listed with the item.
 - client_role (cost_signal): winner | loser | unset, from the user's side of a cost decision."""
 
-VERIFIER_BRIEF = """Section "brief" (target_kind "case_brief", target_id null, field posture | next_move | detected_status): the case brief the local model wrote from the case's documents, which are summarised in the input. posture and next_move are short texts; detected_status is one of the case status values listed with the item. Disagree when the documents contradict it; proposed_value is the corrected text or status value."""
+VERIFIER_BRIEF = """Section "brief" (target_kind "case_brief", target_id null, field posture | next_move | detected_status): the case brief the local model wrote from the case's documents, which are summarised in the input. posture and next_move are short texts; detected_status is one of the case status values listed with the item. Disagree when the documents contradict it; proposed_value is the corrected text or status value. The brief addresses the user as "you"/"your": that is by design and not an error, "you" means the user named in the party block. A corrected text uses the same form of address."""
 
 for _prompt_name in (
     "BATCH_ANALYZER_SYSTEM",

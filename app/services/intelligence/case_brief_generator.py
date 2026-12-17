@@ -241,6 +241,7 @@ def _call_brief_sync(
     chronology_context: str = "",
     claims_context: str = "",
     entities_context: str = "",
+    party_block: str = "",
     model: str = "",
     db=None,
 ) -> dict:
@@ -270,7 +271,7 @@ def _call_brief_sync(
         for d in docs
     )
 
-    prompt = f"""Case: {sanitize_oneline(case.title, 200)} ({case.id}) — current_status: {case.status}
+    prompt = f"""{(party_block + chr(10) + chr(10)) if party_block else ""}Case: {sanitize_oneline(case.title, 200)} ({case.id}) — current_status: {case.status}
 Cost exposure: {case.total_cost_exposure or 0} cents
 
 Proceedings:
@@ -346,6 +347,20 @@ def generate(case_id: str) -> None:
         # Load per-case opposing parties (may be empty before first brief)
         case_opposing: list[str] = case.opposing_parties or []
 
+        from app.services.case_service import get_case_opposing_parties
+        from app.services.intelligence._party_context import format_party_context
+        from app.services.intelligence.prompts import sanitize_oneline
+
+        def _clean(names: list[str]) -> list[str]:
+            return [c for c in (sanitize_oneline(n, 150) for n in names) if c]
+
+        party_block = format_party_context(
+            own_self=sanitize_oneline(own_self, 150),
+            own_parties=_clean(own_parties),
+            opposing_parties=_clean(get_case_opposing_parties(case.id, db)),
+            purpose="brief",
+        )
+
         # Fingerprint the inputs as read now: a change while the call runs
         # leaves the new brief stale, as it should.
         inputs_hash = brief_inputs_hash(db, case)
@@ -358,6 +373,7 @@ def generate(case_id: str) -> None:
                 chronology_context=chronology_context,
                 claims_context=claims_context,
                 entities_context=entities_context,
+                party_block=party_block,
                 model=cfg.summary_model,
                 db=db,
             )

@@ -103,7 +103,7 @@ def build_case_chat_prompt(
     context = f"""Case: {case.title} ({case.id}) — Status: {case.status.value}
 Cost exposure: {case.total_cost_exposure or 0} cents
 
-Case AI Brief:
+Case AI Brief (addressed to the user; "you" is the user):
 {brief_block or "(not yet generated)"}
 
 {chronology_block}

@@ -5,7 +5,10 @@
 stale when they differ. It covers what the brief prompt reads and a user can
 change: each document's classification and summary, claims (text and
 status), proceedings (court, Aktenzeichen, status), action items and costs
-(the chronology the prompt reads), reactions and the cost exposure. The
+(the chronology the prompt reads), reactions and the cost exposure, and the
+names the prompt addresses the user by: the configured own name and counsel and
+the case's user-set opposing parties (not the computed ``case.parties``, which
+the brief rewrites itself and would be stale at once). The
 case's own status is left out, since the brief itself sets it; so are
 entities, which are only ever added by extraction alongside a document change
 that already moves the hash.
@@ -26,6 +29,7 @@ from app.models.database import (
     UserReaction,
 )
 from app.repositories.claim import ClaimRepository
+from app.services.user_settings_service import get_party_identity
 
 
 def _iso(value) -> str | None:
@@ -108,7 +112,13 @@ def brief_inputs_hash(db: Session, case: Case) -> str:
         (c.id, c.claim_text, str(c.status))
         for c in ClaimRepository(db).claims_for_case(case.id)
     )
+    identity = get_party_identity(db)
     payload = {
+        "own_self": (identity.get("own_self") or "").strip(),
+        "own_parties": [str(p).strip() for p in identity.get("own_parties") or []],
+        "opposing_parties": [
+            str(p).strip() for p in (case.opposing_parties or []) if p
+        ],
         "documents": [
             [
                 d.id,
