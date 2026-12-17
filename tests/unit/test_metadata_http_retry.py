@@ -128,3 +128,71 @@ def test_metadata_http_401_fails_without_retry(db_session, monkeypatch):
 
     assert len(calls) == 1
     assert _metadata_status(db_session, doc_id) == StageStatus.FAILED.value
+
+
+@pytest.mark.unit
+def test_metadata_retries_a_stream_that_ended_with_an_error(db_session, monkeypatch):
+    from app.services.ai_provider import AiStreamError
+
+    doc_id = _make_doc(db_session, "_MR3")
+    calls = []
+
+    def _cut_off(doc_id, db):
+        calls.append(doc_id)
+        if len(calls) == 1:
+            raise AiStreamError("AI stream error: Model unloaded.")
+
+    monkeypatch.setattr("app.services.ai_summary._summarize_document_sync", _cut_off)
+    monkeypatch.setattr("app.tasks.document_processing.time.sleep", lambda s: None)
+
+    from app.tasks.document_processing import _run_phase1_summary
+
+    _run_phase1_summary(doc_id)
+
+    assert len(calls) == 2
+    assert _metadata_status(db_session, doc_id) == StageStatus.COMPLETED.value
+
+
+def _flaky_503(headers):
+    calls: list[int] = []
+
+    def _flaky(doc_id, db):
+        calls.append(doc_id)
+        if len(calls) <= 2:
+            req = httpx.Request("POST", "http://lm/v1/chat/completions")
+            raise httpx.HTTPStatusError(
+                "HTTP 503",
+                request=req,
+                response=httpx.Response(503, request=req, headers=headers),
+            )
+
+    return calls, _flaky
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("headers", "expected_sleeps"),
+    [
+        ({}, [10, 30]),  # no Retry-After: the fixed backoff as before
+        ({"Retry-After": "45"}, [45, 45]),  # waits at least what the proxy asks
+        ({"Retry-After": "5"}, [10, 30]),  # never shorter than the backoff
+        ({"Retry-After": "900"}, [60, 60]),  # capped at 60 s
+        ({"Retry-After": "tomorrow"}, [10, 30]),
+    ],
+)
+def test_metadata_waits_out_a_503_retry_after(
+    db_session, monkeypatch, headers, expected_sleeps
+):
+    doc_id = _make_doc(db_session, "_MR4")
+    calls, flaky = _flaky_503(headers)
+    sleeps: list[float] = []
+    monkeypatch.setattr("app.services.ai_summary._summarize_document_sync", flaky)
+    monkeypatch.setattr("app.tasks.document_processing.time.sleep", sleeps.append)
+
+    from app.tasks.document_processing import _run_phase1_summary
+
+    _run_phase1_summary(doc_id)
+
+    assert sleeps == expected_sleeps
+    assert len(calls) == 3
+    assert _metadata_status(db_session, doc_id) == StageStatus.COMPLETED.value

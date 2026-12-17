@@ -45,6 +45,11 @@ from app.services.ai_config import OcrConfig, config_host_key
 from app.services.ingestion import ocr_crosscheck
 from app.services.model_gate import model_gate
 from app.services.request_slots import request_slot
+from app.services.transient_errors import (
+    has_transient_backend_marker,
+    response_error_text,
+    retry_wait_seconds,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -215,11 +220,16 @@ def _render_pages(file_path: str, *, dpi: int = CHANDRA_DPI) -> Generator[bytes]
 
 
 def _is_transient(exc: BaseException) -> bool:
-    """Connection errors, timeouts, HTTP 429 and 5xx are worth another try;
-    any other HTTP error (a bad request, a rejected key) will fail again."""
+    """Connection errors, timeouts, HTTP 429 and 5xx are worth another try, and
+    so is a 4xx whose body says the model was unloaded or is still loading (LM
+    Studio swaps models under a running request); any other HTTP error (a bad
+    request, a rejected key) will fail again. ``raise_for_status`` leaves the
+    body out of the exception text, so it is read from the response."""
     if isinstance(exc, httpx.HTTPStatusError):
         status = exc.response.status_code
-        return status == 429 or status >= 500
+        if status == 429 or status >= 500:
+            return True
+        return has_transient_backend_marker(response_error_text(exc.response))
     return isinstance(exc, httpx.TransportError)
 
 
@@ -476,9 +486,14 @@ def extract_with_chandra(
                     if not will_retry:
                         raise
                     # Event.wait, not sleep: the document deadline sets
-                    # `abandoned`, which ends the backoff at once.
+                    # `abandoned`, which ends the backoff at once. A 503 that
+                    # says Retry-After makes it longer (capped), and no request
+                    # slot is held meanwhile (the `with` above has ended).
                     if abandoned.wait(
-                        CHANDRA_PAGE_RETRY_BACKOFF_SECONDS * 2 ** (attempt - 1)
+                        retry_wait_seconds(
+                            exc,
+                            CHANDRA_PAGE_RETRY_BACKOFF_SECONDS * 2 ** (attempt - 1),
+                        )
                     ):
                         logger.warning(
                             "chandra OCR retry of page %d of %s abandoned: "

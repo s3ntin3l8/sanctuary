@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 from pathlib import Path
 from urllib.parse import quote
 
@@ -132,13 +133,36 @@ CHANDRA_DOCUMENT_DEADLINE_SECONDS = float(
     os.getenv("CHANDRA_DOCUMENT_DEADLINE_SECONDS", "1500")
 )  # 25 min
 # A page whose OCR call fails with a transient error (connection error,
-# timeout, HTTP 429 or 5xx) is retried this many times, waiting
-# CHANDRA_PAGE_RETRY_BACKOFF_SECONDS * 2**n between attempts. A permanent
-# error (other 4xx) is never retried. Retries stop at the document deadline.
+# timeout, HTTP 429 or 5xx, or a 4xx whose body says the model was unloaded or
+# is still loading) is retried this many times, waiting
+# CHANDRA_PAGE_RETRY_BACKOFF_SECONDS * 2**n between attempts (at least a 503's
+# numeric Retry-After, up to 60 s). Any other 4xx is never retried. Retries
+# stop at the document deadline.
 CHANDRA_PAGE_RETRIES = int(os.getenv("CHANDRA_PAGE_RETRIES", "2"))
 CHANDRA_PAGE_RETRY_BACKOFF_SECONDS = float(
     os.getenv("CHANDRA_PAGE_RETRY_BACKOFF_SECONDS", "2")
 )
+
+# Name of a request header that tells a queueing proxy in front of the model
+# server (e.g. llm-turnstile: ``X-Turnstile-Priority``) that a person is waiting:
+# requests of the chat stream and the slicing review send it as ``high``. Empty
+# (the default) sends no header at all; every other request leaves the proxy's
+# own default priority in force. Never sent to an external endpoint.
+_HEADER_NAME_RE = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+_RESERVED_HEADER_NAMES = frozenset(
+    {"authorization", "content-type", "content-length", "host", "x-api-key"}
+)
+AI_PRIORITY_HEADER = os.getenv("AI_PRIORITY_HEADER", "").strip()
+if AI_PRIORITY_HEADER and (
+    not _HEADER_NAME_RE.fullmatch(AI_PRIORITY_HEADER)
+    or AI_PRIORITY_HEADER.lower() in _RESERVED_HEADER_NAMES
+):
+    raise ValueError(
+        f"AI_PRIORITY_HEADER={AI_PRIORITY_HEADER!r} is not usable: give the name of "
+        "an HTTP header such as X-Turnstile-Priority (letters, digits and "
+        "-!#$%&'*+.^_`|~ only; not Authorization, Content-Type, Content-Length, "
+        "Host or X-Api-Key), or leave it empty to send no header."
+    )
 
 # AI Provider Configuration. Registered instances always store "auto" (the UI
 # no longer exposes a manual picker — API shape is probed at runtime); this env

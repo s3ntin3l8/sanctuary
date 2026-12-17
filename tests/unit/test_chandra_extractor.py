@@ -461,9 +461,8 @@ def _run_with_transport(handler, *, page_count=1, backoff=0.01, **kwargs):
             "app.services.ingestion.ocr_crosscheck.second_opinion", return_value=None
         ),
     ):
-        return extract_with_chandra(
-            "doc.pdf", ocr_config=_OCR_CFG, max_workers=1, **kwargs
-        )
+        kwargs.setdefault("ocr_config", _OCR_CFG)
+        return extract_with_chandra("doc.pdf", max_workers=1, **kwargs)
 
 
 @pytest.mark.unit
@@ -667,3 +666,289 @@ def test_a_failure_after_a_retried_http_call_is_logged(caplog):
         "RecursionError" in r.getMessage() and "retrying" not in r.getMessage()
         for r in caplog.records
     )
+
+
+# ---------------------------------------------------------------------------
+# A model server that swaps models or queues requests
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"error":"Model unloaded."}',
+        '{"error":"Failed to load model \\"chandra-ocr-2\\""}',
+        '{"error":{"message":"Model has not started loading","type":"x"}}',
+    ],
+)
+def test_a_400_that_says_the_model_was_unloaded_is_retried(body):
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(400, text=body)
+        return httpx.Response(200, json=_OK_BODY)
+
+    result = _run_with_transport(handler)
+    assert len(calls) == 2
+    assert result["metadata"]["page_failures"] == []
+    assert "page text" in result["content"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("status", [400, 401, 404, 413])
+def test_other_4xx_with_an_ordinary_body_stay_final(status):
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(status, json={"error": {"message": "bad request"}})
+        return httpx.Response(200, json=_OK_BODY)
+
+    result = _run_with_transport(handler, page_count=2)
+    assert len(calls) == 2  # one try for the 4xx, one for page 2
+    assert result["metadata"]["page_failures"] == [1]
+
+
+class _RecordingEvent:
+    """threading.Event stand-in: records how long each wait was asked for."""
+
+    waits: list[float | None] = []
+
+    def __init__(self):
+        self._set = False
+
+    def is_set(self):
+        return self._set
+
+    def set(self):
+        self._set = True
+
+    def wait(self, timeout=None):
+        _RecordingEvent.waits.append(timeout)
+        return False
+
+
+def _recorded_waits(handler, *, backoff=2.0, **kwargs):
+    import threading
+    import types
+
+    import app.services.ingestion.chandra_extractor as mod
+
+    _RecordingEvent.waits = []
+    fake_threading = types.SimpleNamespace(
+        Event=_RecordingEvent, BoundedSemaphore=threading.BoundedSemaphore
+    )
+    with patch.object(mod, "threading", fake_threading):
+        result = _run_with_transport(handler, backoff=backoff, **kwargs)
+    return result, list(_RecordingEvent.waits)
+
+
+def _flaky(first):
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            return first
+        return httpx.Response(200, json=_OK_BODY)
+
+    return handler
+
+
+@pytest.mark.unit
+def test_a_503_with_retry_after_is_waited_out_at_least_that_long():
+    import httpx
+
+    result, waits = _recorded_waits(
+        _flaky(httpx.Response(503, headers={"Retry-After": "17"}))
+    )
+    assert waits == [17.0]  # longer than the 2 s backoff
+    assert result["metadata"]["page_failures"] == []
+
+
+@pytest.mark.unit
+def test_retry_after_never_shortens_the_backoff():
+    import httpx
+
+    _, waits = _recorded_waits(
+        _flaky(httpx.Response(503, headers={"Retry-After": "1"})), backoff=2.0
+    )
+    assert waits == [2.0]
+
+
+@pytest.mark.unit
+def test_a_long_retry_after_is_capped_at_sixty_seconds():
+    import httpx
+
+    _, waits = _recorded_waits(
+        _flaky(httpx.Response(503, headers={"Retry-After": "900"}))
+    )
+    assert waits == [60.0]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "response_kwargs",
+    [
+        {"status_code": 503},  # no header: the backoff as before
+        {"status_code": 503, "headers": {"Retry-After": "soon"}},
+        {"status_code": 503, "headers": {"Retry-After": "nan"}},
+        {
+            "status_code": 503,
+            "headers": {"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"},
+        },
+        {"status_code": 429, "headers": {"Retry-After": "30"}},  # 503 only
+        {"status_code": 500, "headers": {"Retry-After": "30"}},
+    ],
+)
+def test_without_a_numeric_503_retry_after_the_backoff_is_unchanged(response_kwargs):
+    import httpx
+
+    _, waits = _recorded_waits(_flaky(httpx.Response(**response_kwargs)))
+    assert waits == [2.0]
+
+
+@pytest.mark.unit
+def test_the_second_retry_still_doubles_the_backoff():
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) <= 2:
+            return httpx.Response(503)
+        return httpx.Response(200, json=_OK_BODY)
+
+    _, waits = _recorded_waits(handler)
+    assert waits == [2.0, 4.0]
+
+
+@pytest.mark.unit
+def test_the_document_deadline_ends_a_retry_after_wait():
+    import time
+
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(503, headers={"Retry-After": "60"})
+
+    started = time.perf_counter()
+    with pytest.raises(Exception, match="failed OCR"):
+        _run_with_transport(handler, backoff=0.01, document_deadline=0.3)
+    assert time.perf_counter() - started < 5
+    assert len(calls) == 1
+
+
+@pytest.mark.unit
+def test_no_request_slot_is_held_during_a_retry_after_wait():
+    import httpx
+
+    held = {"now": False}
+    held_during_wait: list[bool] = []
+
+    @contextlib.contextmanager
+    def _slot(*_a, **_k):
+        held["now"] = True
+        try:
+            yield
+        finally:
+            held["now"] = False
+
+    import threading
+    import types
+
+    import app.services.ingestion.chandra_extractor as mod
+
+    class _Event(_RecordingEvent):
+        def wait(self, timeout=None):
+            held_during_wait.append(held["now"])
+            return False
+
+    fake_threading = types.SimpleNamespace(
+        Event=_Event, BoundedSemaphore=threading.BoundedSemaphore
+    )
+    real_client = httpx.Client
+    handler = _flaky(httpx.Response(503, headers={"Retry-After": "5"}))
+    with (
+        _patch_render(1),
+        patch(
+            "httpx.Client",
+            side_effect=lambda **kw: real_client(
+                transport=httpx.MockTransport(handler), **kw
+            ),
+        ),
+        patch.object(mod, "threading", fake_threading),
+        patch.object(mod, "model_gate", side_effect=_fake_gate),
+        patch.object(mod, "request_slot", side_effect=_slot),
+        patch(
+            "app.services.ingestion.ocr_crosscheck.second_opinion", return_value=None
+        ),
+    ):
+        extract_with_chandra("doc.pdf", ocr_config=_OCR_CFG, max_workers=1)
+    assert held_during_wait == [False]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("priority_header", ["", "X-Turnstile-Priority"])
+def test_ocr_requests_are_byte_for_byte_what_they_were_and_never_ask_for_priority(
+    monkeypatch, priority_header
+):
+    import json
+
+    import httpx
+
+    import app.services.ai_provider as provider_mod
+
+    monkeypatch.setattr(provider_mod, "AI_PRIORITY_HEADER", priority_header)
+    seen: list[httpx.Request] = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=_OK_BODY)
+
+    cfg = OcrConfig(
+        id="ocr-1",
+        label="test",
+        base_url="http://ocr.local",
+        provider="openai",
+        api_key="test-key",  # pragma: allowlist secret
+        ocr_model="chandra-ocr-2",
+    )
+    _run_with_transport(handler, ocr_config=cfg)
+    (req,) = seen
+    assert str(req.url) == "http://ocr.local/v1/chat/completions"
+    assert dict(req.headers) == {
+        "host": "ocr.local",
+        "accept": "*/*",
+        "accept-encoding": dict(req.headers)["accept-encoding"],
+        "connection": "keep-alive",
+        "user-agent": dict(req.headers)["user-agent"],
+        "content-length": str(len(req.content)),
+        "content-type": "application/json",
+        "authorization": "Bearer test-key",  # pragma: allowlist secret
+    }
+    body = json.loads(req.content)
+    assert sorted(body) == [
+        "chat_template_kwargs",
+        "enable_thinking",
+        "max_tokens",
+        "messages",
+        "model",
+        "stream",
+        "temperature",
+        "top_p",
+    ]
