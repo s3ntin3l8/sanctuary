@@ -82,6 +82,7 @@ from app.services.cost_service import has_single_winner
 from app.services.document_review_service import FIELD_SOURCE_MARKS
 from app.services.intelligence import prompts
 from app.services.intelligence._ai_call import (
+    _CUT_OFF_STOP_REASONS,
     _release_read_transaction,
     _scope_file,
     _write_block,
@@ -102,6 +103,10 @@ VERIFIER_OPTIONS: dict[str, Any] = {
     "temperature": 0.0,
     "_include_user_context": False,
 }
+# On Anthropic only the tokens used are billed and the model's thinking counts
+# towards the cap, so a long document gets room. A local server may refuse or
+# reserve a larger cap, so the others keep VERIFIER_OPTIONS' value.
+VERIFIER_ANTHROPIC_MAX_TOKENS = 32000
 # Document text sent per call: the first windows (cut at page boundaries) up
 # to this many characters. The rest of a very long document is not sent.
 VERIFIER_MAX_CHARS = 120_000
@@ -518,6 +523,7 @@ def _call(
     stop_reason: str | None = None
     refusal_category: str | None = None
     error: str | None = None
+    answer: VerifierFindings | None = None
     try:
         # The verifier's host takes its own request limit (shared with the chat
         # model when it is the same host); waits in place unless the task
@@ -545,6 +551,11 @@ def _call(
                     options={
                         **VERIFIER_OPTIONS,
                         "_cache_system": True,
+                        **(
+                            {"max_tokens": VERIFIER_ANTHROPIC_MAX_TOKENS}
+                            if ptype == ProviderType.ANTHROPIC
+                            else {}
+                        ),
                         "_response_schema": VerifierFindings.model_json_schema(),
                         "_schema_name": "VerifierFindings",
                     },
@@ -555,6 +566,21 @@ def _call(
             )
             if stop_reason == "refusal":
                 error = f"refused ({refusal_category or 'unknown'})"
+            elif stop_reason in _CUT_OFF_STOP_REASONS:
+                # Never parsed: a cut-off list must not be repaired into a
+                # shorter valid one.
+                error = "cut off at the output limit"
+            else:
+                try:
+                    answer = VerifierFindings.model_validate(parse_json_response(text))
+                except (ValueError, ValidationError) as exc:
+                    # The error text never quotes the answer.
+                    error = "unusable answer"
+                    logger.warning(
+                        "Verifier call %s returned an unusable answer: %s",
+                        label,
+                        describe_exception(exc),
+                    )
     except Exception as exc:
         error = describe_exception(exc)
         logger.warning("Verifier call %s failed: %s", label, error)
@@ -602,17 +628,7 @@ def _call(
             refusal_category=refusal_category,
             external=is_external_endpoint(cfg.base_url),
         )
-    if error is not None:
-        return None
-    try:
-        return VerifierFindings.model_validate(parse_json_response(text))
-    except (ValueError, ValidationError) as exc:
-        logger.warning(
-            "Verifier call %s returned an unusable answer: %s",
-            label,
-            describe_exception(exc),
-        )
-        return None
+    return None if error is not None else answer
 
 
 def _party_block(db: Session, case_id: str | None) -> str:
@@ -961,7 +977,7 @@ def verify_case_brief(db: Session, case_id: str) -> VerifyResult:
         case_id=case.id,
     )
     if answer is None:
-        return VerifyResult(called=True)
+        return VerifyResult(called=True, failed=True)
     recorded, dropped, left_out = _record_all(
         db, offer, answer, document_id=None, case_id=case.id
     )

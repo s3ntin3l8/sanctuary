@@ -70,6 +70,9 @@ class FakeAnthropic:
         # A numbered answer sent as it is, e.g. {"agreed": [1], "findings": []}.
         self.answer: dict | None = None
         self.raw: str | None = None
+        # The message_delta's stop_reason / stop_details, when set.
+        self.stop_reason: str | None = None
+        self.stop_details: dict | None = None
         self.status = 200
 
     def messages(self) -> list[httpx.Request]:
@@ -124,7 +127,18 @@ class FakeAnthropic:
                     "message": {"usage": {"input_tokens": 120, "output_tokens": 1}},
                 },
                 {"type": "content_block_delta", "delta": {"text": text}},
-                {"type": "message_delta", "usage": {"output_tokens": 42}},
+                {
+                    "type": "message_delta",
+                    "usage": {"output_tokens": 42},
+                    "delta": {
+                        k: v
+                        for k, v in (
+                            ("stop_reason", self.stop_reason),
+                            ("stop_details", self.stop_details),
+                        )
+                        if v is not None
+                    },
+                },
                 {"type": "message_stop"},
             ]
             body = "".join(f"data: {json.dumps(e)}\n\n" for e in events)
@@ -563,6 +577,113 @@ def test_unusable_answer_records_nothing(db_session, sample_case, fake_api):
     result = verifier.verify_document(db_session, doc.id)
     assert result.called and result.recorded == 0
     assert _findings(db_session) == []
+
+
+def _verifier_runs(tmp_data, kind: str, scope_id) -> list[dict]:
+    return [
+        r
+        for r in _runs(tmp_data)
+        if r["stage"] == "verifier"
+        and r["kind"] == kind
+        and r["scope_id"] == str(scope_id)
+    ]
+
+
+def _fail_cases():
+    valid = json.dumps({"agreed": [1], "findings": []})
+    return [
+        # The beginning is valid JSON: a repair would turn it into a shorter list.
+        ("cut", valid[:-1], "max_tokens", None, "cut off at the output limit"),
+        ("refused", "", "refusal", {"category": "cyber"}, "refused (cyber)"),
+        ("invalid", "I cannot help with that.", None, None, "unusable answer"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("raw", "stop", "details", "error"),
+    [c[1:] for c in _fail_cases()],
+    ids=[c[0] for c in _fail_cases()],
+)
+def test_a_failed_document_answer_is_one_error_row_and_no_finding(
+    db_session, sample_case, fake_api, isolate_data_dir, raw, stop, details, error
+):
+    _configure(db_session, groups=("document_fields",))
+    doc = _doc(db_session, sample_case.id)
+    fake_api.raw, fake_api.stop_reason, fake_api.stop_details = raw, stop, details
+    result = verifier.verify_document(db_session, doc.id)
+    assert result.called and result.failed and result.recorded == 0
+    assert _findings(db_session) == []
+    assert len(fake_api.messages()) == 1
+    (run,) = _verifier_runs(isolate_data_dir, "doc", doc.id)
+    assert run["status"] == "error" and run["error"] == error
+    db_session.refresh(doc)
+    assert "verified_request" not in (doc.meta or {})
+
+
+@pytest.mark.parametrize(
+    ("raw", "stop", "details", "error"),
+    [c[1:] for c in _fail_cases()],
+    ids=[c[0] for c in _fail_cases()],
+)
+def test_a_failed_brief_answer_is_one_error_row_and_reports_failure(
+    db_session, sample_case, fake_api, isolate_data_dir, raw, stop, details, error
+):
+    from app.tasks.verify import _verify_case_brief
+
+    _configure(db_session, groups=("brief",))
+    sample_case.ai_brief = {"posture": "Defensive.", "next_move": "Wait."}
+    db_session.commit()
+    fake_api.raw, fake_api.stop_reason, fake_api.stop_details = raw, stop, details
+    before = len(_verifier_runs(isolate_data_dir, "case", sample_case.id))
+    assert _verify_case_brief(sample_case.id) == {
+        "status": "failed",
+        "case_id": sample_case.id,
+    }
+    assert _findings(db_session) == []
+    assert len(fake_api.messages()) == 1
+    runs = _verifier_runs(isolate_data_dir, "case", sample_case.id)
+    assert len(runs) == before + 1
+    assert runs[-1]["status"] == "error" and runs[-1]["error"] == error
+    assert verifier.verify_case_brief(db_session, sample_case.id).failed
+
+
+def test_a_complete_answer_still_works_with_a_stop_reason(
+    db_session, sample_case, fake_api, isolate_data_dir
+):
+    _configure(db_session, groups=("document_fields",))
+    doc = _doc(db_session, sample_case.id)
+    fake_api.stop_reason = "end_turn"
+    result = verifier.verify_document(db_session, doc.id)
+    assert not result.failed
+    (run,) = _verifier_runs(isolate_data_dir, "doc", doc.id)
+    assert run["status"] == "ok"
+
+
+def _max_tokens(request: httpx.Request) -> int:
+    return json.loads(request.content)["max_tokens"]
+
+
+def test_anthropic_gets_32000_output_tokens(db_session, sample_case, fake_api):
+    _configure(db_session, groups=("document_fields",))
+    doc = _doc(db_session, sample_case.id)
+    verifier.verify_document(db_session, doc.id)
+    (request,) = fake_api.messages()
+    assert _max_tokens(request) == 32000
+
+
+def test_an_openai_compatible_endpoint_keeps_8192(db_session, sample_case, fake_api):
+    from app.services.ai_provider import AIProvider, ProviderType
+
+    _configure(db_session, groups=("document_fields",))
+    doc = _doc(db_session, sample_case.id)
+
+    async def openai(_self):
+        return ProviderType.OPENAI
+
+    with patch.object(AIProvider, "get_type", openai):
+        verifier.verify_document(db_session, doc.id)
+    (request,) = [r for r in fake_api.requests if r.url.path.endswith("/completions")]
+    assert _max_tokens(request) == 8192
 
 
 def test_repeated_agreement_is_one_row(db_session, sample_case, fake_api):

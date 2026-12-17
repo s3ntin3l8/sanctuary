@@ -118,7 +118,7 @@ def _verify_case(case_id: str) -> dict:
     return {
         "status": "done",
         "case_id": case_id,
-        "brief_checked": brief.called,
+        "brief_checked": brief.called and not brief.failed,
         "documents": len(doc_ids),
     }
 
@@ -162,6 +162,8 @@ def _verify_case_brief(case_id: str) -> dict:
         return {"status": "failed", "case_id": case_id}
     finally:
         db.close()
+    if result.failed:
+        return {"status": "failed", "case_id": case_id}
     return {
         "status": "done" if result.called else "skipped",
         "case_id": case_id,
