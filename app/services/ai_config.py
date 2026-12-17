@@ -371,6 +371,8 @@ def publish_host_limits(db) -> None:
 
     limits = {h["host"]: h["limit"] for h in hosts_in_use(db)}
     limits.update(_stored_host_limits(db))
+    # Not a model host: how many ``remote`` tasks may wait in place at once.
+    limits[request_slots.REMOTE_WAITERS_HOST] = INGEST_WORKER_EXTRA_PROCESSES
     request_slots.set_limits(limits)
 
 

@@ -168,7 +168,7 @@ def reindex_all_embeddings_task(self, put_back_since: float | None = None):
     so this task only loops over rows.
 
     On ``ai`` its requests wait for their slot in place; on ``remote`` the task
-    takes one slot for the whole job or is put back. A task started on the
+    is put back while the host is full (each request then takes its own slot). A task started on the
     wrong queue for the current settings is only sent to the right one.
     """
     from app.tasks.host_routing import admitted, host_for_task, moved_to_right_queue
@@ -177,9 +177,9 @@ def reindex_all_embeddings_task(self, put_back_since: float | None = None):
         return {"status": "moved"}
 
     # On ``remote`` a full host puts the bulk job back instead of holding an
-    # ingest process while it waits; once admitted it holds one slot for the
-    # whole job (its requests use it).
-    with admitted(self, host_for_task(self.name), (), put_back_since) as go:
+    # ingest process while it waits. It holds no slot between its requests:
+    # one held for the whole job would starve OCR and new documents on the host.
+    with admitted(self, host_for_task(self.name), (), put_back_since, hold=False) as go:
         if not go:
             return {"status": "put_back"}
         return _reindex_all(self)

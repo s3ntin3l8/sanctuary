@@ -669,8 +669,16 @@ def test_a_put_back_task_keeps_its_claim_and_its_marker(db_session, hosts, task_
         db_session.expire_all()
         stage = stages_dict(db_session.get(Document, task_doc.id))["embeddings"]
         assert stage["status"] == StageStatus.RUNNING.value  # still claimed
-        # Dated, so the recovery sweep's min-age gate covers the wait.
-        assert stage.get("started_at")
+        # Dated by its own field, so the recovery sweep's min-age gate covers
+        # the wait; started_at stays for a worker really running the stage, so
+        # the queue still shows the document as waiting.
+        assert stage.get("put_back_at")
+        assert not stage.get("started_at")
+        from app.services.worker_queue import _executing_stages, _waiting_stages
+
+        doc = db_session.get(Document, task_doc.id)
+        assert "embeddings" not in _executing_stages(doc)
+        assert "embeddings" in _waiting_stages(doc)
         from app.services.pipeline_status import recover_orphaned_running_stages
 
         stats = recover_orphaned_running_stages(db_session)
@@ -902,3 +910,53 @@ def test_the_query_embedding_is_interactive_and_never_waits(db_session, hosts):
         assert time.monotonic() - started < 5
     finally:
         _release(hold)
+
+
+def test_the_waiter_cap_is_published_as_the_spare_ingest_processes(db_session):
+    from app.services import ai_config
+    from app.services.request_slots import REMOTE_WAITERS_HOST
+
+    rs.set_limit(REMOTE_WAITERS_HOST, 99)
+    ai_config.publish_host_limits(db_session)
+    holds = [rs.task_slot(REMOTE_WAITERS_HOST) for _ in range(3)]
+    entered = []
+    try:
+        for h in holds:
+            entered.append(h.__enter__())
+        assert entered == [True] * ai_config.INGEST_WORKER_EXTRA_PROCESSES + [False] * (
+            3 - ai_config.INGEST_WORKER_EXTRA_PROCESSES
+        )
+    finally:
+        for h, ok in zip(holds, entered, strict=True):
+            if ok:
+                h.__exit__(None, None, None)
+
+
+def test_a_reindex_is_admitted_without_holding_a_slot(db_session, hosts):
+    """The bulk job checks the host has room but keeps no slot between its
+    requests: another task's request gets one while the job runs."""
+    _setup(
+        db_session,
+        chat=hosts["chat"],
+        embed=hosts["other"],
+        verifier_host=hosts["other"],
+    )
+    rs.set_limit(hosts["other"], 1)
+    from app.tasks.generate_embedding import reindex_all_embeddings_task
+
+    task = _on_queue(reindex_all_embeddings_task, REMOTE_QUEUE)
+    seen: list[int] = []
+
+    def _between_documents(self):
+        seen.append(rs.inflight_count(hosts["other"]))
+        with rs.request_slot(hosts["other"], timeout=1):
+            seen.append(rs.inflight_count(hosts["other"]))
+        return {"status": "done"}
+
+    try:
+        with patch("app.tasks.generate_embedding._reindex_all", _between_documents):
+            assert task.run()["status"] == "done"
+    finally:
+        task.pop_request()
+    assert seen == [0, 1]
+    assert rs.inflight_count(hosts["other"]) == 0

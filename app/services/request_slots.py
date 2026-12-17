@@ -64,6 +64,10 @@ _KEY_PREFIX = "sanctuary:request_slot:"
 # ai_config.DEFAULT_HOST_LIMIT by convention, not import: ai_config imports
 # this module lazily and the default must stay readable without it.
 DEFAULT_HOST_LIMIT = 2
+# Pseudo host counting the ``remote`` tasks that wait for their slot in place
+# (``app.tasks.host_routing``); its limit is published by
+# ``ai_config.publish_host_limits``.
+REMOTE_WAITERS_HOST = "remote-waiters"
 
 # A sentinel lives this long without a heartbeat, which is how long a slot of
 # a killed process stays taken. The heartbeat refreshes it every third of it.

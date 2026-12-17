@@ -33,7 +33,7 @@ from collections.abc import Generator
 from typing import Any
 
 from app.core.safe_error import describe_exception
-from app.services.request_slots import task_slot
+from app.services.request_slots import REMOTE_WAITERS_HOST, task_slot
 from app.tasks.celery_app import HOST_ROUTED_TASKS, REMOTE_QUEUE
 
 logger = logging.getLogger(__name__)
@@ -48,11 +48,10 @@ PUT_BACK_LIMIT_SECONDS = 5 * 60
 # The delay grows with the time spent put back (a quarter of it) up to this, and
 # is jittered, so a backlog of waiting tasks does not all come back at once.
 PUT_BACK_DELAY_MAX_SECONDS = 60
-# Pseudo host that counts the tasks waiting in place on ``remote``. Its default
-# limit (``DEFAULT_HOST_LIMIT``, 2) equals the ingest worker's processes beyond
-# the OCR host's limit (``INGEST_WORKER_EXTRA_PROCESSES``), so OCR always keeps
-# its own processes however many tasks are overdue.
-_WAITERS_HOST = "remote-waiters"
+# Pseudo host that counts the tasks waiting in place on ``remote``; its limit is
+# ``INGEST_WORKER_EXTRA_PROCESSES`` (``ai_config.publish_host_limits``), so OCR
+# always keeps its own processes however many tasks are overdue.
+_WAITERS_HOST = REMOTE_WAITERS_HOST
 
 _QUEUES = ("ai", REMOTE_QUEUE)
 
@@ -140,12 +139,20 @@ def moved_to_right_queue(task: Any, args: tuple, since: float | None) -> bool:
 
 @contextlib.contextmanager
 def admitted(
-    task: Any, host: str | None, args: tuple, since: float | None
+    task: Any,
+    host: str | None,
+    args: tuple,
+    since: float | None,
+    *,
+    hold: bool = True,
 ) -> Generator[bool]:
     """Take the host's slot for the whole task when it runs on ``remote``.
 
     Yields True when the task should run. The slot is then held for the block
-    (requests to the host inside it take none of their own). On ``ai``, with no
+    (requests to the host inside it take none of their own); with ``hold=False``
+    it only checks that the host has room now and gives the slot back at once,
+    for a long job that must not occupy a slot between its requests (each
+    request then takes its own). On ``ai``, with no
     host to count against, or after ``PUT_BACK_LIMIT_SECONDS``, it yields True
     with nothing held: the requests wait for their slot in place.
 
@@ -178,4 +185,6 @@ def admitted(
             logger.info("%s: %s is full, put back for %ds", task.name, host, delay)
             yield False
             return
+        if not hold:
+            stack.close()
         yield True
