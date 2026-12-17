@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import { originalUrl, type Reader, useCreatePin, useDocumentReader } from '../../api/documents'
+import { formatBundleNumber, formatDocNumber } from '../../format'
 import { formatShortDate } from '../../time'
 import { hasModifier, isTypingTarget, overlayOpen } from '../../shell/keys'
 import { usePageShortcuts, useShortcuts } from '../../shell/shortcuts'
@@ -81,8 +82,12 @@ function Hud({ reader }: { reader: Reader }) {
 
   const passageIds = useMemo(() => reader.key_passages.map((p) => p.id), [reader.key_passages])
   const origin = location.state as HudOrigin | null
+  const triageHref = reader.triage_key
+    ? `/triage?bundle=${reader.triage_key}&doc=${reader.id}`
+    : null
   const backHref =
     origin?.from ??
+    triageHref ??
     (reader.case_id && reader.case_id !== '_TRIAGE' ? `/cases/${reader.case_id}` : '/triage')
 
   const focusPassage = useCallback(
@@ -292,15 +297,37 @@ function Hud({ reader }: { reader: Reader }) {
           <Icon name="arrow_back" size={16} />
         </Link>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 font-mono text-[10.5px] text-muted">
+          {/* Inline text, so a narrow header wraps it like a sentence. */}
+          <div className="font-mono text-[10.5px] text-muted">
             <span>
               {reader.case_id && reader.case_id !== '_TRIAGE' ? reader.case_id : 'Triage'}
             </span>
             {reader.proceeding && (
-              <span>
-                › {reader.proceeding.court_name}
-                {reader.proceeding.az_court ? ` · ${reader.proceeding.az_court}` : ''}
-              </span>
+              <>
+                {' '}
+                <span className="ml-0.5">
+                  › {reader.proceeding.court_name}
+                  {reader.proceeding.az_court ? ` · ${reader.proceeding.az_court}` : ''}
+                </span>
+              </>
+            )}{' '}
+            <span className="ml-0.5 whitespace-nowrap">
+              · <span>{formatDocNumber(reader.id)}</span>
+            </span>
+            {reader.batch_id !== null && (
+              <>
+                {' '}
+                <span className="ml-0.5 whitespace-nowrap">
+                  ·{' '}
+                  {triageHref ? (
+                    <Link to={triageHref} className="underline hover:text-ink">
+                      {formatBundleNumber(reader.batch_id)}
+                    </Link>
+                  ) : (
+                    <span>{formatBundleNumber(reader.batch_id)}</span>
+                  )}
+                </span>
+              </>
             )}
           </div>
           <div className="flex min-w-0 items-center gap-2">

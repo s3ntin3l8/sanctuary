@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Route, Routes } from 'react-router'
+import { Route, Routes, useLocation } from 'react-router'
 import { expect, test, vi } from 'vitest'
 
 import type { Schemas } from '../../api/client'
@@ -605,4 +605,55 @@ test('the cost count covers booked costs and signals', async () => {
   costSection([signal], [bookedCost])
   const title = await screen.findByText('Cost signal')
   expect(within(title.parentElement as HTMLElement).getByText('2')).toBeVisible()
+})
+
+function withOrigins(state?: unknown) {
+  return renderAt(
+    { pathname: '/document/2211', state },
+    <Routes>
+      <Route path="/document/:id" element={<DocumentPage />} />
+      <Route path="*" element={<Where />} />
+    </Routes>,
+  )
+}
+
+function Where() {
+  const { pathname, search } = useLocation()
+  return <p data-testid="where">{pathname + search}</p>
+}
+
+const inTriage = { ...documentReader, batch_id: 42, triage_key: 'batch-42' }
+const BUNDLE = '/triage?bundle=batch-42&doc=2211'
+
+test.each([
+  ['a document in triage', inTriage, undefined, BUNDLE],
+  ['a filed document', { ...documentReader, batch_id: 42 }, undefined, '/cases/ADV-024-A'],
+  ['a recorded origin', inTriage, { from: '/search?q=x' }, '/search?q=x'],
+])('back and Esc from %s', async (_name, body, state, target) => {
+  stub({ 'GET /api/v1/documents/2211/reader': { body } })
+  const user = userEvent.setup()
+  const first = withOrigins(state)
+  await user.click(await screen.findByTitle('Back (Esc)'))
+  expect(screen.getByTestId('where')).toHaveTextContent(target)
+  first.unmount()
+  withOrigins(state)
+  await screen.findByRole('heading', { name: 'Klageerwiderung.pdf' })
+  await user.keyboard('{Escape}')
+  expect(screen.getByTestId('where')).toHaveTextContent(target)
+})
+
+test('the line above the title names the document and links its open bundle', async () => {
+  stub({ 'GET /api/v1/documents/2211/reader': { body: inTriage } })
+  page()
+  expect(await screen.findByText('d-2211')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'ib-0042' })).toHaveAttribute('href', BUNDLE)
+})
+
+test('the bundle number of a filed document is plain text', async () => {
+  stub({
+    'GET /api/v1/documents/2211/reader': { body: { ...documentReader, batch_id: 42 } },
+  })
+  page()
+  expect(await screen.findByText('ib-0042')).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'ib-0042' })).toBeNull()
 })

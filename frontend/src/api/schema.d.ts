@@ -4831,6 +4831,8 @@ export interface components {
             attributed_originator: string | null;
             /** Az Court */
             az_court: string | null;
+            /** Batch Id */
+            batch_id: number | null;
             /** Body Html */
             body_html: string | null;
             /** Booked Costs */
@@ -4936,6 +4938,8 @@ export interface components {
             thread_open: boolean;
             /** Title */
             title: string;
+            /** Triage Key */
+            triage_key: string | null;
         };
         /** DocumentReview */
         DocumentReview: {

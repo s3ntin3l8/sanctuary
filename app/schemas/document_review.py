@@ -278,6 +278,9 @@ class DocumentReader(DocumentReview):
     # True when the document was longer than the windows the AI reads (AI_MAX_WINDOWS).
     context_truncated: bool = False
     has_original: bool
+    batch_id: int | None
+    # Bundle key of the viewer's triage feed the document is in; None otherwise.
+    triage_key: str | None
 
 
 class MetadataUpdate(BaseModel):

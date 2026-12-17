@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useState } from 'react'
 
 import { type TriageBundle, useGroupOp } from '../../api/triage'
+import { formatDocNumber } from '../../format'
 import { formatShortDate } from '../../time'
 import { Badge } from '../../ui/Badge'
 import { Icon } from '../../ui/Icon'
@@ -231,14 +232,22 @@ export function BundleTree({ bundle, activeDocId, onSelect, onDocAction, footer 
                             {d.exhibit_label}
                           </span>
                         )}
-                        <span className="min-w-0 flex-1 truncate">{d.title}</span>
+                        {/* Number and state sit under the title, which keeps the tree's width. */}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{d.title}</span>
+                          <span className="flex flex-wrap items-center gap-1">
+                            <span className="font-mono text-[10px] whitespace-nowrap text-muted">
+                              {formatDocNumber(d.id)}
+                            </span>
+                            {d.held_for_split && <Badge tone="warning">awaiting split</Badge>}
+                            {d.pipeline_state === 'failed' && <Badge tone="danger">failed</Badge>}
+                          </span>
+                        </span>
                         {d.reference_inherited && (
                           <span title="Case taken over from its bundle">
                             <Icon name="link" size={12} className="text-muted2" />
                           </span>
                         )}
-                        {d.held_for_split && <Badge tone="warning">awaiting split</Badge>}
-                        {d.pipeline_state === 'failed' && <Badge tone="danger">failed</Badge>}
                         {lacksProceeding(d) && (
                           <span
                             role="img"

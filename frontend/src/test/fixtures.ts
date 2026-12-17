@@ -540,6 +540,8 @@ export const documentReview: Schemas['DocumentReview'] = {
 
 export const documentReader: Schemas['DocumentReader'] = {
   ...documentReview,
+  batch_id: null,
+  triage_key: null,
   case_id: 'ADV-024-A',
   case: { id: 'ADV-024-A', title: 'Hansen ./. Hansen', is_draft: false },
   body_html:

@@ -13,7 +13,7 @@ for dismiss/delete.
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sqlalchemy import and_, or_
+from sqlalchemy import ColumnElement, and_, or_
 from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from app.core.timezone import now_utc
@@ -233,6 +233,50 @@ def _bundle_pipeline_label(bundle: BundleView) -> str:
     return "ready"
 
 
+def _in_triage_feed() -> ColumnElement[bool]:
+    """Whether a document belongs to the triage feed. The query must outer-join
+    `IngestBatch` on `Document.ingest_batch_id`."""
+    return and_(
+        Document.status != DocumentStatus.DISMISSED,
+        or_(
+            and_(
+                IngestBatch.id.isnot(None),
+                IngestBatch.status != IngestBatchStatus.CONFIRMED,
+                IngestBatch.status != IngestBatchStatus.AWAITING_SLICING,
+            ),
+            Document.case_id == "_TRIAGE",
+            and_(
+                Document.confirmed_at.is_(None),
+                or_(
+                    IngestBatch.id.is_(None),
+                    IngestBatch.status != IngestBatchStatus.CONFIRMED,
+                ),
+            ),
+        ),
+    )
+
+
+def _bundle_key(doc_id: int, batch_id: int | None) -> str:
+    return f"batch-{batch_id}" if batch_id else f"loose-{doc_id}"
+
+
+def triage_keys(db: Session, doc_ids: list[int], owner_id: int) -> dict[int, str]:
+    """Bundle key for each of `doc_ids` that is in this user's triage feed."""
+    if not doc_ids:
+        return {}
+    rows = (
+        db.query(Document.id, Document.ingest_batch_id)
+        .outerjoin(IngestBatch, Document.ingest_batch_id == IngestBatch.id)
+        .filter(
+            Document.id.in_(doc_ids),
+            Document.owner_id == owner_id,
+            _in_triage_feed(),
+        )
+        .all()
+    )
+    return {doc_id: _bundle_key(doc_id, batch_id) for doc_id, batch_id in rows}
+
+
 def _build_bundles(
     db: Session, include_sub_groups: bool = True, owner_id: int | None = None
 ) -> dict[str, BundleView]:
@@ -265,24 +309,7 @@ def _build_bundles(
         query = query.filter(Document.owner_id == owner_id)
     docs = (
         query.options(*options)
-        .filter(
-            Document.status != DocumentStatus.DISMISSED,
-            or_(
-                and_(
-                    IngestBatch.id.isnot(None),
-                    IngestBatch.status != IngestBatchStatus.CONFIRMED,
-                    IngestBatch.status != IngestBatchStatus.AWAITING_SLICING,
-                ),
-                Document.case_id == "_TRIAGE",
-                and_(
-                    Document.confirmed_at.is_(None),
-                    or_(
-                        IngestBatch.id.is_(None),
-                        IngestBatch.status != IngestBatchStatus.CONFIRMED,
-                    ),
-                ),
-            ),
-        )
+        .filter(_in_triage_feed())
         .order_by(Document.ingest_date.desc())
         .all()
     )
@@ -290,7 +317,7 @@ def _build_bundles(
     bundles: dict[str, BundleView] = {}
     for doc in docs:
         if doc.ingest_batch_id and doc.ingest_batch:
-            key = f"batch-{doc.ingest_batch_id}"
+            key = _bundle_key(doc.id, doc.ingest_batch_id)
             if key not in bundles:
                 batch = doc.ingest_batch
                 confirmed = (
@@ -325,7 +352,7 @@ def _build_bundles(
             ):
                 bundle.suggested_case_id = doc.case_id
         else:
-            key = f"loose-{doc.id}"
+            key = _bundle_key(doc.id, None)
             confirmed = (
                 doc.case_id if doc.case_id and doc.case_id != "_TRIAGE" else None
             )

@@ -19,12 +19,14 @@ from app.models.enums import (
     ActionItemType,
     CaseStatus,
     DocumentRole,
+    DocumentStatus,
     IngestBatchSourceType,
     IngestBatchStatus,
     PipelineState,
     ProceedingCourtLevel,
     ProceedingStatus,
 )
+from app.services.triage_bundles import triage_keys
 
 pytestmark = pytest.mark.integration
 
@@ -1002,3 +1004,58 @@ def test_whole_bundle_pick_moves_a_hand_filed_enclosure_of_an_unresolved_relay(
     assert _pick(batch, sample_case, p1).status_code == 200
     db_session.expire_all()
     assert db_session.get(Document, encl.id).proceeding_id == p1.id
+
+
+# --- Triage key on the document reader ---------------------------------------
+
+
+def _reader(doc_id):
+    resp = client.get(f"/api/v1/documents/{doc_id}/reader")
+    assert resp.status_code == 200
+    return resp.json()
+
+
+def _feed_scenario(db, case_id):
+    """One document per way of being in, or out of, the admin's triage feed."""
+    admin = _admin(db)
+    other = User(email="other@example.com")
+    db.add(other)
+    db.commit()
+
+    open_batch, (with_case,) = _batch(db, admin.id, docs=1, case_id=case_id)
+    _, (in_triage, dismissed) = _batch(db, admin.id, docs=2)
+    dismissed.status = DocumentStatus.DISMISSED
+    filed_batch, (filed,) = _batch(db, admin.id, docs=1, case_id=case_id)
+    filed_batch.status = IngestBatchStatus.CONFIRMED
+    filed.confirmed_at = datetime.now(UTC)
+    _, (foreign,) = _batch(db, other.id, docs=1)
+    loose = Document(title="Loose", owner_id=admin.id, case_id=case_id)
+    db.add(loose)
+    db.commit()
+    return {
+        "with_case": (with_case, f"batch-{open_batch.id}"),
+        "in_triage": (in_triage, f"batch-{in_triage.ingest_batch_id}"),
+        "loose": (loose, f"loose-{loose.id}"),
+        "dismissed": (dismissed, None),
+        "filed": (filed, None),
+        "foreign": (foreign, None),
+    }
+
+
+def test_reader_names_the_bundle_only_while_the_document_is_in_triage(
+    db_session, sample_case
+):
+    for name, (doc, key) in _feed_scenario(db_session, sample_case.id).items():
+        body = _reader(doc.id)
+        assert body["triage_key"] == key, name
+        assert body["batch_id"] == doc.ingest_batch_id, name
+
+
+def test_triage_keys_matches_the_bundles_of_the_feed(db_session, sample_case):
+    scenario = _feed_scenario(db_session, sample_case.id)
+    feed = client.get("/api/v1/triage").json()
+    listed = {d["id"]: b["key"] for b in feed["bundles"] for d in b["documents"]}
+    ids = [doc.id for doc, _ in scenario.values()]
+
+    assert triage_keys(db_session, ids, _admin(db_session).id) == listed
+    assert listed
