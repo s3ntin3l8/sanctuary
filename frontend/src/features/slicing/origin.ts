@@ -1,3 +1,4 @@
+import { formatDocNumber } from '../../format'
 import type { HudOrigin } from '../documents/useOpenDocument'
 
 /** Router state a split review is opened with: the view that started it, and, when that was a
@@ -47,7 +48,7 @@ export function searchOf(path: string): URLSearchParams {
 export function crumbLabel(path: string): string {
   const name = pathnameOf(path)
   const hud = /^\/document\/(\d+)/.exec(name)
-  if (hud) return `d-${hud[1]} ›`
+  if (hud) return `${formatDocNumber(Number(hud[1]))} ›`
   const kase = /^\/cases\/([^/]+)/.exec(name)
   if (kase?.[1]) {
     let id = kase[1]

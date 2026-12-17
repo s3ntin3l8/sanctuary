@@ -13,6 +13,7 @@ import {
   useSlicingRetry,
   type SliceScope,
 } from '../../api/triage'
+import { formatDocNumber } from '../../format'
 import type { Schemas } from '../../api/client'
 import { Badge } from '../../ui/Badge'
 import { Button } from '../../ui/Button'
@@ -243,7 +244,9 @@ function SlicingReview() {
             {crumbLabel(backTo)}
           </Link>
           <h1 className="font-display text-[22px] font-extrabold tracking-tight">
-            {scope.kind === 'document' ? `Split d-${scope.id}` : `Slice scan #${scope.id}`}
+            {scope.kind === 'document'
+              ? `Split ${formatDocNumber(scope.id)}`
+              : `Slice scan #${scope.id}`}
           </h1>
           <p className="font-mono text-[11px] text-muted">
             {view.subject ?? 'scan'} · {view.page_count} pages · {partCount} document
