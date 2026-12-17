@@ -311,7 +311,7 @@ The judgments, and separately the outline call, hold the GPU model gate (without
 
 When the AI says "not a new document" but a start cue is on the page, the cut is still proposed as `low` with the disagreement in its notes. A failed judgment proposes nothing. The review page starts `low` proposals uncut.
 
-**Outline pass.** A per-boundary judgment cannot see the cover letter before it, so a court-forwarded letter, a service sheet or a clinic report comes back as `letter`. After the cuts are combined, one call sees every part (page range, start of its first page, end of its last) and decides which parts are independent letters and which are enclosures of the letter before them. Its `kind` replaces the per-boundary one; an Anlage/Annex marker still forces `attachment`, and if the call fails the per-boundary kinds stand.
+**Outline pass.** A per-boundary judgment cannot see the cover letter before it, so a court-forwarded letter, a service sheet or a clinic report comes back as `letter`. After the cuts are combined, one call sees every part (page range, start of its first page, end of its last) and decides each part's kind: `letter` (an independent letter, opens a bundle), `forwarded` (a letter or Schriftsatz with its own sender that the covering letter above passes on, e.g. what a court sends from the other side) or `attachment` (an enclosure of the letter before it, including the Anlagen of a forwarded letter). Its `kind` replaces the per-boundary one (which only knows `letter` and `attachment`); an Anlage/Annex marker still forces `attachment`, a `letter` inside a court relay becomes `forwarded`, and if the call fails the per-boundary kinds stand.
 
 ### 4.4 Slicing UI
 
@@ -365,6 +365,7 @@ Interactions:
 - **Drag a cut-line** between any two pages to add a split
 - **Click a cut-line** to remove it (merge adjacent documents)
 - **Click a document header** to edit its proposed title / role / attributed originator before confirming
+- **Kind of a part**: "New letter" (opens a bundle), "Forwarded letter" (passed on by the letter above, child of the bundle's first letter) or "Attachment" (child of the letter or forwarded letter before it); forwarded letters and attachments are indented by level
 - **[keep all]** accepts all AI+heuristic proposals as-is
 - **[treat as single document]** rejects all cuts → one big Document
 - **[customize]** enters full manual mode — thumbnails only, user draws all cuts
@@ -805,6 +806,7 @@ The slicing review screen supports keyboard-first operation:
 | `Esc` | Cancel slicing and discard the uploaded file |
 | `1` | Accept all AI-proposed cuts (`[keep all proposed cuts]`) |
 | `0` | Treat entire PDF as a single document (reject all cuts) |
+| `l` / `f` / `a` | Mark the focused part as new letter / forwarded letter / attachment |
 | `e` | Edit the focused document group's title/role before confirming |
 
 ---

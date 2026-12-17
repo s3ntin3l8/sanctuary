@@ -283,7 +283,7 @@ def test_relay_folds_what_it_forwards_even_across_other_az_and_court_letters():
     pages = [_RELAY, _RELAY, _FILING, _FILING, _COURT_TO_OTHER, _COURT_TO_OTHER]
     pages += [_FILING, _FILING, _FILING, _FILING]
     result = _apply_relay_spans(cuts, parts, pages)
-    assert [c["kind"] for c in result] == ["attachment"] * 4
+    assert [c["kind"] for c in result] == ["forwarded"] * 4
     assert result[0]["notes"].startswith("relay: anbei")
 
 
@@ -302,7 +302,7 @@ def test_a_court_letter_to_the_same_recipient_ends_the_relay():
         _FILING,
     ]
     result = _apply_relay_spans(cuts, parts, pages)
-    assert [c["kind"] for c in result] == ["attachment", "letter", "letter"]
+    assert [c["kind"] for c in result] == ["forwarded", "letter", "letter"]
 
 
 def test_a_new_relay_opens_after_the_old_one_ends():
@@ -311,7 +311,7 @@ def test_a_new_relay_opens_after_the_old_one_ends():
     second = _page(True, "zur Kenntnisnahme übersandt.", "herr hansen")
     pages = [_RELAY, _RELAY, _FILING, _FILING, second, second, _FILING, _FILING]
     result = _apply_relay_spans(cuts, parts, pages)
-    assert [c["kind"] for c in result] == ["attachment", "letter", "attachment"]
+    assert [c["kind"] for c in result] == ["forwarded", "letter", "forwarded"]
 
 
 def test_no_relay_changes_nothing():
@@ -326,7 +326,7 @@ def test_low_proposals_are_not_parts_and_stay_as_they_are():
     parts = _outline_parts(cuts, page_count=6)
     pages = [_RELAY, _RELAY, _FILING, _FILING, _FILING, _FILING]
     result = _apply_relay_spans(cuts, parts, pages)
-    assert [c["kind"] for c in result] == ["letter", "attachment"]
+    assert [c["kind"] for c in result] == ["letter", "forwarded"]
 
 
 def test_outline_block_carries_the_forwarding_sentence():
@@ -363,3 +363,26 @@ def test_every_relay_in_the_bundle_gets_its_forwards_line():
     ] * 2
     prompt = _outline_prompt(parts, pages)
     assert prompt.count("Forwards:") == 2
+
+
+def test_a_relay_turns_letters_into_forwarded_and_leaves_attachments():
+    cuts = [_cut(3), _cut(5, "attachment"), _cut(7, "forwarded")]
+    parts = _outline_parts(cuts, page_count=8)
+    pages = [_RELAY, _RELAY] + [_FILING] * 6
+    result = _apply_relay_spans(cuts, parts, pages)
+    assert [c["kind"] for c in result] == ["forwarded", "attachment", "forwarded"]
+    assert result[1:] == cuts[1:]
+
+
+def test_the_outline_may_answer_forwarded_but_not_on_a_marker_page():
+    cuts = [_cut(3), _cut(6)]
+    parts = _outline_parts(cuts, page_count=8)
+    outline = {
+        "parts": [
+            {"part": 2, "kind": "forwarded", "notes": "other side"},
+            {"part": 3, "kind": "forwarded", "notes": "x"},
+        ]
+    }
+    cuts[1]["kind"] = "attachment"
+    result = _apply_outline(cuts, parts, outline, frozenset({6}))
+    assert [c["kind"] for c in result] == ["forwarded", "attachment"]

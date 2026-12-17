@@ -14,7 +14,6 @@ import {
   type SliceScope,
 } from '../../api/triage'
 import { formatDocNumber } from '../../format'
-import type { Schemas } from '../../api/client'
 import { Badge } from '../../ui/Badge'
 import { Button } from '../../ui/Button'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
@@ -22,14 +21,14 @@ import { Icon } from '../../ui/Icon'
 import { QueryState } from '../../ui/QueryState'
 import { useToast } from '../../ui/toast'
 import { PageViewer } from './PageViewer'
+import { KIND_LABELS, type Kind, planParts } from './kinds'
 import { appPath, crumbLabel, isHudPath, searchOf, type SplitOrigin, withoutDoc } from './origin'
 
-type Kind = Schemas['SliceCut']['kind']
 type ConfirmBody = Parameters<ReturnType<typeof useSlicingConfirm>['mutate']>[0]
 
 /** Decide where a multi-page PDF (a scanned batch, or a document that came by email) splits
- * into documents, and whether each new part is a letter of its own or an attachment of the
- * letter before it. */
+ * into documents, and whether each new part is a letter of its own, a letter the covering
+ * letter above forwards, or an attachment of the letter before it. */
 export function SlicingPage() {
   const params = useParams()
   // Each review starts clean: moving on to the next held PDF reuses this route.
@@ -149,41 +148,6 @@ function SlicingReview() {
   const activeDiscarded: Set<number> =
     discarded ?? new Set(view?.pages.filter((p) => p.blank).map((p) => p.page) ?? [])
 
-  useEffect(() => {
-    if (!view || view.status !== 'ready') return
-    const onKey = (e: KeyboardEvent) => {
-      // The dialog owns the keyboard: Enter must not re-send, c/d/l/a must not change cuts.
-      if (refused !== null) return
-      if (e.target instanceof HTMLInputElement) return
-      if (viewing !== null) {
-        // The viewer owns the keyboard: Esc closes it, not the page; Enter never confirms.
-        const k = e.key.toLowerCase()
-        if (e.key === 'ArrowLeft') setViewing(Math.max(viewing - 1, 1))
-        else if (e.key === 'ArrowRight') setViewing(Math.min(viewing + 1, view.page_count))
-        else if (e.key === 'Escape') setViewing(null)
-        else if (k === 'd') toggleDiscard(viewing)
-        else if (viewing > 1 && k === 'c') toggle(viewing - 1)
-        else if (viewing > 1 && k === 'l') setKind(viewing - 1, 'letter')
-        else if (viewing > 1 && k === 'a') setKind(viewing - 1, 'attachment')
-        return
-      }
-      if (e.key === ' ' || e.key.toLowerCase() === 'o') {
-        e.preventDefault()
-        setViewing(cursor)
-      }
-      if (e.key === 'ArrowDown') setCursor((c) => Math.min(c + 1, view.page_count - 1))
-      else if (e.key === 'ArrowUp') setCursor((c) => Math.max(c - 1, 1))
-      else if (e.key.toLowerCase() === 'c') toggle(cursor)
-      else if (e.key.toLowerCase() === 'l') setKind(cursor, 'letter')
-      else if (e.key.toLowerCase() === 'a') setKind(cursor, 'attachment')
-      else if (e.key.toLowerCase() === 'd') toggleDiscard(cursor + 1)
-      else if (e.key === 'Enter' && !confirm.isPending && !advancing) submit()
-      else if (e.key === 'Escape') leaveBack()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
-
   function submit() {
     send({
       cuts: [...activeCuts].sort(([a], [b]) => a - b).map(([page, kind]) => ({ page, kind })),
@@ -232,6 +196,43 @@ function SlicingReview() {
     })
   }
 
+  useEffect(() => {
+    if (!view || view.status !== 'ready') return
+    const onKey = (e: KeyboardEvent) => {
+      // The dialog owns the keyboard: Enter must not re-send, c/d/l/f/a must not change cuts.
+      if (refused !== null) return
+      if (e.target instanceof HTMLInputElement) return
+      if (viewing !== null) {
+        // The viewer owns the keyboard: Esc closes it, not the page; Enter never confirms.
+        const k = e.key.toLowerCase()
+        if (e.key === 'ArrowLeft') setViewing(Math.max(viewing - 1, 1))
+        else if (e.key === 'ArrowRight') setViewing(Math.min(viewing + 1, view.page_count))
+        else if (e.key === 'Escape') setViewing(null)
+        else if (k === 'd') toggleDiscard(viewing)
+        else if (viewing > 1 && k === 'c') toggle(viewing - 1)
+        else if (viewing > 1 && k === 'l') setKind(viewing - 1, 'letter')
+        else if (viewing > 1 && k === 'f') setKind(viewing - 1, 'forwarded')
+        else if (viewing > 1 && k === 'a') setKind(viewing - 1, 'attachment')
+        return
+      }
+      if (e.key === ' ' || e.key.toLowerCase() === 'o') {
+        e.preventDefault()
+        setViewing(cursor)
+      }
+      if (e.key === 'ArrowDown') setCursor((c) => Math.min(c + 1, view.page_count - 1))
+      else if (e.key === 'ArrowUp') setCursor((c) => Math.max(c - 1, 1))
+      else if (e.key.toLowerCase() === 'c') toggle(cursor)
+      else if (e.key.toLowerCase() === 'l') setKind(cursor, 'letter')
+      else if (e.key.toLowerCase() === 'f') setKind(cursor, 'forwarded')
+      else if (e.key.toLowerCase() === 'a') setKind(cursor, 'attachment')
+      else if (e.key.toLowerCase() === 'd') toggleDiscard(cursor + 1)
+      else if (e.key === 'Enter' && !confirm.isPending && !advancing) submit()
+      else if (e.key === 'Escape') leaveBack()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
   if (!view)
     return (
       <div className="p-6">
@@ -239,24 +240,16 @@ function SlicingReview() {
       </div>
     )
   const sorted = [...activeCuts.keys()].sort((a, b) => a - b)
-  // Parts that are entirely discarded vanish; their letter opener carries to the next kept part
-  // (mirrors the server).
-  let partCount = 0
-  let letterCount = 0
-  let carryLetter = false
-  ;[0, ...sorted].forEach((after, i) => {
-    const end = sorted[i] ?? view.page_count
-    const opensLetter = i === 0 || activeCuts.get(after) === 'letter'
-    const kept = view.pages.some(
-      (p) => p.page > after && p.page <= end && !activeDiscarded.has(p.page),
-    )
-    if (!kept) {
-      carryLetter = carryLetter || opensLetter
-      return
-    }
-    partCount += 1
-    if (partCount === 1 || opensLetter || carryLetter) letterCount += 1
-    carryLetter = false
+  const parts = planParts(
+    view.pages.map((p) => p.page),
+    activeCuts,
+    activeDiscarded,
+  )
+  const partCount = parts.length
+  const letterCount = parts.filter((p) => p.kind === 'letter').length
+  // Indentation of everything belonging to the part that holds `page`.
+  const indentOf = (page: number) => ({
+    marginLeft: (parts.find((p) => page > p.after && page <= p.end)?.level ?? 0) * 24,
   })
 
   return (
@@ -430,9 +423,11 @@ function SlicingReview() {
             )}
             <p className="mb-3 text-[11px] text-muted">
               Click a gutter (or press <kbd className="font-mono">C</kbd> on the highlighted one) to
-              split after that page, then mark the new part as a <b>new letter</b> or an{' '}
-              <b>attachment</b> of the letter above (<kbd className="font-mono">L</kbd> /{' '}
-              <kbd className="font-mono">A</kbd>). ↑↓ moves the highlight,{' '}
+              split after that page, then mark the new part as a <b>new letter</b>, a{' '}
+              <b>forwarded letter</b> or an <b>attachment</b> of the letter above (
+              <kbd className="font-mono">L</kbd> / <kbd className="font-mono">F</kbd> /{' '}
+              <kbd className="font-mono">A</kbd>). Forwarded letter: passed on by the letter above,
+              for example what the court sends you from the other side. ↑↓ moves the highlight,{' '}
               <kbd className="font-mono">Space</kbd> opens the page,{' '}
               <kbd className="font-mono">D</kbd> discards the page below the highlight (it ends up
               in no document), ↵ confirms, Esc leaves.
@@ -447,6 +442,7 @@ function SlicingReview() {
                 return (
                   <li key={p.page}>
                     <div
+                      style={indentOf(p.page)}
                       className={`flex gap-3 rounded-xl border border-line bg-card p-2 ${isDiscarded ? 'opacity-50' : ''}`}
                     >
                       <button
@@ -502,7 +498,7 @@ function SlicingReview() {
                       </div>
                     </div>
                     {i < view.pages.length - 1 && (
-                      <div className="my-1 flex items-center gap-1">
+                      <div className="my-1 flex items-center gap-1" style={indentOf(after + 1)}>
                         <button
                           type="button"
                           onClick={() => {
@@ -535,8 +531,12 @@ function SlicingReview() {
                           )}
                         </button>
                         {isCut && (
-                          <div role="group" aria-label={`Part ${sorted.indexOf(after) + 2} is`}>
-                            {(['letter', 'attachment'] as const).map((k) => (
+                          <div
+                            role="group"
+                            aria-label={`Part ${sorted.indexOf(after) + 2} is`}
+                            className="flex shrink-0"
+                          >
+                            {KIND_LABELS.map(([k, label]) => (
                               <button
                                 key={k}
                                 type="button"
@@ -547,7 +547,7 @@ function SlicingReview() {
                                 }}
                                 className={`border px-2 py-1 text-[10.5px] first:rounded-l-md last:rounded-r-md ${cutKind === k ? 'border-accent bg-accent/12 text-ink' : 'border-line3 text-muted hover:text-ink'}`}
                               >
-                                {k === 'letter' ? 'New letter' : 'Attachment'}
+                                {label}
                               </button>
                             ))}
                           </div>

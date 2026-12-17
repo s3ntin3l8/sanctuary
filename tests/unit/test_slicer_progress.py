@@ -265,9 +265,9 @@ def test_prepare_folds_a_courts_forwarded_filings_under_its_cover(
     db_session.refresh(batch)
     slicing = batch.meta["slicing"]
     assert [(c["page"], c["kind"]) for c in slicing["proposed_cuts"]] == [
-        (3, "attachment"),
-        (4, "attachment"),
-        (5, "attachment"),
+        (3, "forwarded"),
+        (4, "forwarded"),
+        (5, "forwarded"),
     ]
     assert "relay: anbei wird Ihnen" in slicing["proposed_cuts"][0]["notes"]
     assert "Forwards: anbei wird Ihnen" in prompts[0]

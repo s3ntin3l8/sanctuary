@@ -588,7 +588,7 @@ def _apply_outline(
         if (
             isinstance(entry, dict)
             and isinstance(entry.get("part"), int)
-            and entry.get("kind") in ("letter", "attachment")
+            and entry.get("kind") in ("letter", "forwarded", "attachment")
         ):
             answers[entry["part"]] = (entry["kind"], str(entry.get("notes") or ""))
     part_at = {p.first: p.number for p in parts[1:]}
@@ -610,8 +610,9 @@ def _apply_relay_spans(
     """Fold what a court relay forwards under it.
 
     A part opening with a court letterhead and a forwarding sentence is a relay;
-    every part after it is its enclosure until a court letter to the same
-    recipient (salutation) follows, which is a new letter and may be a relay
+    every part after it travels with it until a court letter to the same
+    recipient (salutation) follows: a ``letter`` there becomes ``forwarded``, an
+    ``attachment`` stays one. The closing court letter which is a new letter and may be a relay
     itself. Letters the relay carries, addressed to anyone else or filed under
     another Aktenzeichen, stay inside: the court decides where it files what it
     forwards. Deterministic, like the marker-page rule: the outline model cannot
@@ -644,11 +645,11 @@ def _apply_relay_spans(
     result = []
     for cut in proposed_cuts:
         cue = flip.get(cut["page"])
-        if cue is None or cut["page"] not in part_at or cut["kind"] == "attachment":
+        if cue is None or cut["page"] not in part_at or cut["kind"] != "letter":
             result.append(cut)
             continue
         notes = f"{cut['notes']} · relay: {cue[:60]}".strip(" ·")
-        result.append({**cut, "kind": "attachment", "notes": notes})
+        result.append({**cut, "kind": "forwarded", "notes": notes})
     return result
 
 

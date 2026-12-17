@@ -15,7 +15,7 @@ class SlicingPage(BaseModel):
     blank: bool = False
 
 
-CutKind = Literal["letter", "attachment"]
+CutKind = Literal["letter", "forwarded", "attachment"]
 
 
 class ProposedCut(BaseModel):
@@ -58,7 +58,8 @@ class SuggestedCut(BaseModel):
 
 class SliceCut(BaseModel):
     """Split after ``page`` (1 ≤ page < page_count); ``kind`` says what the next
-    part is: a new letter, or an attachment of the letter before it."""
+    part is: a new letter, a letter the covering letter above passes on, or an
+    attachment of the letter (new or forwarded) before it."""
 
     page: int
     kind: CutKind

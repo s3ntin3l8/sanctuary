@@ -231,27 +231,81 @@ class CaseGraphService:
         # An enclosure that prints another proceeding's Aktenzeichen is not in
         # this proceeding, but it is still part of the bundle it was attached to.
         # Only enclosures: anything else with a parent is not bundle content.
-        if candidate_header_ids:
-            loaded_ids = {doc.id for doc in all_docs}
-            all_docs = [
-                *all_docs,
-                *self.db.query(Document)
+        # Level by level: a forwarded letter has attachments of its own.
+        loaded_ids = {doc.id for doc in all_docs}
+        frontier = set(candidate_header_ids)
+        expanded: set[int] = set()
+        while frontier:
+            expanded |= frontier
+            outside = (
+                self.db.query(Document)
                 .filter(
-                    Document.parent_id.in_(candidate_header_ids),
+                    Document.parent_id.in_(frontier),
                     Document.role == DocumentRole.ENCLOSURE,
                     Document.id.notin_(loaded_ids),
                     Document.status != DocumentStatus.DISMISSED,
                 )
                 .order_by(Document.id)
-                .all(),
-            ]
+                .all()
+            )
+            all_docs = [*all_docs, *outside]
+            loaded_ids |= {doc.id for doc in outside}
+            frontier = {
+                doc.id for doc in all_docs if doc.parent_id in frontier
+            } - expanded
+
+        children_of: dict[int, list] = {}
+        for doc in all_docs:
+            if doc.parent_id is not None:
+                children_of.setdefault(doc.parent_id, []).append(doc)
+
+        def descendants(root_id: int) -> list:
+            """Every document below ``root_id``, each followed by its own."""
+            found: list = []
+            seen = {root_id}
+            stack = list(reversed(children_of.get(root_id, [])))
+            while stack:
+                doc = stack.pop()
+                if doc.id in seen:
+                    continue
+                seen.add(doc.id)
+                found.append(doc)
+                stack.extend(reversed(children_of.get(doc.id, [])))
+            return found
+
+        # A header below another header is part of that bundle, not one of its own.
+        by_id = {doc.id: doc for doc in all_docs}
+
+        def depth_in_bundle(doc, header_id: int) -> int:
+            """1 for a direct child of the bundle, 2 for its child's child."""
+            depth, seen = 1, {doc.id}
+            parent_id = doc.parent_id
+            while parent_id is not None and parent_id != header_id:
+                if parent_id in seen or parent_id not in by_id:
+                    break
+                seen.add(parent_id)
+                depth += 1
+                parent_id = by_id[parent_id].parent_id
+            return min(depth, 3)
+
+        def under_header(doc) -> bool:
+            seen = {doc.id}
+            parent_id = doc.parent_id
+            while parent_id is not None and parent_id not in seen:
+                if parent_id in candidate_header_ids:
+                    return True
+                seen.add(parent_id)
+                parent = by_id.get(parent_id)
+                parent_id = parent.parent_id if parent else None
+            return False
 
         for doc in all_docs:
-            if doc.parent_id is not None and doc.parent_id in candidate_header_ids:
-                bundle_children.setdefault(doc.parent_id, []).append(doc)
-
+            if doc.id in candidate_header_ids and not under_header(doc):
+                below = descendants(doc.id)
+                if below:
+                    bundle_children[doc.id] = below
         # Inference fallback: a single court_relay doc in a batch claims its
-        # parentless siblings.
+        # parentless siblings, with what hangs below them.
         docs_by_batch: dict[int, list] = {}
         for doc in all_docs:
             if doc.ingest_batch_id is not None:
@@ -262,11 +316,16 @@ class CaseGraphService:
             if len(relays) != 1 or len(batch_docs) <= 1:
                 continue
             relay = relays[0]
-            if relay.id in bundle_children:
+            if relay.id in bundle_children or under_header(relay):
                 continue  # Already wired explicitly
-            inferred = [
-                d for d in batch_docs if d.id != relay.id and d.parent_id is None
-            ]
+            inferred: list = []
+            for d in batch_docs:
+                if d.id != relay.id and d.parent_id is None:
+                    bundle_children.pop(d.id, None)
+                    inferred += [d, *descendants(d.id)]
+            # A relay below one of those siblings heads the bundle; it is not
+            # its own child.
+            inferred = [d for d in inferred if d.id != relay.id]
             if inferred:
                 bundle_children[relay.id] = inferred
 
@@ -526,6 +585,7 @@ class CaseGraphService:
                         "tier": child.significance_tier.value
                         if child.significance_tier
                         else "informational",
+                        "depth": depth_in_bundle(child, bundle_doc_id),
                     }
                     for child in children
                 ],

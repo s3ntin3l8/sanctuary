@@ -74,7 +74,7 @@ class _OutlinePart(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     part: int = Field(description="The part's number as given.")
-    kind: Literal["letter", "attachment"]
+    kind: Literal["letter", "forwarded", "attachment"]
     notes: str = Field(description="Few words: why.")
 
 

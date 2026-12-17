@@ -6997,6 +6997,11 @@
             "title": "Date",
             "type": "string"
           },
+          "depth": {
+            "default": 1,
+            "title": "Depth",
+            "type": "integer"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -9359,6 +9364,7 @@
           "kind": {
             "enum": [
               "letter",
+              "forwarded",
               "attachment"
             ],
             "title": "Kind",
@@ -10791,11 +10797,12 @@
         "type": "object"
       },
       "SliceCut": {
-        "description": "Split after ``page`` (1 \u2264 page < page_count); ``kind`` says what the next\npart is: a new letter, or an attachment of the letter before it.",
+        "description": "Split after ``page`` (1 \u2264 page < page_count); ``kind`` says what the next\npart is: a new letter, a letter the covering letter above passes on, or an\nattachment of the letter (new or forwarded) before it.",
         "properties": {
           "kind": {
             "enum": [
               "letter",
+              "forwarded",
               "attachment"
             ],
             "title": "Kind",

@@ -5596,6 +5596,11 @@ export interface components {
         GraphBundleChild: {
             /** Date */
             date: string;
+            /**
+             * Depth
+             * @default 1
+             */
+            depth: number;
             /** Id */
             id: number;
             /** Origin */
@@ -6369,7 +6374,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "letter" | "attachment";
+            kind: "letter" | "forwarded" | "attachment";
             /** Notes */
             notes: string | null;
             /** Page */
@@ -6815,14 +6820,15 @@ export interface components {
         /**
          * SliceCut
          * @description Split after ``page`` (1 ≤ page < page_count); ``kind`` says what the next
-         *     part is: a new letter, or an attachment of the letter before it.
+         *     part is: a new letter, a letter the covering letter above passes on, or an
+         *     attachment of the letter (new or forwarded) before it.
          */
         SliceCut: {
             /**
              * Kind
              * @enum {string}
              */
-            kind: "letter" | "attachment";
+            kind: "letter" | "forwarded" | "attachment";
             /** Page */
             page: number;
         };

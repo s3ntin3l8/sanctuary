@@ -252,6 +252,7 @@ class GraphBundleChild(BaseModel):
     origin: str
     date: str
     tier: str | None
+    depth: int = 1
 
 
 class GraphBundle(BaseModel):
