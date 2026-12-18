@@ -54,6 +54,7 @@ def record_run(
     cache_read_tokens: int | None = None,
     cache_write_tokens: int | None = None,
     refusal_category: str | None = None,
+    batch: bool = False,
 ) -> None:
     """Append one entry to runs.jsonl.
 
@@ -74,6 +75,9 @@ def record_run(
     provider's prompt cache (None when the provider does not report them).
     ``refusal_category`` is set when the model refused (``stop_reason``
     ``refusal``); such a call is logged as ``status="error"``.
+
+    ``batch`` marks an answer that came out of an Anthropic message batch
+    (the verifier's automatic checks) instead of an immediate request.
 
     ``stop_reason``, the cache counts and ``refusal_category`` are file-only:
     they are in ``runs.jsonl`` but not part of ``DebugLogRow`` or the
@@ -105,6 +109,7 @@ def record_run(
         "cache_read_tokens": cache_read_tokens,
         "cache_write_tokens": cache_write_tokens,
         "refusal_category": refusal_category,
+        "batch": batch,
     }
     line = json.dumps(entry, ensure_ascii=False) + "\n"
 

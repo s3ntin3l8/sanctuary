@@ -527,6 +527,9 @@ const verifierOff = {
   all_cases: false,
   case_ids: [],
   is_external: false,
+  batch: false,
+  batch_supported: false,
+  batch_pending: 0,
 }
 
 test('ai: the verifier warns before document text leaves the machine, and saves its scope', async () => {
@@ -624,6 +627,9 @@ test('ai: the Hosts card follows endpoint, engine and verifier saves without a r
     case_ids: [],
     endpoint_label: 'LM Studio · OCR',
     is_external: false,
+    batch: false,
+    batch_supported: false,
+    batch_pending: 0,
   })
   const json = (body: unknown) => Response.json(body)
   const fetch = vi.fn(async (request: Request) => {

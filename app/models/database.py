@@ -2102,3 +2102,83 @@ class AiReviewFinding(Base):
         DateTime, default=_utcnow, nullable=False
     )
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class VerifierBatch(Base):
+    """A message batch that exists at Anthropic until it is deleted there.
+
+    Written together with the batch id of its checks, and deliberately without a
+    foreign key: deleting a document or a case (or Clear all data) removes the
+    ``VerifierBatchCheck`` rows, but the batch and its prompts stay downloadable
+    for 29 days, so the delete step works from this registry. No document text.
+    """
+
+    __tablename__ = "verifier_batches"
+
+    batch_id: Mapped[str] = mapped_column(String, primary_key=True)
+    endpoint_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False
+    )
+
+
+class VerifierBatchCheck(Base):
+    """One verifier check waiting for, or travelling in, an Anthropic message
+    batch (``app/services/intelligence/verifier_batch.py``).
+
+    ``document_id`` is None for a case brief. ``state``: ``waiting`` (to be sent
+    by the next run), ``submitting`` (claimed; ``batch_id`` still empty until the
+    request answered), ``submitted`` (``batch_id`` set), ``collected`` (results
+    read, the batch not yet deleted at Anthropic: it keeps ``batch_id`` and
+    ``outcome`` until the delete went through) and ``failed`` (no answer; kept so
+    the reason stays visible, replaced by the next check of the same target).
+    ``offered`` holds the items with the values that were sent, never document
+    text or prompts, so a result is only recorded where those values still hold.
+    ``request_hash`` is what ``Document.meta["verified_request"]`` is compared
+    with.
+    """
+
+    __tablename__ = "verifier_batch_checks"
+    __table_args__ = (
+        # One open check per target: a second one changes nothing.
+        Index(
+            "uq_verifier_batch_checks_open_target",
+            "case_id",
+            _sa_text("coalesce(document_id, 0)"),
+            unique=True,
+            postgresql_where=_sa_text(
+                "state in ('waiting', 'submitting', 'submitted')"
+            ),
+        ),
+        Index("ix_verifier_batch_checks_batch_id", "batch_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    case_id: Mapped[str] = mapped_column(
+        String,
+        ForeignKey("cases.id", ondelete="CASCADE", onupdate="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    document_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("documents.id", ondelete="CASCADE"), nullable=True
+    )
+    state: Mapped[str] = mapped_column(String, nullable=False, default="waiting")
+    # How the answer was handled once ``collected``: recorded, retry or failed.
+    outcome: Mapped[str | None] = mapped_column(String, nullable=True)
+    batch_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    endpoint_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    model: Mapped[str | None] = mapped_column(String, nullable=True)
+    offered: Mapped[Any] = mapped_column(JSON, nullable=True)
+    request_hash: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Results that came back errored or expired, the check goes back once.
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False
+    )
+    # When the row last changed state: a ``submitting`` row without a batch id
+    # for 15 minutes is sent again.
+    state_changed_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False
+    )

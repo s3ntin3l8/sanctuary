@@ -13119,6 +13119,17 @@
             "title": "All Cases",
             "type": "boolean"
           },
+          "batch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch"
+          },
           "case_ids": {
             "items": {
               "type": "string"
@@ -13176,6 +13187,18 @@
         "properties": {
           "all_cases": {
             "title": "All Cases",
+            "type": "boolean"
+          },
+          "batch": {
+            "title": "Batch",
+            "type": "boolean"
+          },
+          "batch_pending": {
+            "title": "Batch Pending",
+            "type": "integer"
+          },
+          "batch_supported": {
+            "title": "Batch Supported",
             "type": "boolean"
           },
           "case_ids": {
@@ -13243,7 +13266,10 @@
           "groups",
           "all_cases",
           "case_ids",
-          "is_external"
+          "is_external",
+          "batch",
+          "batch_supported",
+          "batch_pending"
         ],
         "title": "VerifierView",
         "type": "object"

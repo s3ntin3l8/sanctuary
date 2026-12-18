@@ -418,6 +418,9 @@ class VerifierSettings:
     groups: tuple[str, ...]
     all_cases: bool
     case_ids: tuple[str, ...]
+    # Send the automatic checks as Anthropic message batches (half the price,
+    # an answer within a day; the data stays at Anthropic for 29 days).
+    batch: bool = False
 
 
 @dataclass(frozen=True)
@@ -452,6 +455,7 @@ def get_verifier_settings(db) -> VerifierSettings:
             for c in (case_ids if isinstance(case_ids, list) else [])
             if isinstance(c, str)
         ),
+        batch=bool(ai.get("verifier_batch", False)),
     )
 
 
@@ -557,6 +561,7 @@ def save_verifier_settings(db, vs: VerifierSettings) -> None:
             "verifier_groups": list(vs.groups),
             "verifier_all_cases": vs.all_cases,
             "verifier_case_ids": list(vs.case_ids),
+            "verifier_batch": vs.batch,
         }
     )
     data["ai"] = ai
@@ -571,6 +576,7 @@ def save_verifier_settings(db, vs: VerifierSettings) -> None:
             "groups": list(vs.groups),
             "all_cases": vs.all_cases,
             "case_ids": list(vs.case_ids),
+            "batch": vs.batch,
         },
     )
     db.commit()

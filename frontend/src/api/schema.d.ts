@@ -7540,6 +7540,8 @@ export interface components {
              * @default false
              */
             all_cases: boolean;
+            /** Batch */
+            batch?: boolean | null;
             /** Case Ids */
             case_ids?: string[];
             /** Enabled */
@@ -7562,6 +7564,12 @@ export interface components {
         VerifierView: {
             /** All Cases */
             all_cases: boolean;
+            /** Batch */
+            batch: boolean;
+            /** Batch Pending */
+            batch_pending: number;
+            /** Batch Supported */
+            batch_supported: boolean;
             /** Case Ids */
             case_ids: string[];
             /** Enabled */

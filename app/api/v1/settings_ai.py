@@ -87,6 +87,7 @@ from app.services.ai_settings_service import (
     resolve_roles,
 )
 from app.services.embeddings import verify_embedding_dim
+from app.services.intelligence.verifier_batch import batch_supported, pending_count
 from app.services.user_settings_service import (
     get_ai_debug_capture,
     get_extraction_engine,
@@ -358,6 +359,9 @@ def _verifier_view(db: Session) -> VerifierView:
         all_cases=vs.all_cases,
         case_ids=list(vs.case_ids),
         is_external=inst is not None and is_external_endpoint(inst.get("base_url", "")),
+        batch=vs.batch,
+        batch_supported=batch_supported(db),
+        batch_pending=pending_count(db),
     )
 
 
@@ -397,6 +401,7 @@ def update_verifier(body: VerifierUpdate, db: Session = Depends(get_db)):
             "Pick an endpoint, a model, at least one stage and the cases to check "
             "before turning the verifier on.",
         )
+    current = get_verifier_settings(db)
     save_verifier_settings(
         db,
         VerifierSettings(
@@ -406,6 +411,7 @@ def update_verifier(body: VerifierUpdate, db: Session = Depends(get_db)):
             groups=tuple(groups),
             all_cases=body.all_cases,
             case_ids=tuple(case_ids),
+            batch=current.batch if body.batch is None else body.batch,
         ),
     )
     return _verifier_view(db)
