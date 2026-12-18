@@ -9,6 +9,12 @@ and ``verifier_for_case`` is checked again right before the request.
 Every task re-checks the verifier's switch and scope when it runs (it may have
 changed since they were queued); out of scope means no request. They never
 raise: a failed verification only leaves fewer findings, never a failed stage.
+
+With ``verifier_batch`` on and an Anthropic endpoint the automatic checks and
+"Verify" on a case do not send anything: they record a pending check that the
+beat task (``app/tasks/verify_batch.py``) sends as a message batch. That is
+decided before the host admission, so no slot is taken for it; only a person's
+request for one document (``force``) still goes out at once.
 """
 
 from __future__ import annotations
@@ -38,6 +44,10 @@ def verify_document_task(
     """``force`` re-sends a request the verifier already answered (a person asked
     about this document); it survives a put-back or a move to another queue."""
     args = (doc_id, True) if force else (doc_id,)
+    if not force:
+        queued = _queue_for_batch(doc_id=doc_id)
+        if queued is not None:
+            return queued
     admission = _hosted(self, args, put_back_since, (doc_id,))
     if admission is None:
         return {"status": "moved", "doc_id": doc_id}
@@ -45,6 +55,58 @@ def verify_document_task(
         if not go:
             return {"status": "put_back", "doc_id": doc_id}
         return _verify_document(doc_id, force)
+
+
+def _queue_for_batch(
+    *,
+    doc_id: int | None = None,
+    case_id: str | None = None,
+    brief_case_id: str | None = None,
+) -> dict | None:
+    """Record the check for the next message batch instead of sending it, when
+    batch mode applies (switch on, in scope, Anthropic endpoint); None when it
+    does not and the task goes on as before. Never raises: a check that could
+    not be recorded is not sent at once either (the opt-in is for a batch)."""
+    from app.dependencies import get_db_session
+    from app.services.ai_config import get_verifier_settings
+    from app.services.intelligence import verifier, verifier_batch
+
+    db = get_db_session()
+    try:
+        if not get_verifier_settings(db).batch:
+            return None
+        if doc_id is not None:
+            if not verifier_batch.enqueue_document(db, doc_id):
+                return None
+            return {"status": "queued", "doc_id": doc_id}
+        if brief_case_id is not None:
+            if verifier.brief_already_checked(db, brief_case_id):
+                return None  # the direct path reports it as skipped
+            if not verifier_batch.enqueue_brief(db, brief_case_id):
+                return None
+            return {"status": "queued", "case_id": brief_case_id}
+        assert case_id is not None
+        # "Verify" on a case: the brief always, then every document with text.
+        brief = verifier_batch.enqueue_brief(db, case_id)
+        documents = 0
+        for d_id in verifier.case_document_ids(db, case_id):
+            documents += verifier_batch.enqueue_document(db, d_id)
+        if not brief and not documents:
+            return None
+        return {
+            "status": "queued",
+            "case_id": case_id,
+            "brief_queued": brief,
+            "documents": documents,
+        }
+    except Exception as exc:
+        db.rollback()
+        logger.error("Could not queue a batch check: %s", describe_exception(exc))
+        if doc_id is not None:
+            _clear_queued_marker(doc_id)
+        return {"status": "failed"}
+    finally:
+        db.close()
 
 
 def _verify_document(doc_id: int, force: bool = False) -> dict:
@@ -83,6 +145,9 @@ def _verify_document(doc_id: int, force: bool = False) -> dict:
 @celery_app.task(bind=True, name="app.tasks.verify.verify_case_task")
 def verify_case_task(self, case_id: str, put_back_since: float | None = None) -> dict:
     """The case brief, then each of the case's documents (one task each)."""
+    queued = _queue_for_batch(case_id=case_id)
+    if queued is not None:
+        return queued
     admission = _hosted(self, (case_id,), put_back_since)
     if admission is None:
         return {"status": "moved", "case_id": case_id}
@@ -134,6 +199,9 @@ def verify_case_brief_task(
     scope are re-checked by ``verify_case_brief``. It never regenerates the
     brief, so there is no loop.
     """
+    queued = _queue_for_batch(brief_case_id=case_id)
+    if queued is not None:
+        return queued
     admission = _hosted(self, (case_id,), put_back_since)
     if admission is None:
         return {"status": "moved", "case_id": case_id}

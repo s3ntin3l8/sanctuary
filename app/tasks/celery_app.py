@@ -115,19 +115,22 @@ celery_app = Celery(
         "app.tasks.generate_home_briefing",
         "app.tasks.maintenance",
         "app.tasks.verify",
+        "app.tasks.verify_batch",
     ],
 )
 
 MAINTENANCE_QUEUE = "maintenance"
-# Short, DB-only housekeeping that must keep ticking while LLM/OCR work is
-# backed up. Tasks that call a model (claim-embedding retry), do real ingest
-# work (Gmail sync, scan-folder tick) or take a model_gate stay on their own
-# queues.
+# Short housekeeping that must keep ticking while LLM/OCR work is backed up:
+# DB-only, or (the verifier's batch tick) a few requests to the batch API that
+# wait for no model and take no gate or slot. Tasks that call a model
+# (claim-embedding retry), do real ingest work (Gmail sync, scan-folder tick)
+# or take a model_gate stay on their own queues.
 MAINTENANCE_TASKS = (
     "app.tasks.maintenance.recover_pipeline_task",
     "app.tasks.maintenance.prune_ai_debug_logs_task",
     "app.tasks.maintenance.reseal_stored_secrets_task",
     "app.tasks.thread_open_scan.thread_open_scan_task",
+    "app.tasks.verify_batch.verify_batch_tick_task",
 )
 
 # Work a person is waiting for (the split review polls until its task is done).
@@ -233,6 +236,10 @@ celery_app.conf.beat_schedule = {
     "recover-pipeline": {
         "task": "app.tasks.maintenance.recover_pipeline_task",
         "schedule": 300.0,  # every 5 minutes — orphaned RUNNING stages reset within 5 min max
+    },
+    "verifier-batch-every-5-minutes": {
+        "task": "app.tasks.verify_batch.verify_batch_tick_task",
+        "schedule": 300.0,  # submits what waits, collects what ended, deletes it
     },
     "retry-failed-claim-embeddings": {
         "task": "app.tasks.maintenance.retry_failed_claim_embeddings_task",

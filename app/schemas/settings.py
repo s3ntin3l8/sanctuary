@@ -321,6 +321,13 @@ class VerifierView(BaseModel):
     case_ids: list[str]
     # The endpoint is on the public internet: document text leaves this machine.
     is_external: bool
+    # Send the automatic checks as Anthropic message batches: half the price, an
+    # answer within a day, and Anthropic keeps the results for 29 days.
+    batch: bool
+    # The chosen endpoint's provider is Anthropic (the only one with batches).
+    batch_supported: bool
+    # Documents and briefs waiting for an answer from a batch.
+    batch_pending: int
 
 
 class VerifierUpdate(BaseModel):
@@ -330,6 +337,8 @@ class VerifierUpdate(BaseModel):
     groups: list[VerifierGroup] = Field(default_factory=list, max_length=6)
     all_cases: bool = False
     case_ids: list[str] = Field(default_factory=list, max_length=500)
+    # None keeps the stored value.
+    batch: bool | None = None
 
 
 # --- Appearance --------------------------------------------------------------

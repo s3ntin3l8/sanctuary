@@ -74,14 +74,32 @@ class FakeAnthropic:
         self.stop_reason: str | None = None
         self.stop_details: dict | None = None
         self.status = 200
+        # The message batches API (``/v1/messages/batches``).
+        self.batches: dict[str, dict] = {}
+        self.ended = False
+        self.result_type = "succeeded"  # succeeded | errored | expired | canceled
+        self.reverse_results = False
+        self.create_status = 200
+        self.get_status = 200
+        self.delete_status = 200
 
     def messages(self) -> list[httpx.Request]:
         return [r for r in self.requests if r.url.path == "/v1/messages"]
 
+    def batch_calls(self, method: str) -> list[httpx.Request]:
+        return [
+            r
+            for r in self.requests
+            if r.method == method and r.url.path.startswith("/v1/messages/batches")
+        ]
+
     def answer_for(self, request: httpx.Request) -> dict:
+        return self.answer_for_body(json.loads(request.content))
+
+    def answer_for_body(self, body: dict) -> dict:
         if self.answer is not None:
             return self.answer
-        prompt = json.loads(request.content)["messages"][0]["content"]
+        prompt = body["messages"][0]["content"]
         prompt = prompt if isinstance(prompt, str) else prompt[0]["text"]
         offered = json.loads(
             prompt.split("<ai_extracted>")[1].split("</ai_extracted>")[0]
@@ -106,8 +124,74 @@ class FakeAnthropic:
             )
         return {"agreed": agreed, "findings": findings}
 
+    def _batch_result(self, entry: dict) -> dict:
+        if self.result_type != "succeeded":
+            result: dict = {"type": self.result_type}
+            if self.result_type == "errored":
+                result["error"] = {"type": "error", "error": {"type": "api_error"}}
+            return {"custom_id": entry["custom_id"], "result": result}
+        text = (
+            self.raw
+            if self.raw is not None
+            else json.dumps(self.answer_for_body(entry["params"]))
+        )
+        message: dict = {
+            "type": "message",
+            "content": [{"type": "text", "text": text}],
+            "stop_reason": self.stop_reason or "end_turn",
+            "usage": {"input_tokens": 100, "output_tokens": 40},
+        }
+        if self.stop_details is not None:
+            message["stop_details"] = self.stop_details
+        return {
+            "custom_id": entry["custom_id"],
+            "result": {"type": "succeeded", "message": message},
+        }
+
+    def handle_batches(self, request: httpx.Request) -> httpx.Response:
+        parts = request.url.path.split(
+            "/"
+        )  # "", v1, messages, batches, [id, [results]]
+        if request.method == "POST":
+            if self.create_status != 200:
+                return httpx.Response(self.create_status, json={"type": "error"})
+            batch_id = f"msgbatch_{len(self.batches) + 1}"
+            self.batches[batch_id] = {
+                "requests": json.loads(request.content)["requests"],
+                "deleted": False,
+            }
+            return httpx.Response(200, json={"id": batch_id})
+        batch = self.batches.get(parts[4]) if len(parts) > 4 else None
+        if batch is None or batch["deleted"]:
+            return httpx.Response(404, json={"type": "error"})
+        if request.method == "DELETE":
+            if self.delete_status != 200:
+                return httpx.Response(self.delete_status, json={"type": "error"})
+            batch["deleted"] = True
+            return httpx.Response(
+                200, json={"id": parts[4], "type": "message_batch_deleted"}
+            )
+        if self.get_status != 200:
+            return httpx.Response(self.get_status, json={"type": "error"})
+        if len(parts) > 5 and parts[5] == "results":
+            entries = list(batch["requests"])
+            if self.reverse_results:
+                entries.reverse()
+            body = "".join(json.dumps(self._batch_result(e)) + "\n" for e in entries)
+            return httpx.Response(200, content=body.encode())
+        return httpx.Response(
+            200,
+            json={
+                "id": parts[4],
+                "processing_status": "ended" if self.ended else "in_progress",
+                "results_url": f"{BASE}/v1/messages/batches/{parts[4]}/results",
+            },
+        )
+
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
+        if request.url.path.startswith("/v1/messages/batches"):
+            return self.handle_batches(request)
         if request.url.path == "/v1/models":
             return httpx.Response(200, json={"data": [{"type": "model", "id": MODEL}]})
         if request.url.path == "/v1/messages":
@@ -168,7 +252,13 @@ def _owner(db) -> User:
 
 
 def _configure(
-    db, *, enabled=True, case_ids=("TEST-001",), all_cases=False, groups=None
+    db,
+    *,
+    enabled=True,
+    case_ids=("TEST-001",),
+    all_cases=False,
+    groups=None,
+    batch=False,
 ):
     ai_config.save_instance(
         db,
@@ -189,6 +279,7 @@ def _configure(
             groups=tuple(groups or ai_config.VERIFIER_GROUPS),
             all_cases=all_cases,
             case_ids=tuple(case_ids),
+            batch=batch,
         ),
     )
 

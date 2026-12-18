@@ -494,6 +494,58 @@ def _gate_for(db: Session, cfg: VerifierConfig) -> tuple[str, str] | None:
     return "verifier", host
 
 
+def request_params(
+    provider: AIProvider,
+    cfg: VerifierConfig,
+    ptype: ProviderType,
+    system_prompt: str,
+    user_prompt: str,
+    stream: bool,
+):
+    """The verifier's request for ``provider`` (a coroutine: ``run_async`` it).
+    One place for the options, so an immediate request and a batch entry ask
+    the same."""
+    return provider.get_generate_params(
+        model=cfg.model,
+        prompt=user_prompt,
+        system_prompt=system_prompt,
+        stream=stream,
+        options={
+            **VERIFIER_OPTIONS,
+            "_cache_system": True,
+            **(
+                {"max_tokens": VERIFIER_ANTHROPIC_MAX_TOKENS}
+                if ptype == ProviderType.ANTHROPIC
+                else {}
+            ),
+            "_response_schema": VerifierFindings.model_json_schema(),
+            "_schema_name": "VerifierFindings",
+        },
+    )
+
+
+def check_answer(
+    text: str, stop_reason: str | None, refusal_category: str | None, label: str
+) -> tuple[VerifierFindings | None, str | None]:
+    """``(answer, error)`` of one finished request: a refusal, a stop at the
+    output limit (never parsed, so a cut-off list is not repaired into a
+    shorter one) and an answer that does not parse or validate each give an
+    error text that never quotes the answer."""
+    if stop_reason == "refusal":
+        return None, f"refused ({refusal_category or 'unknown'})"
+    if stop_reason in _CUT_OFF_STOP_REASONS:
+        return None, "cut off at the output limit"
+    try:
+        return VerifierFindings.model_validate(parse_json_response(text)), None
+    except (ValueError, ValidationError) as exc:
+        logger.warning(
+            "Verifier call %s returned an unusable answer: %s",
+            label,
+            describe_exception(exc),
+        )
+        return None, "unusable answer"
+
+
 def _call(
     db: Session,
     cfg: VerifierConfig,
@@ -543,44 +595,12 @@ def _call(
             ptype = run_async(provider.get_type())
             ptype_label = str(ptype)
             params = run_async(
-                provider.get_generate_params(
-                    model=cfg.model,
-                    prompt=user_prompt,
-                    system_prompt=system_prompt,
-                    stream=True,
-                    options={
-                        **VERIFIER_OPTIONS,
-                        "_cache_system": True,
-                        **(
-                            {"max_tokens": VERIFIER_ANTHROPIC_MAX_TOKENS}
-                            if ptype == ProviderType.ANTHROPIC
-                            else {}
-                        ),
-                        "_response_schema": VerifierFindings.model_json_schema(),
-                        "_schema_name": "VerifierFindings",
-                    },
-                )
+                request_params(provider, cfg, ptype, system_prompt, user_prompt, True)
             )
             text, usage, stop_reason, refusal_category = _stream(
                 provider, ptype, params
             )
-            if stop_reason == "refusal":
-                error = f"refused ({refusal_category or 'unknown'})"
-            elif stop_reason in _CUT_OFF_STOP_REASONS:
-                # Never parsed: a cut-off list must not be repaired into a
-                # shorter valid one.
-                error = "cut off at the output limit"
-            else:
-                try:
-                    answer = VerifierFindings.model_validate(parse_json_response(text))
-                except (ValueError, ValidationError) as exc:
-                    # The error text never quotes the answer.
-                    error = "unusable answer"
-                    logger.warning(
-                        "Verifier call %s returned an unusable answer: %s",
-                        label,
-                        describe_exception(exc),
-                    )
+            answer, error = check_answer(text, stop_reason, refusal_category, label)
     except Exception as exc:
         error = describe_exception(exc)
         logger.warning("Verifier call %s failed: %s", label, error)
@@ -859,6 +879,49 @@ def request_hash(
     return digest.hexdigest()
 
 
+@dataclass
+class Prepared:
+    """One check ready to send: what is offered and both prompts."""
+
+    offer: _Offer
+    system_prompt: str
+    user_prompt: str
+    digest: str
+
+
+def collect_document_offer(
+    db: Session, doc: Document, groups: tuple[str, ...]
+) -> _Offer:
+    """The items of the document's AI output the verifier is shown now."""
+    offer = _Offer()
+    for group in groups:
+        _DOCUMENT_COLLECTORS[group](db, doc, offer)
+    return offer
+
+
+def prepare_document(
+    db: Session, doc: Document, cfg: VerifierConfig, groups: tuple[str, ...]
+) -> Prepared | None:
+    """The document's check from the data as it is now; None when there is
+    nothing to offer. Closes the findings on items it is no longer shown.
+    Caller has passed ``verifier_for_case``."""
+    _close_unofferable(db, doc)
+    offer = collect_document_offer(db, doc, groups)
+    if not offer.items:
+        return None
+    system_prompt = _system_prompt(groups)
+    user_prompt = _user_prompt(
+        offer.items,
+        _document_text(doc),
+        "the document",
+        _party_block(db, doc.case_id),
+    )
+    digest = request_hash(
+        f"{cfg.provider}|{cfg.base_url}", cfg.model, system_prompt, user_prompt
+    )
+    return Prepared(offer, system_prompt, user_prompt, digest)
+
+
 def verify_document(db: Session, doc_id: int, *, force: bool = False) -> VerifyResult:
     """Check one document's AI output with the verifier, if it is in scope.
 
@@ -874,32 +937,20 @@ def verify_document(db: Session, doc_id: int, *, force: bool = False) -> VerifyR
     if gate is None or not (doc.content or "").strip():
         return VerifyResult(called=False)
     cfg, groups = gate
-    _close_unofferable(db, doc)
-    offer = _Offer()
-    for group in groups:
-        _DOCUMENT_COLLECTORS[group](db, doc, offer)
-    if not offer.items:
+    prepared = prepare_document(db, doc, cfg, groups)
+    if prepared is None:
         return VerifyResult(called=False)
     case_id = doc.case_id
     assert case_id is not None
-    system_prompt = _system_prompt(groups)
-    user_prompt = _user_prompt(
-        offer.items,
-        _document_text(doc),
-        "the document",
-        _party_block(db, case_id),
-    )
-    digest = request_hash(
-        f"{cfg.provider}|{cfg.base_url}", cfg.model, system_prompt, user_prompt
-    )
+    digest = prepared.digest
     if not force and (doc.meta or {}).get("verified_request") == digest:
         logger.info("Doc #%d: verifier request unchanged, not sent again", doc.id)
         return VerifyResult(called=False, unchanged=True)
     answer = _call(
         db,
         cfg,
-        system_prompt=system_prompt,
-        user_prompt=user_prompt,
+        system_prompt=prepared.system_prompt,
+        user_prompt=prepared.user_prompt,
         kind="doc",
         scope_id=str(doc.id),
         doc_id=doc.id,
@@ -909,7 +960,7 @@ def verify_document(db: Session, doc_id: int, *, force: bool = False) -> VerifyR
     if answer is None:
         return VerifyResult(called=True, failed=True)
     recorded, dropped, left_out = _record_all(
-        db, offer, answer, document_id=doc.id, case_id=case_id
+        db, prepared.offer, answer, document_id=doc.id, case_id=case_id
     )
     doc.meta = {**(doc.meta or {}), "verified_request": digest}
     flag_modified(doc, "meta")
@@ -943,13 +994,8 @@ def _case_documents_text(db: Session, case: Case) -> str:
     return "\n".join(lines)
 
 
-def verify_case_brief(db: Session, case_id: str) -> VerifyResult:
-    """Check the case brief with the verifier, if the case and ``brief`` are in scope."""
-    gate = verifier_for_case(db, case_id, ("brief",))
-    case = db.get(Case, case_id)
-    if gate is None or case is None or not case.ai_brief:
-        return VerifyResult(called=False)
-    cfg, groups = gate
+def collect_brief_offer(case: Case) -> _Offer:
+    """The brief fields the verifier is shown now."""
     offer = _Offer()
     statuses = [e.value for e in CaseStatus]
     for fld in ai_review_service.BRIEF_FIELDS:
@@ -958,18 +1004,45 @@ def verify_case_brief(db: Session, case_id: str) -> VerifyResult:
             continue
         extra = {"allowed": statuses} if fld == "detected_status" else {}
         offer.add(ReviewTargetKind.CASE_BRIEF, None, fld, value, **extra)
+    return offer
+
+
+def prepare_brief(
+    db: Session, case: Case, cfg: VerifierConfig, groups: tuple[str, ...]
+) -> Prepared | None:
+    """The brief's check from the data as it is now; None when there is nothing
+    to offer. Caller has passed ``verifier_for_case``."""
+    offer = collect_brief_offer(case)
     if not offer.items:
+        return None
+    system_prompt = _system_prompt(groups)
+    user_prompt = _user_prompt(
+        offer.items,
+        _case_documents_text(db, case),
+        "the case's documents",
+        _party_block(db, case.id),
+    )
+    digest = request_hash(
+        f"{cfg.provider}|{cfg.base_url}", cfg.model, system_prompt, user_prompt
+    )
+    return Prepared(offer, system_prompt, user_prompt, digest)
+
+
+def verify_case_brief(db: Session, case_id: str) -> VerifyResult:
+    """Check the case brief with the verifier, if the case and ``brief`` are in scope."""
+    gate = verifier_for_case(db, case_id, ("brief",))
+    case = db.get(Case, case_id)
+    if gate is None or case is None or not case.ai_brief:
+        return VerifyResult(called=False)
+    cfg, groups = gate
+    prepared = prepare_brief(db, case, cfg, groups)
+    if prepared is None:
         return VerifyResult(called=False)
     answer = _call(
         db,
         cfg,
-        system_prompt=_system_prompt(groups),
-        user_prompt=_user_prompt(
-            offer.items,
-            _case_documents_text(db, case),
-            "the case's documents",
-            _party_block(db, case.id),
-        ),
+        system_prompt=prepared.system_prompt,
+        user_prompt=prepared.user_prompt,
         kind="case",
         scope_id=case.id,
         doc_id=None,
@@ -979,7 +1052,7 @@ def verify_case_brief(db: Session, case_id: str) -> VerifyResult:
     if answer is None:
         return VerifyResult(called=True, failed=True)
     recorded, dropped, left_out = _record_all(
-        db, offer, answer, document_id=None, case_id=case.id
+        db, prepared.offer, answer, document_id=None, case_id=case.id
     )
     db.commit()
     logger.info(
