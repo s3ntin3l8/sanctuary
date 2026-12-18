@@ -4,7 +4,7 @@ import re
 
 # Bump when any prompt in this module changes.
 # Used to correlate AI debug log entries to prompt versions.
-PROMPT_VERSION = "2026-12-17.3"
+PROMPT_VERSION = "2026-12-17.4"
 # Bumping convention: every commit that edits a system prompt or user-suffix
 # string in this file bumps PROMPT_VERSION in the same commit. Format
 # `YYYY-MM-DD.N` (N starts at 1 each day, increments within the day). The
@@ -103,6 +103,15 @@ PASS2_USER_SUFFIX = (
     "If the analysis was genuinely uncertain on a field, pick the most-likely "
     'value the analysis pointed to and set its confidence to "low" — do not '
     "downgrade to a safer or blander answer than what you reasoned to. ---"
+)
+
+# The only suffix of a single schema-constrained pass on Anthropic: there is no
+# prior analysis to point at, and nothing here asks the model to write out its
+# reasoning (a request to do so can be refused as `reasoning_extraction`).
+SINGLE_PASS_USER_SUFFIX = (
+    "--- Output ONLY the JSON object matching the schema. No prose.\n"
+    "Where the document does not settle a field, use null, or set its "
+    'confidence to "low". ---'
 )
 
 # ---------------------------------------------------------------------------

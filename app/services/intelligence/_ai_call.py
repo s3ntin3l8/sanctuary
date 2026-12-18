@@ -20,6 +20,7 @@ from app.services.ai_config import get_chat_config
 from app.services.ai_inflight import track_ai_call
 from app.services.ai_provider import (
     AiStreamError,
+    ProviderType,
     chat_provider,
     is_external_endpoint,
 )
@@ -30,6 +31,7 @@ from app.services.intelligence.prompts import (
     PASS1_USER_SUFFIX,
     PASS2_USER_SUFFIX,
     PROMPT_VERSION,
+    SINGLE_PASS_USER_SUFFIX,
 )
 from app.services.model_gate import model_gate
 from app.services.request_slots import request_slot
@@ -54,6 +56,10 @@ _RESPONSE_WATCHDOG_CHARS = 25000
 _CUT_OFF_STOP_REASONS = frozenset(
     {"max_tokens", "model_context_window_exceeded", "length"}
 )
+
+# Anthropic thinks before a schema-constrained answer and the thinking counts
+# towards ``max_tokens``: the single pass gets at least this much room.
+_ANTHROPIC_MIN_MAX_TOKENS = 16000
 
 # A pass-1 text shorter than this (stripped) is an opening sentence, not an
 # analysis: pass 2 then reads the document itself.
@@ -335,8 +341,10 @@ def _stream_response(
     debug-log write, runs.jsonl append. Does NOT parse JSON, validate schemas,
     promote channels, or retry — those decisions belong to `call_json_ai`.
 
-    Raises on connection / timeout / unexpected errors. Empty response is
-    returned, not raised — the caller decides whether empty is acceptable.
+    Raises on connection / timeout / unexpected errors, and ``ValueError`` when
+    the provider's stop reason is ``refusal`` (billed; resending cannot help).
+    Empty response is returned, not raised — the caller decides whether empty
+    is acceptable.
     """
     debug_dir = DATA_DIR / "ai_debug"
     debug_dir.mkdir(parents=True, exist_ok=True)
@@ -530,7 +538,6 @@ def _stream_response(
         ttfb_ms = (
             int((ttfb_perf - start_perf) * 1000) if ttfb_perf is not None else None
         )
-
         if stop_reason == "refusal" and not stream_error:
             # HTTP 200, but no answer: the call is an error in the index. The
             # callers still see the (usually empty) text as before.
@@ -607,6 +614,13 @@ def _stream_response(
             external=is_external_endpoint(params["url"]),
         )
 
+    if stop_reason == "refusal":
+        # Anthropic declined the request (billed as input). The same request
+        # would be declined again, so no caller retries it.
+        raise ValueError(
+            f"Anthropic refused the request for '{debug_label}' "
+            f"(refusal: {refusal_category or 'unknown'})."
+        )
     return full_response, full_thinking, stop_reason in _CUT_OFF_STOP_REASONS
 
 
@@ -740,6 +754,8 @@ def call_json_ai(
             analysis. Recovers chain-of-thought visibility at the cost of
             ~5–10× per-stage latency. The schema grammar otherwise masks
             every non-JSON token from position zero, eliminating thinking.
+            Ignored on Anthropic, which always answers in one
+            schema-constrained pass (it thinks on its own).
         pass1_max_tokens: Optional override for pass-1 max-tokens.
             None (default) = inherit the stage's `options.max_tokens`
             (typically 6000-10000 per ai_options.STAGE_OPTIONS). Set to a
@@ -756,7 +772,10 @@ def call_json_ai(
     Raises:
         ValueError: If the (final) AI call returns an empty response, its
             answer was cut off at a length limit (unless `accept_cut_off`) or
-            its JSON fails to parse.
+            its JSON fails to parse. Also when the provider refuses
+            (`stop_reason == "refusal"`, Anthropic): raised from
+            `_stream_response` and never retried, since the same request
+            would be refused again.
         pydantic.ValidationError: If `schema` is provided and the response
             doesn't match — caller may catch this and fall back.
         httpx.HTTPStatusError: On non-2xx HTTP responses.
@@ -788,6 +807,21 @@ def call_json_ai(
     resolved_model = model or cfg.summary_model
     ptype = run_async(chat_provider.get_type())
     ai_provenance.note(resolved_model, ptype)
+
+    # Anthropic thinks on its own before a schema-constrained answer, so the
+    # free-form first pass adds nothing there: one schema pass, whatever the
+    # caller asked for. Decided here, not in the callers.
+    anthropic = ptype == ProviderType.ANTHROPIC
+    if anthropic:
+        two_pass = False
+        options = dict(options or {})
+        current = options.get("max_tokens")
+        if (
+            not isinstance(current, int)
+            or isinstance(current, bool)
+            or current < _ANTHROPIC_MIN_MAX_TOKENS
+        ):
+            options["max_tokens"] = _ANTHROPIC_MIN_MAX_TOKENS
 
     debug_dir = DATA_DIR / "ai_debug"
     scope_file = _scope_file(debug_dir, debug_label, ingest_batch_id)
@@ -905,6 +939,9 @@ def call_json_ai(
         pass2_user_prompt = (
             f"--- Your prior analysis ---\n{analysis.strip()}\n\n{PASS2_USER_SUFFIX}"
         )
+    elif anthropic:
+        # No prior analysis exists: PASS2_USER_SUFFIX would point at one.
+        pass2_user_prompt = f"{user_prompt}\n\n{SINGLE_PASS_USER_SUFFIX}"
     else:
         pass2_user_prompt = f"{user_prompt}\n\n{PASS2_USER_SUFFIX}"
     # Pass 2 (or single-pass) suppress_thinking: in two-pass we already have
@@ -982,7 +1019,11 @@ def call_json_ai(
         # Two-pass: pass 2 already runs with suppress_thinking, so the same
         # escalation isn't available. Re-run the whole two-pass once for
         # sampling-noise recovery (sometimes a redo just works).
-        should_retry = not suppress_thinking if two_pass else not pass2_suppress
+        # Anthropic ignores suppress_thinking, so the retry would resend the
+        # identical request: it raises below instead.
+        should_retry = not anthropic and (
+            not suppress_thinking if two_pass else not pass2_suppress
+        )
         if should_retry and not watchdog_drained:
             logger.info(
                 "call %s: empty response — retrying once with suppress_thinking",

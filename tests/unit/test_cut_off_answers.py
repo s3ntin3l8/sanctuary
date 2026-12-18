@@ -53,6 +53,17 @@ _FORMATS = {
 }
 
 
+# Anthropic answers in one pass whatever `two_pass` says (test_anthropic_single_pass).
+_TWO_PASS_PROVIDERS = [p for p in _FORMATS if p != "anthropic"]
+
+
+def _first_passes(provider: str, two_pass: bool) -> list[list[str]]:
+    lines, _limit, done = _FORMATS[provider]
+    return (
+        [lines(_ANALYSIS, done)] if two_pass and provider in _TWO_PASS_PROVIDERS else []
+    )
+
+
 @pytest.fixture
 def run_call(monkeypatch, tmp_path):
     """``call_json_ai`` over a stubbed HTTP stream; returns what was sent."""
@@ -120,7 +131,7 @@ def _user_prompt(body: dict) -> str:
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("provider", _FORMATS)
+@pytest.mark.parametrize("provider", _TWO_PASS_PROVIDERS)
 @pytest.mark.parametrize(
     "first_pass",
     [
@@ -145,7 +156,7 @@ def test_a_cut_off_first_pass_sends_the_document_again(run_call, provider, first
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("provider", _FORMATS)
+@pytest.mark.parametrize("provider", _TWO_PASS_PROVIDERS)
 def test_a_too_short_first_pass_sends_the_document_again(run_call, provider):
     lines, _limit, done = _FORMATS[provider]
 
@@ -158,7 +169,7 @@ def test_a_too_short_first_pass_sends_the_document_again(run_call, provider):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("provider", _FORMATS)
+@pytest.mark.parametrize("provider", _TWO_PASS_PROVIDERS)
 def test_a_complete_first_pass_is_formatted_without_the_document(run_call, provider):
     lines, _limit, done = _FORMATS[provider]
 
@@ -180,7 +191,7 @@ _HALF_ANSWER = '{"document_type": "ruling"'
 @pytest.mark.parametrize("two_pass", [False, True], ids=["single", "two-pass"])
 def test_a_cut_off_schema_pass_is_rejected(run_call, provider, two_pass):
     lines, limit, done = _FORMATS[provider]
-    first = [lines(_ANALYSIS, done)] if two_pass else []
+    first = _first_passes(provider, two_pass)
 
     with pytest.raises(ValueError, match="cut off at a length limit"):
         run_call(provider, *first, lines(_HALF_ANSWER, limit), two_pass=two_pass)
@@ -191,7 +202,7 @@ def test_a_cut_off_schema_pass_is_rejected(run_call, provider, two_pass):
 @pytest.mark.parametrize("two_pass", [False, True], ids=["single", "two-pass"])
 def test_a_complete_schema_pass_is_returned(run_call, provider, two_pass):
     lines, _limit, done = _FORMATS[provider]
-    first = [lines(_ANALYSIS, done)] if two_pass else []
+    first = _first_passes(provider, two_pass)
 
     result, sent, _runs = run_call(
         provider, *first, lines(_ANSWER, done), two_pass=two_pass
