@@ -650,14 +650,20 @@ test('ai: the batch switch is hidden when unsupported or after picking another e
         body: { chat: [], embed: [], ocr: [] },
       },
       'GET /api/v1/cases': { body: { cases: [], counts_by_status: {}, total: 0 } },
+      'PUT /api/v1/settings/ai/verifier': { body: verifierOff },
     })
-  stub({ ...verifierOff, instance_id: 'inst_cloud', batch_supported: false, batch_pending: 1 })
+  let fetch = stub({
+    ...verifierOff,
+    instance_id: 'inst_cloud',
+    batch_supported: false,
+    batch_pending: 1,
+  })
   const first = renderAt('/settings/ai', <AiPage />)
   expect(await screen.findByText('1 check is waiting for an answer')).toBeVisible()
   expect(screen.queryByRole('switch', { name: 'Send checks in batches' })).not.toBeInTheDocument()
   first.unmount()
 
-  stub({ ...verifierOff, instance_id: 'inst_cloud', batch_supported: true })
+  fetch = stub({ ...verifierOff, instance_id: 'inst_cloud', batch_supported: true })
   renderAt('/settings/ai', <AiPage />)
   const user = userEvent.setup()
   expect(await screen.findByRole('switch', { name: 'Send checks in batches' })).toBeVisible()
@@ -667,6 +673,11 @@ test('ai: the batch switch is hidden when unsupported or after picking another e
     'inst_other',
   )
   expect(screen.queryByRole('switch', { name: 'Send checks in batches' })).not.toBeInTheDocument()
+  // The stored value stays: saving without the switch sends no `batch`.
+  await user.click(screen.getByRole('button', { name: 'Save verifier' }))
+  await waitFor(async () =>
+    expect(await postedJson(fetch, 'PUT', '/settings/ai/verifier')).not.toHaveProperty('batch'),
+  )
 })
 
 test('ai: the Hosts card follows endpoint, engine and verifier saves without a reload', async () => {
