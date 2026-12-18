@@ -893,14 +893,16 @@ def register(mcp: MCPServer) -> None:
         """Let the user settle 2 to 20 similar pending findings with one decision.
 
         Like resolve_review_finding, but one form shows every finding as its
-        own ticked row and one set of options, each titled with what it
-        does for these findings (confirm, dismiss or later), applies to the ticked ones; the user can untick a finding to
-        leave it open (`unchanged` in `results`). Confirming an `uncertain`
-        finding changes nothing, and cancelling or declining the form changes
-        nothing. They must share case,
-        target kind, field and verdict, and no AI or proposed value may be too
-        long to show in full; otherwise nothing is asked. Each is settled on its
-        own: one that fails (e.g. the AI output changed) does not stop the
+        own ticked row, with one set of options titled with what each does
+        for these findings (confirm, dismiss or later). The decision applies
+        to the ticked ones; the user can untick a finding to leave it open
+        (`unchanged` in `results`). Confirming an `uncertain` finding changes
+        nothing, and cancelling or declining the form changes nothing. They
+        must share case, target kind, field and verdict, confirming must do
+        the same kind of thing for each (not a change for one and a removal
+        for another), and no AI or proposed value may be too long to show in
+        full; otherwise nothing is asked. Each is settled on its own: one
+        that fails (e.g. the AI output changed) does not stop the
         others, see `results`. Needs what resolve_review_finding needs.
         """
         return await run(

@@ -13,6 +13,7 @@ import pytest
 
 from app.mcp.tools_review import action_labels
 from app.models.database import (
+    ActionItem,
     AiReviewFinding,
     AuditLog,
     Document,
@@ -563,6 +564,45 @@ def test_an_overlong_value_is_refused_for_the_group(
     long = _record(db_session, payslips[1].document_id, "title", "x" * 301)
     text = _refused(_writer(mcp_client, make_token, alice), [short.id, long.id])
     assert f"Finding {long.id}" in text and "resolve_review_finding" in text
+
+
+def test_findings_with_different_effects_are_refused_for_the_group(
+    mcp_client, make_token, alice, payslips, db_session
+):
+    case_id = db_session.get(Document, payslips[0].document_id).case_id
+    items = [
+        ActionItem(
+            case_id=case_id,
+            title=f"Deadline {n}",
+            due_date=datetime(2026, 5, n, tzinfo=UTC),
+        )
+        for n in (1, 2)
+    ]
+    db_session.add_all(items)
+    db_session.commit()
+    findings = []
+    for item, proposed in zip(items, ("2026-06-01", None), strict=True):
+        target = ai_review_service.resolve_target(
+            db_session,
+            ReviewTargetKind.ACTION_ITEM,
+            target_id=item.id,
+            field="due_date",
+        )
+        findings.append(
+            ai_review_service.record_finding(
+                db_session,
+                target,
+                reviewer_kind=ReviewerKind.VERIFIER,
+                agent_token_id=None,
+                verdict=ReviewVerdict.DISAGREE,
+                rationale="Wrong date.",
+                proposed_value=proposed,
+                can_edit_case=lambda _c: True,
+            )
+        )
+    db_session.commit()
+    text = _refused(_writer(mcp_client, make_token, alice), [f.id for f in findings])
+    assert "different things" in text and "resolve_review_finding" in text
 
 
 @pytest.mark.parametrize("already_marked", [False, True])
