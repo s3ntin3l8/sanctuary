@@ -233,6 +233,24 @@ def test_out_of_scope_before_submission_sends_nothing(
     assert _rows(db_session) == []
 
 
+def test_a_document_that_left_the_case_is_not_sent(db_session, sample_case):
+    _configure(db_session, batch=True)
+    doc = _doc(db_session, sample_case.id)
+    verify_document_task(doc.id)
+    row = _rows(db_session)[0]
+    row.state = "submitting"
+    cfg = verifier_batch._gate(
+        db_session, row.case_id, verifier_batch.DOCUMENT_VERIFIER_GROUPS
+    )[0]
+    built = verifier_batch._Built(row, cfg, {}, 0)
+    stats = verifier_batch._Stats()
+    doc.case_id = None  # moved out between building and sending
+    db_session.commit()
+    assert verifier_batch._still_allowed(db_session, built, stats) is False
+    assert stats.removed == 1
+    assert _rows(db_session) == []
+
+
 def test_switching_off_drops_what_waits_and_still_collects_what_was_sent(
     db_session, sample_case, fake_api
 ):

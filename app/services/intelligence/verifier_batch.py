@@ -455,6 +455,12 @@ def _still_allowed(db: Session, b: _Built, stats: _Stats) -> bool:
     row = db.get(VerifierBatchCheck, b.row.id)
     if row is None or row.state != "submitting":
         return False  # dropped meanwhile (switched off, document deleted)
+    if row.document_id is not None:
+        doc = db.get(Document, row.document_id)
+        if doc is None or doc.case_id != row.case_id:
+            _drop(db, row, "the document left the case")
+            stats.removed += 1
+            return False
     groups = DOCUMENT_VERIFIER_GROUPS if row.document_id is not None else ("brief",)
     gate = _gate(db, row.case_id, groups)
     if gate is None or gate[0] != b.cfg:

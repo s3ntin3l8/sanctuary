@@ -53,7 +53,8 @@ def _keep_alive(client: redis.Redis, token: str, stop: threading.Event) -> None:
     renew = client.register_script(_RENEW_LUA)
     while not stop.wait(LOCK_RENEW_SECONDS):
         try:
-            renew(keys=[LOCK_KEY], args=[token, LOCK_TTL_SECONDS])
+            if not renew(keys=[LOCK_KEY], args=[token, LOCK_TTL_SECONDS]):
+                logger.warning("verifier batch: the run no longer holds its lock")
         except (redis.RedisError, OSError) as exc:
             logger.warning(
                 "verifier batch: could not renew the lock (%s)", describe_exception(exc)
