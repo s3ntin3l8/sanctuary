@@ -2,16 +2,19 @@ type Props = {
   checked: boolean
   onChange: (next: boolean) => void
   label: string
+  /** id of the element that explains the switch */
+  describedBy?: string
   disabled?: boolean
 }
 
-export function Toggle({ checked, onChange, label, disabled }: Props) {
+export function Toggle({ checked, onChange, label, describedBy, disabled }: Props) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative h-6 w-[42px] shrink-0 rounded-full transition-colors disabled:opacity-50 ${checked ? 'bg-accent' : 'bg-line3'}`}

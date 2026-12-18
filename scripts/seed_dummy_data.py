@@ -3585,6 +3585,37 @@ _app_settings.settings_json = {
 }
 db.commit()
 
+# An invented Anthropic-provider endpoint picked as the verifier's, so Settings
+# → AI shows the batch switch. Its URL is the demo's unreachable loopback address
+# (the same host as the environment endpoint), so it is no external endpoint (the
+# privacy note stays "Local", also as the chat/embed/OCR fallback) and nothing
+# ever reaches api.anthropic.com; the verifier stays off.
+from app.services import ai_config as _ai_config
+
+_ai_config.save_instance(
+    db,
+    {
+        "id": "inst_demo_verifier",
+        "label": "Anthropic (demo)",
+        "base_url": "http://127.0.0.1:9",
+        "provider": "anthropic",
+        "api_key": "not-needed",  # pragma: allowlist secret
+    },
+)
+_ai_config.save_verifier_settings(
+    db,
+    _ai_config.VerifierSettings(
+        enabled=False,
+        instance_id="inst_demo_verifier",
+        model="claude-opus-5-5",
+        groups=("document_fields", "summary", "claims"),
+        all_cases=True,
+        case_ids=(),
+        batch=False,
+    ),
+)
+db.commit()
+
 # Contacts: the actors behind the seeded senders (the contact page joins them by
 # address or name). Fictional people; example.com addresses.
 for _case_id, _type, _name, _email in [
