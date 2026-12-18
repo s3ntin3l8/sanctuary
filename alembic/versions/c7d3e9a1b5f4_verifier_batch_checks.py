@@ -20,6 +20,14 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # No foreign keys: the registry outlives the checks (and their case or
+    # document) until the batch is deleted at Anthropic.
+    op.create_table(
+        "verifier_batches",
+        sa.Column("batch_id", sa.String(), primary_key=True),
+        sa.Column("endpoint_id", sa.String(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
+    )
     op.create_table(
         "verifier_batch_checks",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -64,3 +72,4 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("verifier_batch_checks")
+    op.drop_table("verifier_batches")

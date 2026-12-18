@@ -2104,6 +2104,24 @@ class AiReviewFinding(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class VerifierBatch(Base):
+    """A message batch that exists at Anthropic until it is deleted there.
+
+    Written together with the batch id of its checks, and deliberately without a
+    foreign key: deleting a document or a case (or Clear all data) removes the
+    ``VerifierBatchCheck`` rows, but the batch and its prompts stay downloadable
+    for 29 days, so the delete step works from this registry. No document text.
+    """
+
+    __tablename__ = "verifier_batches"
+
+    batch_id: Mapped[str] = mapped_column(String, primary_key=True)
+    endpoint_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False
+    )
+
+
 class VerifierBatchCheck(Base):
     """One verifier check waiting for, or travelling in, an Anthropic message
     batch (``app/services/intelligence/verifier_batch.py``).

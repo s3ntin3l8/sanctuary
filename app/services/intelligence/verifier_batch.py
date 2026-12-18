@@ -45,7 +45,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.async_utils import run_async
 from app.core.safe_error import describe_exception, sanitize_error_text
-from app.models.database import Case, Document, VerifierBatchCheck
+from app.models.database import Case, Document, VerifierBatch, VerifierBatchCheck
 from app.services.ai_config import (
     DOCUMENT_VERIFIER_GROUPS,
     VerifierConfig,
@@ -451,9 +451,25 @@ def _build(db: Session, row: VerifierBatchCheck) -> _Built | None:
     return _Built(row, cfg, entry, len(json.dumps(entry, ensure_ascii=False)))
 
 
+def _still_allowed(db: Session, b: _Built, stats: _Stats) -> bool:
+    row = db.get(VerifierBatchCheck, b.row.id)
+    if row is None or row.state != "submitting":
+        return False  # dropped meanwhile (switched off, document deleted)
+    groups = DOCUMENT_VERIFIER_GROUPS if row.document_id is not None else ("brief",)
+    gate = _gate(db, row.case_id, groups)
+    if gate is None or gate[0] != b.cfg:
+        _drop(db, row, "out of scope")
+        stats.removed += 1
+        return False
+    return True
+
+
 def _send(db: Session, built: list[_Built], stats: _Stats) -> bool:
     """One batch request for the built rows. False when the run should stop (the
     endpoint is down for now); a refused request fails its rows."""
+    # The rows were built over a while: ask again right before the request, so a
+    # switch turned off or a case that left the scope meanwhile sends nothing.
+    built = [b for b in built if _still_allowed(db, b, stats)]
     if not built:
         return True
     cfg = built[0].cfg
@@ -482,6 +498,7 @@ def _send(db: Session, built: list[_Built], stats: _Stats) -> bool:
     except (httpx.HTTPError, ValueError) as exc:
         problem, transient = describe_exception(exc), True
     if batch_id is not None:
+        db.merge(VerifierBatch(batch_id=batch_id, endpoint_id=cfg.id))
         for row in rows:
             row.batch_id = batch_id
             row.state = "submitted"
@@ -859,29 +876,33 @@ def collect(db: Session, stats: _Stats) -> None:
 # --- Delete at Anthropic -----------------------------------------------------------
 
 
-def _finalize(db: Session, rows: list[VerifierBatchCheck]) -> None:
+def _finalize(db: Session, batch_id: str) -> None:
     """The batch is gone: a recorded or retried check is done, a failed one stays
     visible without the batch id."""
+    rows = (
+        db.query(VerifierBatchCheck)
+        .filter(VerifierBatchCheck.batch_id == batch_id)
+        .all()
+    )
     for row in rows:
-        if row.outcome == "failed":
+        if row.state == "failed" or row.outcome == "failed":
             row.state = "failed"
             row.batch_id = None
         else:
             db.delete(row)
+    registry = db.get(VerifierBatch, batch_id)
+    if registry is not None:
+        db.delete(registry)
     db.commit()
 
 
 def delete_collected(db: Session, stats: _Stats) -> None:
-    rows = (
-        db.query(VerifierBatchCheck)
-        .filter(
-            VerifierBatchCheck.state == "collected",
-            VerifierBatchCheck.batch_id.isnot(None),
-        )
-        .order_by(VerifierBatchCheck.id)
-        .all()
-    )
-    # A batch whose results are not all read yet (the stream broke) stays.
+    """Delete every batch whose results are no longer needed. The registry
+    (``verifier_batches``) drives it, not the check rows: those are removed with
+    their document or case, fail, or lose the endpoint, and the batch must be
+    deleted all the same. A batch is kept (and tried again next run) when the
+    endpoint is missing, refuses the key or fails; one whose results are not all
+    read yet (a check still ``submitted``) waits."""
     unread = {
         b
         for (b,) in db.query(VerifierBatchCheck.batch_id)
@@ -889,19 +910,18 @@ def delete_collected(db: Session, stats: _Stats) -> None:
         .distinct()
         .all()
     }
-    groups: dict[str, list[VerifierBatchCheck]] = {}
-    for row in rows:
-        if row.batch_id not in unread:
-            groups.setdefault(row.batch_id or "", []).append(row)
-    for batch_id, batch_rows in groups.items():
+    for batch in db.query(VerifierBatch).order_by(VerifierBatch.created_at).all():
+        batch_id = batch.batch_id
+        if batch_id in unread:
+            continue
         try:
-            endpoint = _endpoint(db, batch_rows[0].endpoint_id)
+            endpoint = _endpoint(db, batch.endpoint_id)
             if endpoint is None:
                 logger.warning(
-                    "Verifier batch %s cannot be deleted: the endpoint was removed",
+                    "Verifier batch %s cannot be deleted: the endpoint was removed, "
+                    "will retry",
                     batch_id,
                 )
-                _finalize(db, batch_rows)
                 continue
             with httpx.Client(timeout=_TIMEOUT) as client:
                 response = client.delete(
@@ -910,18 +930,15 @@ def delete_collected(db: Session, stats: _Stats) -> None:
                 )
             if response.is_success or response.status_code == 404:
                 stats.deleted += 1
-                _finalize(db, batch_rows)
-            elif response.status_code in _AUTH_REFUSED:
-                logger.warning(
-                    "Verifier batch %s cannot be deleted: the endpoint refused the key",
-                    batch_id,
-                )
-                _finalize(db, batch_rows)
+                _finalize(db, batch_id)
             else:
+                reason = (
+                    "the endpoint refused the key"
+                    if response.status_code in _AUTH_REFUSED
+                    else f"HTTP {response.status_code}"
+                )
                 logger.warning(
-                    "Verifier batch %s not deleted (HTTP %d), will retry",
-                    batch_id,
-                    response.status_code,
+                    "Verifier batch %s not deleted (%s), will retry", batch_id, reason
                 )
         except Exception as exc:
             db.rollback()

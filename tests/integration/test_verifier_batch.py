@@ -30,7 +30,12 @@ from tests.integration.test_verifier import (  # noqa: F401
     fake_api,
 )
 
-from app.models.database import AiReviewFinding, Document, VerifierBatchCheck
+from app.models.database import (
+    AiReviewFinding,
+    Document,
+    VerifierBatch,
+    VerifierBatchCheck,
+)
 from app.models.enums import ReviewTargetKind
 from app.services.intelligence import verifier, verifier_batch
 from app.tasks.verify import verify_case_task, verify_document_task
@@ -477,6 +482,108 @@ def test_a_delete_that_fails_is_tried_again_and_nothing_is_recorded_twice(
     ) == len(results_before)
 
 
+def test_a_batch_outlives_its_deleted_document_and_is_still_deleted(
+    db_session, sample_case, fake_api
+):
+    _configure(db_session, batch=True, groups=("document_fields",))
+    doc = _doc(db_session, sample_case.id)
+    verify_document_task(doc.id)
+    _tick()
+    assert fake_api.batches["msgbatch_1"]["deleted"] is False
+    # The check row goes with the document; the batch id must not get lost.
+    db_session.delete(db_session.get(Document, doc.id))
+    db_session.commit()
+    assert _rows(db_session) == []
+    fake_api.ended = True
+    _tick()
+    assert fake_api.batches["msgbatch_1"]["deleted"] is True
+    assert db_session.query(VerifierBatch).count() == 0
+
+
+def test_a_batch_survives_a_wiped_check_table(db_session, sample_case, fake_api):
+    _configure(db_session, batch=True, groups=("document_fields",))
+    verify_document_task(_doc(db_session, sample_case.id).id)
+    _tick()
+    db_session.query(VerifierBatchCheck).delete()  # what Clear all data does
+    db_session.commit()
+    fake_api.ended = True
+    _tick()
+    assert fake_api.batches["msgbatch_1"]["deleted"] is True
+
+
+def test_a_delete_the_key_is_refused_for_is_tried_again(
+    db_session, sample_case, fake_api
+):
+    _configure(db_session, batch=True, groups=("document_fields",))
+    doc = _doc(db_session, sample_case.id)
+    fake_api.findings = [TIER]
+    verify_document_task(doc.id)
+    _tick()
+    fake_api.ended = True
+    fake_api.delete_status = 401
+    _tick()
+    assert db_session.query(VerifierBatch).count() == 1
+    (row,) = _rows(db_session)
+    assert row.state == "collected" and row.batch_id == "msgbatch_1"
+    fake_api.delete_status = 200
+    _tick()
+    assert fake_api.batches["msgbatch_1"]["deleted"] is True
+    assert _rows(db_session) == []
+
+
+def test_a_failed_check_still_gets_its_batch_deleted(db_session, sample_case, fake_api):
+    _configure(db_session, batch=True, groups=("document_fields",))
+    verify_document_task(_doc(db_session, sample_case.id).id)
+    _tick()
+    fake_api.get_status = 401
+    _tick()
+    (row,) = _rows(db_session)
+    assert row.state == "failed"
+    fake_api.get_status = 200
+    _tick()
+    assert fake_api.batches["msgbatch_1"]["deleted"] is True
+    (row,) = _rows(db_session)
+    assert row.state == "failed" and row.batch_id is None
+
+
+def test_the_gate_is_asked_again_right_before_the_request(
+    db_session, sample_case, fake_api
+):
+    _configure(db_session, batch=True, groups=("document_fields",))
+    verify_document_task(_doc(db_session, sample_case.id).id)
+    real = verifier_batch._send
+
+    def switched_off_meanwhile(db, built, stats):
+        _configure(db_session, batch=False, groups=("document_fields",))
+        return real(db, built, stats)
+
+    with patch.object(verifier_batch, "_send", switched_off_meanwhile):
+        _tick()
+    assert fake_api.batch_calls("POST") == []
+    assert _rows(db_session) == []
+
+
+def test_the_run_lock_is_renewed_while_a_run_works():
+    from app.tasks import verify_batch
+
+    client = MagicMock()
+    script = client.register_script.return_value
+    stop = verify_batch.threading.Event()
+    with patch.object(verify_batch, "LOCK_RENEW_SECONDS", 0.01):
+        thread = verify_batch.threading.Thread(
+            target=verify_batch._keep_alive, args=(client, "tok", stop)
+        )
+        thread.start()
+        deadline = datetime.now(UTC) + timedelta(seconds=5)
+        while script.call_count < 2 and datetime.now(UTC) < deadline:
+            stop.wait(0.01)
+        stop.set()
+        thread.join(timeout=5)
+    assert script.call_count >= 2
+    assert script.call_args.kwargs["args"][0] == "tok"
+    assert verify_batch.LOCK_TTL_SECONDS > verify_batch.LOCK_RENEW_SECONDS * 2
+
+
 # --- Endpoint trouble -------------------------------------------------------------------
 
 
@@ -673,6 +780,7 @@ def test_migration_runs_up_and_down(db_session):
 
     connection = db_session.connection()
     connection.execute(sa.text("DROP TABLE verifier_batch_checks"))
+    connection.execute(sa.text("DROP TABLE verifier_batches"))
     ops = Operations(MigrationContext.configure(connection))
     with Operations.context(ops.migration_context):
         migration.upgrade()
@@ -682,9 +790,12 @@ def test_migration_runs_up_and_down(db_session):
         assert "uq_verifier_batch_checks_open_target" in {
             i["name"] for i in inspector.get_indexes("verifier_batch_checks")
         }
+        assert inspector.get_foreign_keys("verifier_batches") == []
         fks = inspector.get_foreign_keys("verifier_batch_checks")
         assert {f["referred_table"] for f in fks} == {"cases", "documents"}
         migration.downgrade()
-        assert "verifier_batch_checks" not in sa.inspect(connection).get_table_names()
+        tables = sa.inspect(connection).get_table_names()
+        assert "verifier_batch_checks" not in tables
+        assert "verifier_batches" not in tables
         migration.upgrade()  # leaves the table as the other tests expect it
     db_session.rollback()

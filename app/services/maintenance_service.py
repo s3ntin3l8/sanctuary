@@ -33,6 +33,9 @@ _PRESERVED_TABLES = (
     "app_settings",
     "audit_logs",
     "gmail_message_index",
+    # Batches still held at Anthropic: the delete step needs their ids even
+    # after the checks that sent them were wiped (ids only, no data).
+    "verifier_batches",
 )
 
 

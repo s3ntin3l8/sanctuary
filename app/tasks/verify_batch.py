@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import threading
 import uuid
 from collections.abc import Generator
 
@@ -23,9 +24,12 @@ from app.tasks.celery_app import celery_app
 logger = logging.getLogger(__name__)
 
 LOCK_KEY = "sanctuary:verifier_batch:lock"
-# Longer than a run takes (a few requests and the results of the ended batches),
-# short enough that a killed worker does not block the next day.
-LOCK_TTL_SECONDS = 20 * 60
+# A run renews the lock every LOCK_RENEW_SECONDS while it works, however long it
+# takes (it is not bounded: every waiting row, every ended batch), so a second
+# beat never overlaps it; the TTL only has to outlive a missed renewal, and a
+# killed worker frees the lock within it.
+LOCK_TTL_SECONDS = 5 * 60
+LOCK_RENEW_SECONDS = 60
 
 _RELEASE_LUA = """
 if redis.call("GET", KEYS[1]) == ARGV[1] then
@@ -34,6 +38,26 @@ else
     return 0
 end
 """
+
+
+_RENEW_LUA = """
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+    return redis.call("EXPIRE", KEYS[1], ARGV[2])
+else
+    return 0
+end
+"""
+
+
+def _keep_alive(client: redis.Redis, token: str, stop: threading.Event) -> None:
+    renew = client.register_script(_RENEW_LUA)
+    while not stop.wait(LOCK_RENEW_SECONDS):
+        try:
+            renew(keys=[LOCK_KEY], args=[token, LOCK_TTL_SECONDS])
+        except (redis.RedisError, OSError) as exc:
+            logger.warning(
+                "verifier batch: could not renew the lock (%s)", describe_exception(exc)
+            )
 
 
 @contextlib.contextmanager
@@ -56,9 +80,16 @@ def _run_lock() -> Generator[bool]:
     if not held:
         yield False
         return
+    stop = threading.Event()
+    keeper = threading.Thread(
+        target=_keep_alive, args=(client, token, stop), daemon=True
+    )
+    keeper.start()
     try:
         yield True
     finally:
+        stop.set()
+        keeper.join(timeout=5)
         try:
             client.register_script(_RELEASE_LUA)(keys=[LOCK_KEY], args=[token])
         except redis.RedisError, OSError:
