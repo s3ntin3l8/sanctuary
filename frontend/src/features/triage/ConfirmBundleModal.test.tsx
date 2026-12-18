@@ -58,6 +58,16 @@ test('a routed bundle shows its case collapsed; change opens the picker, picking
   })
 })
 
+test('submitting a routed bundle with the case left collapsed sends the routed case', async () => {
+  const fetch = open(routed)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Assign' }))
+  await waitFor(async () => {
+    const r = fetch.mock.calls.map(([x]) => x).find((x) => x.method === 'POST')
+    expect(await r?.clone().json()).toMatchObject({ case_id: 'ADV-024-A' })
+  })
+})
+
 test('a bundle with no known case opens with the picker expanded', () => {
   open({ ...routed, confirmed_case_id: null, confirmed_case_title: null })
   expect(screen.getByLabelText('Filter cases')).toBeVisible()
