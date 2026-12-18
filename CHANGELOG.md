@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.10.0](https://github.com/s3ntin3l8/sanctuary/compare/v0.9.0...v0.10.0) (2026-12-18)
+
+
+### Features
+
+* **ai:** record cached tokens, refusals and egress of every model call ([89d0889](https://github.com/s3ntin3l8/sanctuary/commit/89d08893272c66a5c7842bd841df00689fa6b44e))
+* **ai:** send the verifier's automatic checks as Anthropic message batches ([1854836](https://github.com/s3ntin3l8/sanctuary/commit/185483643b9dea188a0fb15070daf52982f7bf2d))
+* **settings:** switch for sending the verifier's checks in batches ([3dbf468](https://github.com/s3ntin3l8/sanctuary/commit/3dbf4681ebffc04671343789d2338c793c480863))
+
+
+### Bug Fixes
+
+* **ai:** a cut-off or refused verifier answer is lost without an error ([c804135](https://github.com/s3ntin3l8/sanctuary/commit/c8041351ea33f8a9fd5d0b11c15e8c74b141b3d3))
+* **frontend:** refresh the AI settings Hosts list after engine and verifier saves ([9bd2354](https://github.com/s3ntin3l8/sanctuary/commit/9bd23542286d72a8889c9743f6f7b8bb7689d3e0))
+* **mcp:** the resolve form says what each choice does ([1060ca4](https://github.com/s3ntin3l8/sanctuary/commit/1060ca423996df2155e1e7d8ec58a3b418150d08))
+* **triage:** a bundle that already has a case confirms without an open case list ([ff71d64](https://github.com/s3ntin3l8/sanctuary/commit/ff71d6405c550fb9c4318c5e7f4eb8191ab67cde))
+
+
+### Performance Improvements
+
+* **ai:** answer in one pass when a stage runs on Anthropic ([607dfcd](https://github.com/s3ntin3l8/sanctuary/commit/607dfcd44d47d0b50b530fd88df8555dc84a5a68))
+* **ai:** cache the fixed instructions of a stage on Anthropic ([b861ff3](https://github.com/s3ntin3l8/sanctuary/commit/b861ff3084f066b45953f6a204a3312b7bf732f9))
+* **ai:** skip documents the verifier already checked unchanged ([970dba7](https://github.com/s3ntin3l8/sanctuary/commit/970dba728d19afb6488c2f10e2e549cdb2704f29))
+* **ai:** the verifier lists correct items by number instead of explaining each ([09e6208](https://github.com/s3ntin3l8/sanctuary/commit/09e62089b2d1fa3bb0598a876bc976188e79d078))
+
 ## [0.9.0](https://github.com/s3ntin3l8/sanctuary/compare/v0.8.0...v0.9.0) (2026-12-17)
 
 
