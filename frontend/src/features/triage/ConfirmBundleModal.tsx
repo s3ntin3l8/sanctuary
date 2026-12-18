@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, type ReactNode, useState } from 'react'
 
 import type { Schemas } from '../../api/client'
 import {
@@ -157,6 +157,9 @@ function Dialog({
   // A bundle already routed (assign_case) has no suggestion but knows its case.
   const routedCase = target.mode === 'single' ? target.bundle.confirmed_case_id : null
   const [caseId, setCaseId] = useState(suggestion?.case_id ?? routedCase ?? '')
+  // The picker stays closed while a case is known; "change" opens it, picking closes it again.
+  const [picking, setPicking] = useState(false)
+  const routedPicked = cases.find((c) => c.id === caseId)
   const pending = confirm.isPending || assign.isPending
   const error = confirm.error ?? assign.error
   const title =
@@ -234,44 +237,44 @@ function Dialog({
           />
         )}
         {suggestion && useSuggested && !newCase ? (
-          <div className="rounded-xl border border-accent/30 bg-accent/8 p-3">
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-[13px] font-semibold text-tealink">
-                {suggestion.case_id}
-              </span>
-              {suggestion.is_draft && <Badge tone="warning">draft</Badge>}
-              <Badge tone="accent">AI suggested</Badge>
-              <button
-                type="button"
-                onClick={() => setUseSuggested(false)}
-                className="ml-auto text-[10px] text-tealink hover:underline"
-              >
-                change
-              </button>
-            </div>
-            <div className="text-[11px] text-muted">
-              {suggestion.title ??
-                (suggestion.exists ? '' : 'AI auto-created this case from the correspondence')}
-            </div>
+          <CaseCard
+            id={suggestion.case_id}
+            title={
+              suggestion.title ??
+              (suggestion.exists ? '' : 'AI auto-created this case from the correspondence')
+            }
+            isDraft={suggestion.is_draft}
+            badge="AI suggested"
+            onChange={() => {
+              setUseSuggested(false)
+              setPicking(true)
+            }}
+          >
             {suggestion.is_draft && (
               <p className="mt-1 text-[10.5px] text-muted">
                 Confirming ratifies the draft case and files all documents into it.
               </p>
             )}
-          </div>
+          </CaseCard>
         ) : newCase ? (
-          <div className="flex items-center gap-2 rounded-xl border border-accent/30 bg-accent/8 p-3">
-            <span className="font-mono text-[13px] font-semibold text-tealink">{newCase.id}</span>
-            <Badge tone="accent">new case</Badge>
-            <span className="min-w-0 truncate text-[11px] text-muted">{newCase.title}</span>
-            <button
-              type="button"
-              onClick={() => setNewCase(null)}
-              className="ml-auto text-[10px] text-tealink hover:underline"
-            >
-              change
-            </button>
-          </div>
+          <CaseCard
+            id={newCase.id}
+            title={newCase.title}
+            badge="new case"
+            inline
+            onChange={() => {
+              setNewCase(null)
+              setPicking(true)
+            }}
+          />
+        ) : caseId && routedPicked && !picking ? (
+          <CaseCard
+            id={routedPicked.id}
+            title={routedPicked.title}
+            isDraft={routedPicked.is_draft}
+            badge={caseId === routedCase ? 'Already assigned' : 'selected'}
+            onChange={() => setPicking(true)}
+          />
         ) : (
           <Field label="Case">
             <div className="overflow-hidden rounded-xl border border-line">
@@ -279,7 +282,10 @@ function Dialog({
                 cases={cases}
                 activeId={caseId || null}
                 defaultTitle={suggestion?.title ?? ''}
-                onPick={(id) => setCaseId(id)}
+                onPick={(id) => {
+                  setCaseId(id)
+                  setPicking(false)
+                }}
                 onCreate={setNewCase}
               />
             </div>
@@ -326,5 +332,61 @@ function Dialog({
         </div>
       </form>
     </Modal>
+  )
+}
+
+/** The case a bundle goes to, collapsed: ID, title, where it came from and a "change" link. */
+function CaseCard({
+  id,
+  title,
+  isDraft,
+  badge,
+  inline,
+  onChange,
+  children,
+}: {
+  id: string
+  title: string
+  isDraft?: boolean
+  badge: string
+  /** Title on the same line as the ID (the new-case card). */
+  inline?: boolean
+  onChange: () => void
+  children?: ReactNode
+}) {
+  const change = (
+    <button
+      type="button"
+      onClick={onChange}
+      className="ml-auto text-[10px] text-tealink hover:underline"
+    >
+      change
+    </button>
+  )
+  const head = (
+    <>
+      <span className="font-mono text-[13px] font-semibold text-tealink">{id}</span>
+      {isDraft && <Badge tone="warning">draft</Badge>}
+      <Badge tone="accent">{badge}</Badge>
+    </>
+  )
+  if (inline) {
+    return (
+      <div className="flex items-center gap-2 rounded-xl border border-accent/30 bg-accent/8 p-3">
+        {head}
+        <span className="min-w-0 truncate text-[11px] text-muted">{title}</span>
+        {change}
+      </div>
+    )
+  }
+  return (
+    <div className="rounded-xl border border-accent/30 bg-accent/8 p-3">
+      <div className="flex items-center gap-2">
+        {head}
+        {change}
+      </div>
+      <div className="text-[11px] text-muted">{title}</div>
+      {children}
+    </div>
   )
 }

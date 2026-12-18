@@ -120,6 +120,19 @@
       "settle": "text=Bundle contents"
     },
     {
+      "name": "triage-confirm-routed",
+      "path": "/triage",
+      "tags": [
+        "check"
+      ],
+      "steps": [
+        {
+          "click": "li:has-text('Terminsmitteilung — bereits ADV-024-A zugeordnet') [aria-label='Confirm']"
+        }
+      ],
+      "settle": "text=Already assigned"
+    },
+    {
       "name": "triage-filter",
       "path": "/triage",
       "tags": [

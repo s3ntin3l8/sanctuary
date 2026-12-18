@@ -3408,6 +3408,26 @@ for _n, _name in enumerate(
     _held_doc.held_for_split_at = now.replace(tzinfo=None)
 db.commit()
 
+# 4. A bundle already routed to a case, still open in triage (Confirm bundle opens with
+#    the case collapsed: "Already assigned").
+_routed_batch = make_batch(
+    IngestBatchSourceType.EMAIL,
+    "Terminsmitteilung — bereits ADV-024-A zugeordnet",
+    sender_email="gericht@ag-hamburg.de",
+    case_id="ADV-024-A",
+    days_ago=0,
+)
+make_doc(
+    "Terminsmitteilung",
+    batch=_routed_batch,
+    role=DocumentRole.STANDALONE,
+    originator=OriginatorType.COURT,
+    case_id="ADV-024-A",
+    needs_review=False,
+    doc_type=DocumentType.CORRESPONDENCE,
+)
+db.commit()
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Costs, contacts, briefing, chat and pins — the pages beyond triage/graph.
