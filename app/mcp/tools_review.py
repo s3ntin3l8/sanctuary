@@ -363,7 +363,7 @@ def _disagree_labels(
         return "Remove the link", "Keep the link"
     if kind == ReviewTargetKind.CLAIM:
         if field == "status":
-            return f"Set the claim's status to {new()}", f"Keep status {old()}"
+            return f"Set the claim's status to {new()}", f"Keep status as {old()}"
         return "Dismiss the claim", "Keep the claim"
     if kind in (
         ReviewTargetKind.CLAIM_EVIDENCE_PROPOSAL,
@@ -383,7 +383,7 @@ def _disagree_labels(
                 return f"Remove it as a duplicate{of}", "Keep both"
             return "Remove the booked cost", "Keep the booked cost"
         if field == "due_at" and proposed is None:
-            return "Clear the due date", f"Keep the due date {old()}"
+            return "Clear the due date", f"Keep the due date as {old()}"
         return change
     if kind == ReviewTargetKind.OCR_TEXT:
         return "Read the document again", "Keep the current text"
@@ -658,10 +658,20 @@ def _group_question(
     # One set of options for the group: an option names the value when every
     # finding reads the same, else it is worded without values.
     own = [action_labels(f, v) for f, v in zip(findings, views, strict=True)]
-    plain = action_labels(first, views[0], values=False)
+    plain = [
+        action_labels(f, v, values=False) for f, v in zip(findings, views, strict=True)
+    ]
+    if any(pl != plain[0] for pl in plain):
+        # The findings differ in what confirming does (e.g. one proposes a
+        # date, another none): no shared option could say it truthfully.
+        raise ToolError(
+            "These findings would do different things when confirmed (for "
+            "example one changes a value, another removes the item): ask about "
+            "them separately with resolve_review_finding."
+        )
     labels: dict[Decision, str] = {
-        key: own[0][key] if all(o[key] == own[0][key] for o in own) else plain[key]
-        for key in plain
+        key: own[0][key] if all(o[key] == own[0][key] for o in own) else plain[0][key]
+        for key in plain[0]
     }
     form = _decision_form(
         labels,
@@ -883,8 +893,8 @@ def register(mcp: MCPServer) -> None:
         """Let the user settle 2 to 20 similar pending findings with one decision.
 
         Like resolve_review_finding, but one form shows every finding as its
-        own ticked row and one set of titled options (confirm, dismiss or
-        later) applies to the ticked ones; the user can untick a finding to
+        own ticked row and one set of options, each titled with what it
+        does for these findings (confirm, dismiss or later), applies to the ticked ones; the user can untick a finding to
         leave it open (`unchanged` in `results`). Confirming an `uncertain`
         finding changes nothing, and cancelling or declining the form changes
         nothing. They must share case,

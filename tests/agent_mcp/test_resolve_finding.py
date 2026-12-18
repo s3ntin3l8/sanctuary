@@ -954,7 +954,7 @@ def test_every_target_kind_has_labels(kind, verdict):
             "due_at",
             None,
             "Clear the due date",
-            "Keep the due date x",
+            "Keep the due date as x",
         ),
     ],
 )
@@ -981,3 +981,22 @@ def test_long_values_are_capped_in_a_label():
     labels = action_labels(finding, SimpleNamespace(duplicate_of_title=None))
     assert "\n" not in labels["dismiss"]
     assert labels["confirm"].endswith("…") and len(labels["confirm"]) < 100
+
+
+def test_generic_labels_differ_when_findings_differ_in_effect():
+    """A group form refuses such findings (``_group_question``) rather than
+    share one option that is true for only one of them."""
+
+    def generic(proposed):
+        finding = AiReviewFinding(
+            target_kind=ReviewTargetKind.ACTION_ITEM,
+            field="due_date",
+            verdict=ReviewVerdict.DISAGREE,
+            ai_value="2026-01-01",
+            proposed_value=proposed,
+        )
+        view = SimpleNamespace(duplicate_of_title=None)
+        return action_labels(finding, view, values=False)
+
+    assert generic("2026-02-02") != generic(None)
+    assert generic(None)["confirm"] == "Dismiss the deadline"
