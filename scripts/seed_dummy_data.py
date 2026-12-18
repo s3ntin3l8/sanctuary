@@ -3585,6 +3585,34 @@ _app_settings.settings_json = {
 }
 db.commit()
 
+# An invented Anthropic endpoint (no real key, never called: the verifier stays
+# off) picked as the verifier's, so Settings → AI shows the batch switch.
+from app.services import ai_config as _ai_config
+
+_ai_config.save_instance(
+    db,
+    {
+        "id": "inst_demo_verifier",
+        "label": "Anthropic (demo)",
+        "base_url": "https://api.anthropic.com",
+        "provider": "anthropic",
+        "api_key": "not-needed",  # pragma: allowlist secret
+    },
+)
+_ai_config.save_verifier_settings(
+    db,
+    _ai_config.VerifierSettings(
+        enabled=False,
+        instance_id="inst_demo_verifier",
+        model="claude-opus-5-5",
+        groups=("document_fields", "summary", "claims"),
+        all_cases=True,
+        case_ids=(),
+        batch=False,
+    ),
+)
+db.commit()
+
 # Contacts: the actors behind the seeded senders (the contact page joins them by
 # address or name). Fictional people; example.com addresses.
 for _case_id, _type, _name, _email in [

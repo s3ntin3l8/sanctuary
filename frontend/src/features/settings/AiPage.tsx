@@ -683,10 +683,14 @@ function VerifierForm({
   const [groups, setGroups] = useState<VerifierGroup[]>(view.groups)
   const [allCases, setAllCases] = useState(view.all_cases)
   const [picked, setPicked] = useState<string[]>(view.case_ids)
+  const [batch, setBatch] = useState(view.batch)
   const models = useInstanceModels(instanceId || null)
   const instance = instances.find((i) => i.id === instanceId)
   const options = models.data?.chat ?? []
   const listed = model && !options.includes(model) ? [model, ...options] : options
+  // The server knows the saved endpoint's provider; another pick hides the
+  // switch (the stored value stays: the PUT then leaves `batch` out).
+  const showBatch = view.batch_supported && instanceId === view.instance_id
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -698,6 +702,7 @@ function VerifierForm({
         groups,
         all_cases: allCases,
         case_ids: allCases ? [] : picked,
+        ...(showBatch ? { batch } : {}),
       },
       {
         onSuccess: (v) => toast(v.enabled ? `Verifier on: ${v.model}` : 'Verifier saved (off)'),
@@ -790,6 +795,37 @@ function VerifierForm({
             </div>
           </Field>
         </div>
+
+        {(showBatch || view.batch_pending > 0) && (
+          <div className="space-y-2">
+            {showBatch && (
+              <div className="flex items-center gap-3 text-[12.5px]">
+                <div className="flex-1">
+                  <div className="font-semibold">Send checks in batches</div>
+                  <div id="verifier-batch-hint" className="text-[11px] text-muted">
+                    Half the price. Answers usually arrive within an hour, at the latest after a
+                    day. Anthropic keeps batch results for up to 29 days; Sanctuary deletes them
+                    there once it has read them. Verify on a single document is still answered right
+                    away.
+                  </div>
+                </div>
+                <Toggle
+                  checked={batch}
+                  label="Send checks in batches"
+                  describedBy="verifier-batch-hint"
+                  onChange={setBatch}
+                />
+              </div>
+            )}
+            {view.batch_pending > 0 && (
+              <p className="text-[11px] text-muted">
+                {view.batch_pending === 1
+                  ? '1 check is waiting for an answer'
+                  : `${view.batch_pending} checks are waiting for an answer`}
+              </p>
+            )}
+          </div>
+        )}
 
         <fieldset className="space-y-1.5">
           <legend className="text-[10px] font-bold tracking-[.1em] text-muted uppercase">

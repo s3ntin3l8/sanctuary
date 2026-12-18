@@ -593,6 +593,82 @@ test('ai: the verifier warns before document text leaves the machine, and saves 
   )
 })
 
+test('ai: the batch switch shows only for a supported endpoint, saves, and counts waiting checks', async () => {
+  const cloud = {
+    ...aiSettings.instances[0],
+    id: 'inst_cloud',
+    label: 'Anthropic',
+    base_url: 'https://api.anthropic.com',
+  }
+  const view = {
+    ...verifierOff,
+    enabled: true,
+    instance_id: 'inst_cloud',
+    endpoint_label: 'Anthropic',
+    model: 'claude-opus-5',
+    groups: ['claims'],
+    all_cases: true,
+    batch_supported: true,
+  }
+  const fetch = stubApi({
+    'GET /api/v1/settings/ai': {
+      body: { ...aiSettings, instances: [...aiSettings.instances, cloud] },
+    },
+    'GET /api/v1/settings/ai/verifier': { body: { ...view, batch_pending: 3 } },
+    'GET /api/v1/settings/ai/instances/inst_cloud/models': {
+      body: { chat: ['claude-opus-5'], embed: [], ocr: [] },
+    },
+    'GET /api/v1/cases': { body: { cases: [], counts_by_status: {}, total: 0 } },
+    'PUT /api/v1/settings/ai/verifier': { body: view },
+  })
+  renderAt('/settings/ai', <AiPage />)
+  const user = userEvent.setup()
+  const toggle = await screen.findByRole('switch', { name: 'Send checks in batches' })
+  expect(toggle).not.toBeChecked()
+  expect(toggle).toHaveAccessibleDescription(/Half the price/)
+  expect(screen.getByText('3 checks are waiting for an answer')).toBeVisible()
+  await user.click(toggle)
+  await user.click(screen.getByRole('button', { name: 'Save verifier' }))
+  await waitFor(async () =>
+    expect(await postedJson(fetch, 'PUT', '/settings/ai/verifier')).toMatchObject({ batch: true }),
+  )
+})
+
+test('ai: the batch switch is hidden when unsupported or after picking another endpoint', async () => {
+  const other = { ...aiSettings.instances[0], id: 'inst_other', label: 'Other' }
+  const cloud = { ...aiSettings.instances[0], id: 'inst_cloud', label: 'Anthropic' }
+  const stub = (view: object) =>
+    stubApi({
+      'GET /api/v1/settings/ai': {
+        body: { ...aiSettings, instances: [...aiSettings.instances, cloud, other] },
+      },
+      'GET /api/v1/settings/ai/verifier': { body: view },
+      'GET /api/v1/settings/ai/instances/inst_cloud/models': {
+        body: { chat: [], embed: [], ocr: [] },
+      },
+      'GET /api/v1/settings/ai/instances/inst_other/models': {
+        body: { chat: [], embed: [], ocr: [] },
+      },
+      'GET /api/v1/cases': { body: { cases: [], counts_by_status: {}, total: 0 } },
+    })
+  stub({ ...verifierOff, instance_id: 'inst_cloud', batch_supported: false, batch_pending: 1 })
+  const first = renderAt('/settings/ai', <AiPage />)
+  expect(await screen.findByText('1 check is waiting for an answer')).toBeVisible()
+  expect(screen.queryByRole('switch', { name: 'Send checks in batches' })).not.toBeInTheDocument()
+  first.unmount()
+
+  stub({ ...verifierOff, instance_id: 'inst_cloud', batch_supported: true })
+  renderAt('/settings/ai', <AiPage />)
+  const user = userEvent.setup()
+  expect(await screen.findByRole('switch', { name: 'Send checks in batches' })).toBeVisible()
+  expect(screen.queryByText(/waiting for an answer/)).not.toBeInTheDocument()
+  await user.selectOptions(
+    screen.getByLabelText('Endpoint', { selector: '#verifier-endpoint' }),
+    'inst_other',
+  )
+  expect(screen.queryByRole('switch', { name: 'Send checks in batches' })).not.toBeInTheDocument()
+})
+
 test('ai: the Hosts card follows endpoint, engine and verifier saves without a reload', async () => {
   // A tiny server: `hosts` is derived from the saved state like hosts_in_use does.
   const urls: Record<string, string> = {
