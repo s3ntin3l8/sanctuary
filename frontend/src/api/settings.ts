@@ -253,12 +253,16 @@ export function useReindexStatus(initial: S['ReindexJob'] | null | undefined) {
   })
 }
 
-/** The engine decides whether the OCR endpoint is in use, so the privacy note may change. */
+/** The engine decides whether the OCR endpoint is in use, so the privacy note and the Hosts list may change. */
 export function useSetEngine() {
   const queryClient = useQueryClient()
   return useMutation<S['ExtractionEngineUpdate'], ApiError, S['ExtractionEngineUpdate']>({
     mutationFn: (body) => unwrap(api.PUT('/api/v1/settings/ai/extraction-engine', { body })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['shell'] }),
+    onSuccess: () => {
+      // The OCR role's host only counts while Chandra is the engine.
+      queryClient.invalidateQueries({ queryKey: ['settings', 'ai'] })
+      queryClient.invalidateQueries({ queryKey: ['shell'] })
+    },
   })
 }
 /** Turning the hold off releases every held packet, so the triage views change too. */
@@ -285,6 +289,8 @@ export function useSetVerifier() {
     mutationFn: (body) => unwrap(api.PUT('/api/v1/settings/ai/verifier', { body })),
     onSuccess: (view) => {
       queryClient.setQueryData(['settings', 'ai-verifier'], view)
+      // The verifier's host is listed only while it is on.
+      queryClient.invalidateQueries({ queryKey: ['settings', 'ai'] })
       // Where "Verify with <model>" shows follows the switch and the scope.
       queryClient.invalidateQueries({ queryKey: ['verifier'] })
       // An external verifier switched on or off changes the privacy note.

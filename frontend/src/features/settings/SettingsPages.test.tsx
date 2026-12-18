@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
+import type { Schemas } from '../../api/client'
 import { adminUsers, aiSettings, emptyQueue, shellView } from '../../test/fixtures'
 import { renderAt, stubApi } from '../../test/render'
 import { AdminUsersPage } from '../admin/AdminUsersPage'
@@ -587,4 +588,105 @@ test('ai: the verifier warns before document text leaves the machine, and saves 
       case_ids: [],
     }),
   )
+})
+
+test('ai: the Hosts card follows endpoint, engine and verifier saves without a reload', async () => {
+  // A tiny server: `hosts` is derived from the saved state like hosts_in_use does.
+  const urls: Record<string, string> = {
+    inst_a: 'http://127.0.0.1:11434',
+    inst_b: 'http://gpu-box.lan:1234',
+  }
+  const server = { engine: 'chandra' as 'chandra' | 'docling', verifier: false }
+  const hostOf = (id: string) =>
+    new URL(urls[id] ?? '').hostname.replace(/^127\.0\.0\.1$/, 'localhost')
+  const hostsNow = (): Schemas['AiHost'][] => {
+    const byHost = new Map<string, Schemas['AiHost']['roles']>()
+    const addRole = (host: string, role: Schemas['AiHost']['roles'][number]) =>
+      byHost.set(host, [...(byHost.get(host) ?? []), role])
+    addRole(hostOf('inst_a'), 'chat')
+    if (server.engine === 'chandra') addRole(hostOf('inst_b'), 'ocr')
+    addRole(hostOf('inst_a'), 'embed')
+    if (server.verifier) addRole(hostOf('inst_b'), 'verifier')
+    return [...byHost].map(([host, roles]) => ({ host, roles, limit: 2 }))
+  }
+  const view = (): Schemas['AiSettingsView'] => ({
+    ...aiSettings,
+    instances: aiSettings.instances.map((i) => ({ ...i, base_url: urls[i.id] ?? i.base_url })),
+    extraction_engine: server.engine,
+    hosts: hostsNow(),
+  })
+  const verifierView = (): Schemas['VerifierView'] => ({
+    enabled: server.verifier,
+    instance_id: 'inst_b',
+    model: 'big-model',
+    groups: ['summary'],
+    all_cases: true,
+    case_ids: [],
+    endpoint_label: 'LM Studio · OCR',
+    is_external: false,
+  })
+  const json = (body: unknown) => Response.json(body)
+  const fetch = vi.fn(async (request: Request) => {
+    const { pathname } = new URL(request.url)
+    const key = `${request.method} ${pathname}`
+    if (key === 'GET /api/v1/settings/ai') return json(view())
+    if (key === 'GET /api/v1/settings/ai/health')
+      return json({
+        chat: { ok: true, provider: null, detail: 'ok' },
+        embed: { ok: true, provider: null, detail: 'ok' },
+        ocr: { ok: true, provider: null, detail: 'ok' },
+      })
+    if (key === 'GET /api/v1/settings/ai/verifier') return json(verifierView())
+    if (key === 'GET /api/v1/cases') return json({ cases: [] })
+    if (key.startsWith('GET /api/v1/settings/ai/instances/') && pathname.endsWith('/models'))
+      return json({ chat: ['big-model'], embed: [], ocr: [] })
+    if (key === 'PUT /api/v1/settings/ai/instances/inst_b') {
+      const body = (await request.json()) as { base_url: string }
+      urls.inst_b = body.base_url
+      return json(view().instances[1])
+    }
+    if (key === 'PUT /api/v1/settings/ai/extraction-engine') {
+      const body = (await request.json()) as { engine: 'chandra' | 'docling' }
+      server.engine = body.engine
+      return json(body)
+    }
+    if (key === 'PUT /api/v1/settings/ai/verifier') {
+      const body = (await request.json()) as { enabled: boolean }
+      server.verifier = body.enabled
+      return json(verifierView())
+    }
+    throw new Error(`unexpected request: ${key}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  renderAt('/settings/ai', <AiPage />)
+  const user = userEvent.setup()
+  const hostField = (label: RegExp) => screen.findByLabelText(label)
+
+  expect(await hostField(/^gpu-box\.lan · OCR · Parallel/)).toBeVisible()
+
+  // (a) chat and OCR end up on one host after an endpoint edit.
+  const edits = await screen.findAllByRole('button', { name: 'Edit' })
+  await user.click(edits[1] as HTMLElement)
+  const dialog = screen.getByRole('dialog')
+  const url = within(dialog).getByLabelText('Base URL')
+  await user.clear(url)
+  await user.type(url, 'http://127.0.0.1:1234')
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+  expect(await hostField(/^localhost · Chat, OCR, Embeddings · Parallel/)).toBeVisible()
+  expect(screen.queryByLabelText(/^gpu-box\.lan/)).not.toBeInTheDocument()
+
+  // The verifier moves to another host; point inst_b back out so a new row can appear.
+  urls.inst_b = 'http://gpu-box.lan:1234'
+
+  // (b) dropping Chandra removes the OCR role from the host.
+  await user.click(screen.getByLabelText(/^Docling \+ Tesseract/))
+  await waitFor(() => expect(screen.queryByLabelText(/Chat, OCR, Embeddings ·/)).toBeNull())
+  expect(await hostField(/^localhost · Chat, Embeddings · Parallel/)).toBeVisible()
+
+  // (c) switching the verifier on adds the verifier's host.
+  await user.click(
+    await screen.findByRole('switch', { name: 'Verify AI output with a second model' }),
+  )
+  await user.click(screen.getByRole('button', { name: 'Save verifier' }))
+  expect(await hostField(/^gpu-box\.lan · Verifier · Parallel/)).toBeVisible()
 })
