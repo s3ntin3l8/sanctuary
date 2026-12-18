@@ -14,12 +14,12 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Protocol
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.resolve import Elicit, ElicitationResult, Resolve
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, create_model
 from sqlalchemy.orm import Session
 
 from app.core.safe_error import describe_exception
@@ -29,11 +29,13 @@ from app.mcp.serializers import decode_cursor, encode_cursor, untrusted
 from app.models.database import AiReviewFinding
 from app.models.enums import (
     AuditEventType,
+    CaseStatus,
     ReviewerKind,
     ReviewFindingStatus,
     ReviewTargetKind,
     ReviewVerdict,
 )
+from app.schemas.review_findings import ReviewFindingView
 from app.services import ai_review_service, api_token_service, audit_service
 
 logger = logging.getLogger(__name__)
@@ -263,10 +265,16 @@ def list_review_findings(
 # --- Resolving through the user ---------------------------------------------
 
 
-class ResolveDecision(BaseModel):
-    """The form the user answers (elicitation: primitive fields only)."""
+Decision = Literal["confirm", "dismiss", "later"]
 
-    decision: Literal["confirm", "dismiss", "later"]
+
+class ResolveDecision(BaseModel):
+    """The form the user answers (elicitation: primitive fields only).
+
+    The forms actually sent are built per call (``_decision_form``): the same
+    ``decision`` field, but with options titled by what they do for the finding."""
+
+    decision: Decision
 
 
 class ResolveOut(BaseModel):
@@ -296,6 +304,136 @@ def _short(value: Any) -> str:
 
 def _too_long(value: Any) -> bool:
     return len(_plain(value)) > _SHORT
+
+
+_LABEL_CAP = 80
+_TITLE_CAP = 120
+LATER_LABEL = "Decide later – stays open"
+_NOTHING = ("Noted – change nothing", "Close it – change nothing")
+
+
+class _HasDuplicateTitle(Protocol):
+    duplicate_of_title: str | None
+
+
+def _cap(value: Any, limit: int = _LABEL_CAP) -> str:
+    """``_plain``, cut to ``limit`` characters (a title in a form)."""
+    text = _plain(value)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _field_name(finding: AiReviewFinding) -> str:
+    name = (finding.field or "value").replace("_", " ")
+    return "due date" if name == "due at" else name
+
+
+def _disagree_labels(
+    finding: AiReviewFinding, view: _HasDuplicateTitle, *, values: bool
+) -> tuple[str, str]:
+    """(confirm, dismiss) for a disagreement: what ``ai_review_service._apply``
+    does with the proposal, and what keeping the AI's output means.
+
+    ``values=False`` leaves the findings' own values out (a group form whose
+    findings differ in them)."""
+    kind, field = finding.target_kind, finding.field
+    proposed, ai = finding.proposed_value, finding.ai_value
+
+    def new(value: Any = proposed) -> str:
+        return _cap(value) if values else "the proposed value"
+
+    def old(value: Any = ai) -> str:
+        return _cap(value) if values else "the AI's value"
+
+    name = _field_name(finding)
+    change = (f"Change {name} to {new()}", f"Keep {name} as {old()}")
+    if kind == ReviewTargetKind.DOCUMENT_FIELD:
+        return f"Set {name} to {new()}", f"Keep {name} as {old()}"
+    if kind == ReviewTargetKind.SUMMARY:
+        return "Replace the summary with the proposed one", "Keep the AI's summary"
+    if kind == ReviewTargetKind.CASE_ASSIGNMENT:
+        current = ai.get("case_id") if isinstance(ai, dict) else ai
+        target = proposed.get("case_id") if isinstance(proposed, dict) else proposed
+        if not values:
+            return "Move the document to the proposed case", "Keep it where it is"
+        return (
+            f"Move the document to case {_cap(target)}",
+            f"Keep it in {_cap(current)}",
+        )
+    if kind == ReviewTargetKind.RELATIONSHIP:
+        return "Remove the link", "Keep the link"
+    if kind == ReviewTargetKind.CLAIM:
+        if field == "status":
+            return f"Set the claim's status to {new()}", f"Keep status as {old()}"
+        return "Dismiss the claim", "Keep the claim"
+    if kind in (
+        ReviewTargetKind.CLAIM_EVIDENCE_PROPOSAL,
+        ReviewTargetKind.CLAIM_MERGE_PROPOSAL,
+    ):
+        return "Reject the AI's proposal", "Leave the proposal open"
+    if kind == ReviewTargetKind.ACTION_ITEM:
+        if field != "status" and proposed is None:
+            return "Dismiss the deadline", "Keep the deadline"
+        return change
+    if kind == ReviewTargetKind.COST_SIGNAL:
+        return f"Set your side's role to {new()}", f"Keep {old()}"
+    if kind == ReviewTargetKind.LEGAL_COST:
+        if field == "existence":
+            if view.duplicate_of_title:
+                of = f" of {_cap(view.duplicate_of_title)}" if values else ""
+                return f"Remove it as a duplicate{of}", "Keep both"
+            return "Remove the booked cost", "Keep the booked cost"
+        if field == "due_at" and proposed is None:
+            return "Clear the due date", f"Keep the due date as {old()}"
+        return change
+    if kind == ReviewTargetKind.OCR_TEXT:
+        return "Read the document again", "Keep the current text"
+    if kind == ReviewTargetKind.CASE_BRIEF:
+        if field == "detected_status" and proposed == CaseStatus.CLOSED.value:
+            return "Close the case", "Keep the brief"
+        return "Refresh the case brief", "Keep the brief"
+    if kind == ReviewTargetKind.ENTITY:
+        return "Record it – nothing changes", "Close it – nothing changes"
+    raise AssertionError(kind)  # a new target kind needs its wording here
+
+
+def action_labels(
+    finding: AiReviewFinding, view: _HasDuplicateTitle, *, values: bool = True
+) -> dict[Decision, str]:
+    """What each choice does for this finding, in the user's words.
+
+    Depends only on kind, field, verdict and the stored values (never on the
+    status): the form must read the same on the retry that carries the answer.
+    Only a ``disagree`` changes anything when confirmed; confirming any other
+    verdict is acknowledged only (``ai_review_service.confirm``)."""
+    if finding.verdict == ReviewVerdict.DISAGREE:
+        confirm, dismiss = _disagree_labels(finding, view, values=values)
+    else:
+        confirm, dismiss = _NOTHING
+    return {"confirm": confirm, "dismiss": dismiss, "later": LATER_LABEL}
+
+
+def _decision_form(
+    labels: dict[Decision, str], items: list[tuple[int, str]] | None = None
+) -> type[ResolveDecision]:
+    """The form for one question: ``decision`` as a titled single-select
+    (``oneOf`` of ``{const, title}``), plus, for a group, one checkbox per
+    finding (``f_<id>``, ticked, titled with its one-line label). Everything
+    depends on the ids and stored values only, so the retry renders it again
+    identically."""
+
+    def titled(schema: dict[str, Any]) -> None:
+        schema.pop("enum", None)
+        schema["oneOf"] = [{"const": k, "title": v} for k, v in labels.items()]
+
+    fields: dict[str, Any] = {
+        "decision": (
+            Decision,
+            Field(title="What should happen?", json_schema_extra=titled),
+        )
+    }
+    for finding_id, title in items or []:
+        fields[f"f_{finding_id}"] = (bool, Field(default=True, title=title))
+    return create_model("ResolveDecisionForm", __base__=ResolveDecision, **fields)
 
 
 def _proposal(
@@ -347,7 +485,24 @@ def _resolvable(
     return finding
 
 
-def _question(db: Session, p: McpPrincipal, finding_id: int) -> str:
+_VERDICT_PHRASE = {
+    ReviewVerdict.DISAGREE: "disagrees with",
+    ReviewVerdict.UNCERTAIN: "is unsure about",
+    ReviewVerdict.AGREE: "agrees with",
+}
+_GROUP_VERDICT_PHRASE = {
+    ReviewVerdict.DISAGREE: "disagree with",
+    ReviewVerdict.UNCERTAIN: "are unsure about",
+    ReviewVerdict.AGREE: "agree with",
+}
+_CLOSING = (
+    "Pick an option and submit. Cancelling or declining this form changes nothing."
+)
+
+
+def _question(
+    db: Session, p: McpPrincipal, finding_id: int
+) -> tuple[str, type[ResolveDecision]]:
     finding = _resolvable(db, p, finding_id)
     [view] = ai_review_service.views(db, [finding])
     reviewer = (
@@ -358,7 +513,7 @@ def _question(db: Session, p: McpPrincipal, finding_id: int) -> str:
     lines = [
         f"Second opinion from {reviewer} on {view.target_label}"
         + (f" ({view.document_title})" if view.document_title else "")
-        + f": it {finding.verdict.value}s with Sanctuary's AI.",
+        + f": it {_VERDICT_PHRASE[finding.verdict]} Sanctuary's AI.",
         f"AI value: {_short(finding.ai_value)}",
     ]
     if finding.verdict == ReviewVerdict.DISAGREE:
@@ -375,16 +530,14 @@ def _question(db: Session, p: McpPrincipal, finding_id: int) -> str:
             f"({where}, Second opinion) before you confirm."
         )
     lines.append(f"Why: {_short(finding.rationale)}")
-    lines.append(
-        "Confirm applies the proposed value; dismiss keeps the AI's; later leaves it open."
-    )
-    return "\n".join(lines)
+    lines.append(_CLOSING)
+    return "\n".join(lines), _decision_form(action_labels(finding, view))
 
 
 async def _ask_user(finding_id: int, ctx: Context) -> Elicit[ResolveDecision]:
     """Check access, then ask the user (never the agent) what to do."""
-    message = await run(ctx, lambda db, p: _question(db, p, finding_id))
-    return Elicit(message, ResolveDecision)
+    message, form = await run(ctx, lambda db, p: _question(db, p, finding_id))
+    return Elicit(message, form)
 
 
 def resolve_review_finding(
@@ -444,9 +597,21 @@ class ResolveManyOut(BaseModel):
     results: list[ResolvedItem]
 
 
+def _item_title(finding: AiReviewFinding, view: ReviewFindingView) -> str:
+    """One finding's row in the group form: id, target, document, AI value and
+    proposal, on one line."""
+    text = f"#{finding.id} {_plain(view.target_label)}"
+    if view.document_title:
+        text += f" ({_plain(view.document_title)})"
+    text += f": {_plain(finding.ai_value)}"
+    if finding.verdict == ReviewVerdict.DISAGREE:
+        text += f" → {_proposal(finding, view.duplicate_of_title, _plain)}"
+    return _cap(text, _TITLE_CAP)
+
+
 def _group_question(
     db: Session, p: McpPrincipal, finding_ids: list[int], *, answering: bool
-) -> str:
+) -> tuple[str, type[ResolveDecision]]:
     """The one form for ``finding_ids``; refuses the group before anyone is asked.
 
     ``answering``: the retry that carries the user's answer. A finding resolved
@@ -485,25 +650,37 @@ def _group_question(
                 f"Finding {finding.id} ({_short(view.target_label)}) has a value "
                 "too long for this form: ask about it with resolve_review_finding."
             )
-    lines = [
+    message = (
         f"{len(findings)} second opinions in case {first.case_id} that "
-        f"{first.verdict.value} with Sanctuary's AI. One decision covers all of them."
-    ]
-    for finding, view in zip(findings, views, strict=True):
-        line = f"- #{finding.id} {_plain(view.target_label)}"
-        if view.document_title:
-            line += f" ({_plain(view.document_title)})"
-        line += f" | AI value: {_plain(finding.ai_value)}"
-        if finding.verdict == ReviewVerdict.DISAGREE:
-            line += (
-                f" | Proposed: {_proposal(finding, view.duplicate_of_title, _plain)}"
-            )
-        lines.append(line)
-    lines.append(
-        "Confirm applies the proposed values; dismiss keeps the AI's; "
-        "later leaves them open."
+        f"{_GROUP_VERDICT_PHRASE[first.verdict]} Sanctuary's AI. One decision "
+        "covers every ticked finding below; untick one to leave it open.\n" + _CLOSING
     )
-    return "\n".join(lines)
+    # One set of options for the group: an option names the value when every
+    # finding reads the same, else it is worded without values.
+    own = [action_labels(f, v) for f, v in zip(findings, views, strict=True)]
+    plain = [
+        action_labels(f, v, values=False) for f, v in zip(findings, views, strict=True)
+    ]
+    if any(pl != plain[0] for pl in plain):
+        # The findings differ in what confirming does (e.g. one proposes a
+        # date, another none): no shared option could say it truthfully.
+        raise ToolError(
+            "These findings would do different things when confirmed (for "
+            "example one changes a value, another removes the item): ask about "
+            "them separately with resolve_review_finding."
+        )
+    labels: dict[Decision, str] = {
+        key: own[0][key] if all(o[key] == own[0][key] for o in own) else plain[0][key]
+        for key in plain[0]
+    }
+    form = _decision_form(
+        labels,
+        [
+            (finding.id, _item_title(finding, view))
+            for finding, view in zip(findings, views, strict=True)
+        ],
+    )
+    return message, form
 
 
 async def _ask_user_group(
@@ -513,11 +690,11 @@ async def _ask_user_group(
     # A requestState that reached us was sealed by this server for this tool,
     # these arguments and this token: the question for these ids was asked.
     answering = ctx.request_state is not None and bool(ctx.input_responses)
-    message = await run(
+    message, form = await run(
         ctx,
         lambda db, p: _group_question(db, p, finding_ids, answering=answering),
     )
-    return Elicit(message, ResolveDecision)
+    return Elicit(message, form)
 
 
 def _status_of(db: Session, finding_id: int) -> str | None:
@@ -594,16 +771,24 @@ def resolve_review_findings(
     answer: ElicitationResult[ResolveDecision],
 ) -> ResolveManyOut:
     decision = answer.data.decision if answer.action == "accept" else None
+    # A finding the user unticked stays open, like "later".
+    ticked = (
+        {i for i in finding_ids if getattr(answer.data, f"f_{i}", True)}
+        if answer.action == "accept"
+        else set()
+    )
     if decision is None or decision == "later":
-        return ResolveManyOut(
-            results=[
-                ResolvedItem(
-                    finding_id=i, outcome="unchanged", status=_status_of(db, i)
-                )
-                for i in finding_ids
-            ]
-        )
-    return ResolveManyOut(results=[_settle(db, p, i, decision) for i in finding_ids])
+        ticked = set()
+    return ResolveManyOut(
+        results=[
+            _settle(db, p, i, decision)
+            if i in ticked and decision in ("confirm", "dismiss")
+            else ResolvedItem(
+                finding_id=i, outcome="unchanged", status=_status_of(db, i)
+            )
+            for i in finding_ids
+        ]
+    )
 
 
 def register(mcp: MCPServer) -> None:
@@ -682,9 +867,13 @@ def register(mcp: MCPServer) -> None:
     ) -> ResolveOut:
         """Let the user confirm or dismiss a pending second-opinion finding.
 
-        Sanctuary asks the user in a form your client shows (MCP elicitation):
-        confirm applies the proposed value through the app's own service,
-        dismiss keeps the AI's output, later leaves it open. You cannot answer
+        Sanctuary asks the user in a form your client shows (MCP elicitation).
+        The options name what each choice does for this finding (e.g. "Remove
+        the link" / "Keep the link" / "Decide later – stays open"): confirming a
+        `disagree` applies the proposed value through the app's own service,
+        dismissing keeps the AI's output, later leaves it open. Confirming an
+        `uncertain` finding changes nothing (it is only acknowledged), and
+        cancelling or declining the form changes nothing. You cannot answer
         for the user; offer this for each pending disagreement you think they
         should settle now. For several similar ones use
         resolve_review_findings. Needs a read-write token with edit access, and a
@@ -703,11 +892,17 @@ def register(mcp: MCPServer) -> None:
     ) -> ResolveManyOut:
         """Let the user settle 2 to 20 similar pending findings with one decision.
 
-        Like resolve_review_finding, but one form lists them all and the answer
-        (confirm, dismiss or later) applies to each. They must share case,
-        target kind, field and verdict, and no AI or proposed value may be too
-        long to show in full; otherwise nothing is asked. Each is settled on its
-        own: one that fails (e.g. the AI output changed) does not stop the
+        Like resolve_review_finding, but one form shows every finding as its
+        own ticked row, with one set of options titled with what each does
+        for these findings (confirm, dismiss or later). The decision applies
+        to the ticked ones; the user can untick a finding to leave it open
+        (`unchanged` in `results`). Confirming an `uncertain` finding changes
+        nothing, and cancelling or declining the form changes nothing. They
+        must share case, target kind, field and verdict, confirming must do
+        the same kind of thing for each (not a change for one and a removal
+        for another), and no AI or proposed value may be too long to show in
+        full; otherwise nothing is asked. Each is settled on its own: one
+        that fails (e.g. the AI output changed) does not stop the
         others, see `results`. Needs what resolve_review_finding needs.
         """
         return await run(
