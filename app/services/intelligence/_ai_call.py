@@ -618,7 +618,8 @@ def _stream_response(
         # Anthropic declined the request (billed as input). The same request
         # would be declined again, so no caller retries it.
         raise ValueError(
-            f"Anthropic refused the request for '{debug_label}' (stop_reason=refusal)."
+            f"Anthropic refused the request for '{debug_label}' "
+            f"(refusal: {refusal_category or 'unknown'})."
         )
     return full_response, full_thinking, stop_reason in _CUT_OFF_STOP_REASONS
 
@@ -771,7 +772,10 @@ def call_json_ai(
     Raises:
         ValueError: If the (final) AI call returns an empty response, its
             answer was cut off at a length limit (unless `accept_cut_off`) or
-            its JSON fails to parse.
+            its JSON fails to parse. Also when the provider refuses
+            (`stop_reason == "refusal"`, Anthropic): raised from
+            `_stream_response` and never retried, since the same request
+            would be refused again.
         pydantic.ValidationError: If `schema` is provided and the response
             doesn't match — caller may catch this and fall back.
         httpx.HTTPStatusError: On non-2xx HTTP responses.
