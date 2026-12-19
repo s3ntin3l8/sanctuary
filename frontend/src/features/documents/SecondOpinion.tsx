@@ -1,4 +1,4 @@
-import { Link } from 'react-router'
+import { DocumentLink } from './DocumentLink'
 
 import {
   type ReviewFinding,
@@ -187,12 +187,12 @@ function FindingRow({
         </span>
       </div>
       {showDocument && finding.document_id !== null && (
-        <Link
-          to={`/document/${finding.document_id}`}
+        <DocumentLink
+          id={finding.document_id}
           className="mt-0.5 block truncate text-[10.5px] text-tealink hover:underline"
         >
           {finding.document_title}
-        </Link>
+        </DocumentLink>
       )}
       <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-ink2">
         <dt className="text-[10px] font-bold tracking-[.08em] text-muted uppercase">AI</dt>

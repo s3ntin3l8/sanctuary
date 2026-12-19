@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
+import { DocumentLink } from '../features/documents/DocumentLink'
 
 import { useRetryFailed, useRetryStage, useWorkerQueue } from '../api/shell'
 import type { Schemas } from '../api/client'
@@ -400,13 +401,13 @@ function FailedList({
             <li key={f.doc_id} className="py-1.5 text-[12px]">
               <div className="flex items-center gap-2">
                 <span className="font-mono text-[10px] text-muted">D#{f.doc_id}</span>
-                <Link
-                  to={`/document/${f.doc_id}`}
+                <DocumentLink
+                  id={f.doc_id}
                   onClick={onNavigate}
                   className="min-w-0 flex-1 truncate hover:underline"
                 >
                   {f.title}
-                </Link>
+                </DocumentLink>
                 <span className="font-mono text-[10px] text-danger">
                   {f.stages.map((s) => s.stage.replace('_', ' ')).join(' · ')}
                 </span>
@@ -484,13 +485,13 @@ function RecentList({
       {recent.map((r) => (
         <li key={`${r.doc_id}-${r.stage}`} className="flex items-center gap-2 py-1.5 text-[12px]">
           <span className="font-mono text-[10px] text-muted">D#{r.doc_id}</span>
-          <Link
-            to={`/document/${r.doc_id}`}
+          <DocumentLink
+            id={r.doc_id}
             onClick={onNavigate}
             className="min-w-0 flex-1 truncate hover:underline"
           >
             {r.title}
-          </Link>
+          </DocumentLink>
           <span className="font-mono text-[10px] text-tealink">{r.stage.replace('_', ' ')}</span>
           <span className="w-12 text-right font-mono text-[10px] text-muted">
             {r.duration_ms != null ? formatSpan(r.duration_ms) : ''}

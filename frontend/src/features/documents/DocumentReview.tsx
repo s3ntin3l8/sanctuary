@@ -1,5 +1,6 @@
 import { type FormEvent, Fragment, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
+import { DocumentLink } from './DocumentLink'
 
 import type { Schemas } from '../../api/client'
 import {
@@ -1231,13 +1232,13 @@ function Relationships({ review }: { review: Review }) {
               title={r.originator_type.replace('_', ' ')}
               className={`h-2 w-2 shrink-0 rounded-full ${ORIGINATOR_COLOR[r.originator_type]}`}
             />
-            <Link
-              to={`/document/${r.doc_id}`}
+            <DocumentLink
+              id={r.doc_id}
               className="min-w-0 flex-1 truncate hover:underline"
               title={r.title}
             >
               {r.title}
-            </Link>
+            </DocumentLink>
             <span className="font-mono text-[10px] text-muted">
               {r.rel_type.replace(/_/g, ' ')}
             </span>

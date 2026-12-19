@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import { DocumentLink } from '../documents/DocumentLink'
 
 import { useCasesDirectory } from '../../api/cases'
 import type { Schemas } from '../../api/client'
@@ -180,9 +181,9 @@ function Row({ cost, canEdit }: { cost: CostRow; canEdit: boolean }) {
       <span className="min-w-0">
         <span className="block truncate font-medium">
           {cost.source_document_id ? (
-            <Link to={`/document/${cost.source_document_id}`} className="hover:underline">
+            <DocumentLink id={cost.source_document_id} className="hover:underline">
               {cost.title}
-            </Link>
+            </DocumentLink>
           ) : (
             cost.title
           )}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { DocumentLink } from '../../documents/DocumentLink'
 
 import {
   type CaseDetail,
@@ -174,12 +174,9 @@ export function TruthMapTab({ detail }: { detail: CaseDetail }) {
                 </p>
                 <p className="text-muted">
                   from{' '}
-                  <Link
-                    to={`/document/${p.source_document_id}`}
-                    className="text-tealink hover:underline"
-                  >
+                  <DocumentLink id={p.source_document_id} className="text-tealink hover:underline">
                     {p.source_document_title ?? `#${p.source_document_id}`}
-                  </Link>
+                  </DocumentLink>
                   {p.excerpt ? ` — “${p.excerpt}”` : ''}
                 </p>
                 {detail.can_edit && (
@@ -344,9 +341,9 @@ function ClaimCard({
                 className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${ORIGINATOR_COLOR[e.document_originator]}`}
               />
               <span className="min-w-0 flex-1">
-                <Link to={`/document/${e.document_id}`} className="text-tealink hover:underline">
+                <DocumentLink id={e.document_id} className="text-tealink hover:underline">
                   {e.document_title}
-                </Link>
+                </DocumentLink>
                 <span className="ml-1 font-mono text-[10px] text-muted">
                   {formatShortDate(e.document_date)} · {e.role}
                   {e.reactions.map((r) => ` ${REACTION_GLYPH[r] ?? ''}`)}

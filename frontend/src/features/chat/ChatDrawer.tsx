@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { DocumentLink } from '../documents/DocumentLink'
 
 import {
   type ChatScope,
@@ -371,14 +371,15 @@ function Bubble({ message, streaming }: { message: Message; streaming: boolean }
           <ul className="mt-2 flex flex-wrap gap-1">
             {message.citations.map((c) => (
               <li key={`${c.doc_id}-${c.passage_id ?? ''}`}>
-                <Link
-                  to={`/document/${c.doc_id}${c.passage_id ? `#p=${c.passage_id}` : ''}`}
+                <DocumentLink
+                  id={c.doc_id}
+                  hash={c.passage_id ? `p=${c.passage_id}` : undefined}
                   className="rounded border border-line bg-card px-1.5 py-0.5 font-mono text-[9.5px] text-tealink hover:underline"
                   title={c.title}
                 >
                   {c.case_id ? `${c.case_id} · ` : ''}#{c.doc_id}
                   {c.passage_id ? ' · passage' : ''}
-                </Link>
+                </DocumentLink>
               </li>
             ))}
           </ul>
@@ -417,13 +418,13 @@ function Refs({ text }: { text: string }) {
   for (const m of text.matchAll(DOC_REF)) {
     if (m.index > last) out.push(text.slice(last, m.index))
     out.push(
-      <Link
+      <DocumentLink
         key={m.index}
-        to={`/document/${m[1]}`}
+        id={m[1] ?? ''}
         className="rounded bg-card px-1 font-mono text-[10px] text-tealink hover:underline"
       >
         {m[0]}
-      </Link>,
+      </DocumentLink>,
     )
     last = m.index + m[0].length
   }
