@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.1](https://github.com/s3ntin3l8/sanctuary/compare/v0.10.0...v0.10.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **triage:** a bundle the user has grouped no longer shows an unresolved source group ([c58457d](https://github.com/s3ntin3l8/sanctuary/commit/c58457ddc34d18b03462c740009c68ef20716a2a))
+* **ui:** a document opened from a link goes back to where it was opened ([d8f410d](https://github.com/s3ntin3l8/sanctuary/commit/d8f410de1f08d266ec6693ac93a53c15213f0349))
+
 ## [0.10.0](https://github.com/s3ntin3l8/sanctuary/compare/v0.9.0...v0.10.0) (2026-12-18)
 
 
