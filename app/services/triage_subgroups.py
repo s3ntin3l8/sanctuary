@@ -20,6 +20,7 @@ the explicit rows.
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.models.database import (
     BatchSubGroup,
@@ -98,6 +99,7 @@ def ensure_sub_groups_initialized(db: Session, batch_id: int) -> list[BatchSubGr
 
 def set_cover_letter(db: Session, doc_id: int, batch_id: int) -> Document:
     """Mark doc_id as COVER_LETTER in its sub-group; clear previous cover in the same group."""
+    settle_source_group(db, batch_id)
     ensure_sub_groups_initialized(db, batch_id)
 
     doc = (
@@ -176,7 +178,7 @@ def set_document_parent(
     locked first (always in id order), so two requests cannot together close
     a cycle.
     """
-    db.query(IngestBatch).filter(IngestBatch.id == batch_id).with_for_update().one()
+    settle_source_group(db, batch_id)
     ensure_sub_groups_initialized(db, batch_id)
     live = (
         db.query(Document)
@@ -342,6 +344,7 @@ def reorder_documents(
     When target_sub_group_id is None (auto mode), lazy-initializes BatchSubGroup
     rows and identifies the target via lead_doc_id.
     """
+    settle_source_group(db, batch_id)
     groups = ensure_sub_groups_initialized(db, batch_id)
 
     if target_sub_group_id is not None:
@@ -436,6 +439,30 @@ def _move_into_group(
     for d in moved.values():
         _sync_role(db, d)
     return list(moved.values())
+
+
+SOURCE_GROUP_REASON = "unresolved_source_group"
+
+
+def settle_source_group(db: Session, batch_id: int | None) -> None:
+    """Drop ``unresolved_source_group`` from the batch: the user has grouped it.
+
+    The other source reasons stay. Takes the batch row lock, so every writer
+    calls it first, before it touches a document (the batch row, then the
+    documents: the order `set_document_parent` has always used).
+    """
+    if batch_id is None:
+        return
+    batch = (
+        db.query(IngestBatch)
+        .filter(IngestBatch.id == batch_id)
+        .with_for_update()
+        .first()
+    )
+    reasons = list(batch.source_review_reasons or []) if batch else []
+    if batch is not None and SOURCE_GROUP_REASON in reasons:
+        batch.source_review_reasons = [r for r in reasons if r != SOURCE_GROUP_REASON]
+        flag_modified(batch, "source_review_reasons")
 
 
 def _set_parent(db: Session, doc: Document, parent: Document | None) -> None:
@@ -584,6 +611,7 @@ def delete_sub_group(
     remain, docs' sub_group_id falls back to NULL via the SET NULL cascade
     and the batch reverts to auto mode.
     """
+    settle_source_group(db, batch_id)
     groups = ensure_sub_groups_initialized(db, batch_id)
 
     if sub_group_id is not None:

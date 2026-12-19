@@ -56,6 +56,27 @@ def _local_stamp(iso: str | None) -> str:
         return iso
 
 
+def _has_user_structure(batch_id: int, db) -> bool:
+    """True when the user grouped the batch by hand: sub-groups, a user-set
+    role, or a user-created `encloses` edge."""
+    if _has_manual_groups(batch_id, db):
+        return True
+    docs = db.query(Document).filter(Document.ingest_batch_id == batch_id).all()
+    if any((d.extraction_confidence or {}).get("role") == "user_set" for d in docs):
+        return True
+    ids = [d.id for d in docs]
+    return bool(ids) and (
+        db.query(DocumentRelationship.id)
+        .filter(
+            DocumentRelationship.relationship_type == RelationshipType.ENCLOSES,
+            DocumentRelationship.confidence == RelationshipConfidence.USER_CREATED,
+            DocumentRelationship.to_document_id.in_(ids),
+        )
+        .first()
+        is not None
+    )
+
+
 def _has_manual_groups(batch_id: int, db) -> bool:
     """Return True when the user has manually organized this batch into sub-groups.
 
@@ -973,9 +994,14 @@ def _analyze_email_sources(batch, docs, db, model):
             for doc_id, group in fresh_membership.items()
         ):
             unresolved = True
+        # Under the batch row lock, so a user's settle_source_group that
+        # commits meanwhile is read, not overwritten.
+        write_db.refresh(fresh, with_for_update=True)
         reasons = set(fresh.source_review_reasons or [])
         reasons.discard("unresolved_source_group")
-        if unresolved or fresh_blocked:
+        if (unresolved or fresh_blocked) and not _has_user_structure(
+            batch_id, write_db
+        ):
             reasons.add("unresolved_source_group")
         if reasons - set(fresh.source_review_reasons or []):
             fresh.source_review_acknowledged = False

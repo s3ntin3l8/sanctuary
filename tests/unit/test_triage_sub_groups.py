@@ -264,3 +264,14 @@ def test_has_manual_groups_returns_true_after_init(db_session):
     _make_doc(db_session, batch.id)
     ensure_sub_groups_initialized(db_session, batch.id)
     assert _has_manual_groups(batch.id, db_session) is True
+
+
+@pytest.mark.unit
+def test_has_user_structure_counts_manual_sub_groups(db_session):
+    from app.services.intelligence.batch_analyzer import _has_user_structure
+
+    batch = _make_batch(db_session)
+    _make_doc(db_session, batch.id)
+    assert _has_user_structure(batch.id, db_session) is False
+    ensure_sub_groups_initialized(db_session, batch.id)
+    assert _has_user_structure(batch.id, db_session) is True
