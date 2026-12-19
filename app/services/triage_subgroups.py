@@ -20,6 +20,7 @@ the explicit rows.
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.models.database import (
     BatchSubGroup,
@@ -438,6 +439,29 @@ def _move_into_group(
     return list(moved.values())
 
 
+SOURCE_GROUP_REASON = "unresolved_source_group"
+
+
+def settle_source_group(db: Session, batch_id: int | None) -> None:
+    """Drop ``unresolved_source_group`` from the batch: the user has grouped it.
+
+    The other source reasons stay. Takes the batch row lock (a no-op where the
+    caller already holds it).
+    """
+    if batch_id is None:
+        return
+    batch = (
+        db.query(IngestBatch)
+        .filter(IngestBatch.id == batch_id)
+        .with_for_update()
+        .first()
+    )
+    reasons = list(batch.source_review_reasons or []) if batch else []
+    if batch is not None and SOURCE_GROUP_REASON in reasons:
+        batch.source_review_reasons = [r for r in reasons if r != SOURCE_GROUP_REASON]
+        flag_modified(batch, "source_review_reasons")
+
+
 def _set_parent(db: Session, doc: Document, parent: Document | None) -> None:
     """Set or clear ``doc``'s parent, with its `encloses` edge and the roles.
 
@@ -455,6 +479,7 @@ def _set_parent(db: Session, doc: Document, parent: Document | None) -> None:
         seen.add(ancestor.id)
         ancestor = db.get(Document, ancestor.parent_id) if ancestor.parent_id else None
 
+    settle_source_group(db, doc.ingest_batch_id)
     old = db.get(Document, doc.parent_id) if doc.parent_id else None
     # The column, never the relationship: `children` cascades delete-orphan.
     doc.parent_id = parent.id if parent else None

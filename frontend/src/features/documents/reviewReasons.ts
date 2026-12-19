@@ -14,6 +14,7 @@ const LABELS: Record<string, string> = {
   ocr_unverified: 'OCR text to check',
   ocr_pages_failed: 'OCR failed on some pages',
   ai_review_disagreement: 'second opinion disagrees',
+  unresolved_source_group: 'email grouping to check',
 }
 
 /** Reasons that never hold a document in review (the confirm click / enclosure without parent). */

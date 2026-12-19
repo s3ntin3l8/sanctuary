@@ -387,6 +387,10 @@ def confirm_bundle(
             sync_batch_proceeding(db, batch)
         if finalize:
             batch.status = IngestBatchStatus.CONFIRMED
+            # The user has seen the grouping and accepted it.
+            from app.services.triage_subgroups import settle_source_group
+
+            settle_source_group(db, batch.id)
 
         db.commit()
 

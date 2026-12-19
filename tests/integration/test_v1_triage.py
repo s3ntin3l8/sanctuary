@@ -1246,3 +1246,42 @@ def test_parent_rows_are_locked_before_the_check(db_session):
     finally:
         event.remove(db_session.get_bind(), "before_cursor_execute", _spy)
     assert any("FOR UPDATE" in s and "documents" in s for s in seen)
+
+
+# --- unresolved_source_group is settled by the user's own grouping -------------
+
+
+def test_setting_a_parent_drops_only_the_source_group_reason(db_session):
+    batch, docs = _packet(db_session)
+    batch.source_review_reasons = [
+        "unresolved_source_group",
+        "mailbox_arrival_unavailable",
+    ]
+    db_session.commit()
+
+    r = client.put(_parent_url(batch, docs[1]), json={"parent_id": docs[0].id})
+    assert r.status_code == 200, r.text
+
+    db_session.expire_all()
+    assert db_session.get(IngestBatch, batch.id).source_review_reasons == [
+        "mailbox_arrival_unavailable"
+    ]
+
+
+def test_confirming_the_bundle_drops_the_source_group_reason(db_session, sample_case):
+    admin = _admin(db_session)
+    batch, _ = _batch(db_session, admin.id)
+    batch.source_review_reasons = ["unresolved_source_group"]
+    db_session.commit()
+    with patch("app.services.triage_routing_service.reset_and_reenrich"):
+        resp = client.post(
+            "/api/v1/triage/confirm",
+            json={
+                "batch_id": batch.id,
+                "action": "confirm_bundle",
+                "case_id": sample_case.id,
+            },
+        )
+    assert resp.status_code == 200, resp.text
+    db_session.expire_all()
+    assert db_session.get(IngestBatch, batch.id).source_review_reasons == []

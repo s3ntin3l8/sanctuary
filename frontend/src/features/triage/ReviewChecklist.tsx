@@ -5,6 +5,7 @@ import {
   type TriageBundle,
   useAcknowledgeContradiction,
   useAcknowledgeOcrUnverified,
+  useAcknowledgeSourceIssues,
 } from '../../api/triage'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
@@ -141,8 +142,11 @@ export function ReviewChecklist({ review, bundle }: { review: Review; bundle?: T
   const siblings = bundle ? openSiblings(review, bundle) : []
   if (items.length === 0 && !bundle) return null
 
+  const hasGrouping = !!bundle?.source_review_reasons?.includes('unresolved_source_group')
+  const grouping = bundle && hasGrouping ? <SourceGroupLine bundle={bundle} /> : null
+
   if (items.length === 0) {
-    const ready = siblings.length === 0
+    const ready = siblings.length === 0 && !grouping
     return (
       <section
         aria-label="To review"
@@ -153,6 +157,8 @@ export function ReviewChecklist({ review, bundle }: { review: Review; bundle?: T
           <span>
             Ready to confirm <kbd className="font-mono text-[10px] text-muted">⌘↵</kbd>
           </span>
+        ) : grouping && siblings.length === 0 ? (
+          grouping
         ) : (
           <span>
             This document is clear, but{' '}
@@ -181,7 +187,37 @@ export function ReviewChecklist({ review, bundle }: { review: Review; bundle?: T
           {siblings.length === 1 ? 'has' : 'have'} open items
         </p>
       )}
+      {grouping}
     </section>
+  )
+}
+
+/** The mail's attachments could not all be matched to their letters: arrange them or accept as is. */
+function SourceGroupLine({ bundle }: { bundle: TriageBundle }) {
+  const ack = useAcknowledgeSourceIssues(bundle.batch_id ?? 0)
+  const toast = useToast()
+  if (
+    bundle.batch_id == null ||
+    !bundle.source_review_reasons?.includes('unresolved_source_group')
+  ) {
+    return null
+  }
+  return (
+    <div className="mt-1.5 flex items-center gap-2 text-[11.5px]">
+      <Icon name="priority_high" size={14} className="text-warning" />
+      <span className="flex-1">
+        Sanctuary could not match all attachments to their letters. Arrange them in Bundle contents,
+        or acknowledge.
+      </span>
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={ack.isPending}
+        onClick={() => ack.mutate(undefined, { onError: (e) => toast(e.message, 'error') })}
+      >
+        Acknowledge
+      </Button>
+    </div>
   )
 }
 

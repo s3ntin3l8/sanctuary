@@ -452,6 +452,22 @@ export function useAcknowledgeContradiction(docId: number) {
   })
 }
 
+/** Accept the email's attachment grouping as it is (clears the bundle's source reasons). */
+export function useAcknowledgeSourceIssues(batchId: number) {
+  const queryClient = useQueryClient()
+  return useMutation<unknown, ApiError, undefined>({
+    mutationFn: () =>
+      unwrap(
+        api.POST('/api/v1/triage/bundles/{batch_id}/sources/acknowledge', {
+          params: { path: { batch_id: batchId } },
+        }),
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['triage'] })
+    },
+  })
+}
+
 /** Mark the pages the OCR cross-check could not corroborate as checked against the scan. */
 export function useAcknowledgeOcrUnverified(docId: number) {
   const queryClient = useQueryClient()

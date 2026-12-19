@@ -4,6 +4,8 @@ import { expect, test } from 'vitest'
 
 import { documentReview } from '../../test/fixtures'
 import { renderAt, stubApi } from '../../test/render'
+import type { TriageBundle } from '../../api/triage'
+import { reviewReasonLabel } from '../documents/reviewReasons'
 import { ReviewChecklist } from './ReviewChecklist'
 
 const flagged = {
@@ -47,4 +49,32 @@ test('shows no OCR row once the cross-check found nothing', () => {
   stubApi({})
   renderAt('/triage', <ReviewChecklist review={{ ...documentReview, id: 1, review_reasons: [] }} />)
   expect(screen.queryByText(/OCR text to check/)).not.toBeInTheDocument()
+})
+
+test('offers to acknowledge an unresolved email grouping without opening the email sources', async () => {
+  const fetch = stubApi({
+    'POST /api/v1/triage/bundles/42/sources/acknowledge': { body: {} },
+  })
+  const bundle = {
+    batch_id: 42,
+    source_review_reasons: ['unresolved_source_group'],
+    documents: [],
+  } as unknown as TriageBundle
+  renderAt(
+    '/triage',
+    <ReviewChecklist review={{ ...documentReview, id: 1, review_reasons: [] }} bundle={bundle} />,
+  )
+  const user = userEvent.setup()
+  expect(
+    screen.getByText(/could not match all attachments to their letters\. Arrange them in Bundle/),
+  ).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Acknowledge' }))
+  await waitFor(() => {
+    const sent = fetch.mock.calls.map(([r]) => `${r.method} ${new URL(r.url).pathname}`)
+    expect(sent).toContain('POST /api/v1/triage/bundles/42/sources/acknowledge')
+  })
+})
+
+test('labels the grouping reason readably', () => {
+  expect(reviewReasonLabel('unresolved_source_group')).toBe('email grouping to check')
 })
