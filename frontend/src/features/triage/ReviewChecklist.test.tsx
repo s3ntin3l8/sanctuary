@@ -75,6 +75,36 @@ test('offers to acknowledge an unresolved email grouping without opening the ema
   })
 })
 
+test('keeps the grouping line next to the open-siblings message', () => {
+  stubApi({})
+  const bundle = {
+    batch_id: 42,
+    source_review_reasons: ['unresolved_source_group'],
+    documents: [
+      { id: 1, title: 'Own', review_reasons: [], summary_pending: false },
+      {
+        id: 2,
+        title: 'Sibling letter',
+        review_reasons: ['ocr_unverified'],
+        summary_pending: false,
+      },
+    ],
+  } as unknown as TriageBundle
+  const clean = {
+    ...documentReview,
+    id: 1,
+    review_reasons: [],
+    metadata: [],
+    relationships: [],
+    evidence_proposals: [],
+    summary: { ...documentReview.summary, bullets: [] },
+  }
+  renderAt('/triage', <ReviewChecklist review={clean} bundle={bundle} />)
+  expect(screen.getByText(/Sibling letter/)).toBeVisible()
+  expect(screen.getByText(/could not match all attachments to their letters/)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Acknowledge' })).toBeVisible()
+})
+
 test('labels the grouping reason readably', () => {
   expect(reviewReasonLabel('unresolved_source_group')).toBe('email grouping to check')
 })
