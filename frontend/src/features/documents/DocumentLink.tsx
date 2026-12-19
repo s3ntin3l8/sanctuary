@@ -19,10 +19,11 @@ export function DocumentLink({
   onClick?: () => void
   children: ReactNode
 }) {
-  const { pathname, search, state: current } = useLocation()
+  const { pathname, search, hash: currentHash, state: current } = useLocation()
   // Opened from inside a document: keep that document's own way back.
   const state: HudOrigin = {
-    from: pathname + search,
+    // On a document the hash is the focused passage; keep it for the way back.
+    from: pathname + search + (pathname.startsWith('/document/') ? currentHash : ''),
     back: pathname.startsWith('/document/')
       ? ((current as HudOrigin | null) ?? undefined)
       : undefined,

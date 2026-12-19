@@ -264,7 +264,6 @@ function SystemStrip({ queue }: { queue: Queue }) {
 
 function itemLink(item: Schemas['QueueItem']): string {
   if (item.kind === 'slicing') return `/ingest/slice/${item.batch_id}`
-  if (item.kind === 'doc' && item.doc_id) return `/document/${item.doc_id}`
   return `/triage?bundle=batch-${item.batch_id}`
 }
 
@@ -304,13 +303,23 @@ function QueueList({
                 : `${item.kind === 'slicing' ? 'S' : 'B'}#${item.batch_id}`}
             </span>
             <span className="min-w-0 flex-1">
-              <Link
-                to={itemLink(item)}
-                onClick={onNavigate}
-                className="block truncate hover:underline"
-              >
-                {item.label}
-              </Link>
+              {item.kind === 'doc' && item.doc_id ? (
+                <DocumentLink
+                  id={item.doc_id}
+                  onClick={onNavigate}
+                  className="block truncate hover:underline"
+                >
+                  {item.label}
+                </DocumentLink>
+              ) : (
+                <Link
+                  to={itemLink(item)}
+                  onClick={onNavigate}
+                  className="block truncate hover:underline"
+                >
+                  {item.label}
+                </Link>
+              )}
               {detail.length > 0 && (
                 <span className="block truncate font-mono text-[10px] text-muted">
                   {detail.join(' · ')}
