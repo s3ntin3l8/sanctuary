@@ -1,0 +1,559 @@
+{
+  "total": 20,
+  "changed": 4,
+  "new": 0,
+  "removed": 0,
+  "same": 16,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "case-review.desktop.dark.png",
+      "scene": "case-review",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.desktop.light.png",
+      "scene": "case-review",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.phone.dark.png",
+      "scene": "case-review",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.phone.light.png",
+      "scene": "case-review",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.desktop.dark.png",
+      "scene": "document",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.desktop.light.png",
+      "scene": "document",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.phone.dark.png",
+      "scene": "document",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.phone.light.png",
+      "scene": "document",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.desktop.dark.png",
+      "scene": "home",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.desktop.light.png",
+      "scene": "home",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.phone.dark.png",
+      "scene": "home",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.phone.light.png",
+      "scene": "home",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ai.desktop.dark.png",
+      "scene": "settings-ai",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 25567,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 296,
+        "y": 191,
+        "width": 720,
+        "height": 709,
+        "share": 39.4
+      },
+      "text": {
+        "lines": [
+          "- list",
+          "+ list:",
+          "+ listitem:",
+          "+ text: Anthropic (demo) http://127.0.0.1:9 · Chat, Embeddings, OCR",
+          "+ button \"Test\"",
+          "+ button \"Edit\"",
+          "- text: Chat — no model —",
+          "+ text: Chat — no model — Cannot reach provider at http://127.0.0.1:9.",
+          "- combobox \"Endpoint\" [disabled]:",
+          "- option \"No endpoints\" [selected]",
+          "+ combobox \"Endpoint\":",
+          "+ option \"Anthropic (demo)\" [selected]"
+        ],
+        "more": 56
+      },
+      "element": {
+        "label": "div.mt-4",
+        "x": 317,
+        "y": 397,
+        "width": 678,
+        "height": 452
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ai.desktop.light.png",
+      "scene": "settings-ai",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30355,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 297,
+        "y": 180,
+        "width": 718,
+        "height": 720,
+        "share": 39.9
+      },
+      "text": {
+        "lines": [
+          "- list",
+          "+ list:",
+          "+ listitem:",
+          "+ text: Anthropic (demo) http://127.0.0.1:9 · Chat, Embeddings, OCR",
+          "+ button \"Test\"",
+          "+ button \"Edit\"",
+          "- text: Chat — no model —",
+          "+ text: Chat — no model — Cannot reach provider at http://127.0.0.1:9.",
+          "- combobox \"Endpoint\" [disabled]:",
+          "- option \"No endpoints\" [selected]",
+          "+ combobox \"Endpoint\":",
+          "+ option \"Anthropic (demo)\" [selected]"
+        ],
+        "more": 56
+      },
+      "element": {
+        "label": "div.mt-4",
+        "x": 317,
+        "y": 397,
+        "width": 678,
+        "height": 452
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ai.phone.dark.png",
+      "scene": "settings-ai",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 4232,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 80,
+        "y": 568,
+        "width": 309,
+        "height": 268,
+        "share": 25.2
+      },
+      "text": {
+        "lines": [
+          "- list",
+          "+ list:",
+          "+ listitem:",
+          "+ text: Anthropic (demo) http://127.0.0.1:9 · Chat, Embeddings, OCR",
+          "+ button \"Test\"",
+          "+ button \"Edit\"",
+          "- text: Chat — no model —",
+          "+ text: Chat — no model — Cannot reach provider at http://127.0.0.1:9.",
+          "- combobox \"Endpoint\" [disabled]:",
+          "- option \"No endpoints\" [selected]",
+          "+ combobox \"Endpoint\":",
+          "+ option \"Anthropic (demo)\" [selected]"
+        ],
+        "more": 56
+      },
+      "element": {
+        "label": "section.rounded-2xl",
+        "x": 80,
+        "y": 717,
+        "width": 286,
+        "height": 127
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ai.phone.light.png",
+      "scene": "settings-ai",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 5774,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 81,
+        "y": 557,
+        "width": 309,
+        "height": 279,
+        "share": 26.2
+      },
+      "text": {
+        "lines": [
+          "- list",
+          "+ list:",
+          "+ listitem:",
+          "+ text: Anthropic (demo) http://127.0.0.1:9 · Chat, Embeddings, OCR",
+          "+ button \"Test\"",
+          "+ button \"Edit\"",
+          "- text: Chat — no model —",
+          "+ text: Chat — no model — Cannot reach provider at http://127.0.0.1:9.",
+          "- combobox \"Endpoint\" [disabled]:",
+          "- option \"No endpoints\" [selected]",
+          "+ combobox \"Endpoint\":",
+          "+ option \"Anthropic (demo)\" [selected]"
+        ],
+        "more": 56
+      },
+      "element": {
+        "label": "section.rounded-2xl",
+        "x": 80,
+        "y": 446,
+        "width": 286,
+        "height": 255
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.desktop.dark.png",
+      "scene": "triage",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.desktop.light.png",
+      "scene": "triage",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.phone.dark.png",
+      "scene": "triage",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.phone.light.png",
+      "scene": "triage",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}

@@ -1,0 +1,627 @@
+{
+  "total": 18,
+  "changed": 10,
+  "new": 0,
+  "removed": 0,
+  "same": 8,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "case-review.desktop.dark.png",
+      "scene": "case-review",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 62,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 157,
+        "y": 63,
+        "width": 1210,
+        "height": 90,
+        "share": 8.4
+      },
+      "text": {
+        "lines": [
+          "- option \"Amtsgericht Hamburg · 003 F 426/25 (26)\" [selected]",
+          "+ option \"Amtsgericht Hamburg · 003 F 426/25 (27)\" [selected]",
+          "- heading \"Case spine 26\" [level=2]",
+          "+ heading \"Case spine 27\" [level=2]",
+          "+ listitem:",
+          "+ button \"Begleitschreiben AG Hamburg — Klageerwiderung 30 Sept '26\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "combobox \"Proceeding\" (select.rounded-md)",
+        "x": 1131,
+        "y": 54,
+        "width": 281,
+        "height": 26
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.desktop.light.png",
+      "scene": "case-review",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 60,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 157,
+        "y": 63,
+        "width": 1210,
+        "height": 91,
+        "share": 8.5
+      },
+      "text": {
+        "lines": [
+          "- option \"Amtsgericht Hamburg · 003 F 426/25 (26)\" [selected]",
+          "+ option \"Amtsgericht Hamburg · 003 F 426/25 (27)\" [selected]",
+          "- heading \"Case spine 26 1 new\" [level=2]",
+          "+ heading \"Case spine 27 1 new\" [level=2]",
+          "+ listitem:",
+          "+ button \"Begleitschreiben AG Hamburg — Klageerwiderung 30 Sept '26\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "combobox \"Proceeding\" (select.rounded-md)",
+        "x": 1131,
+        "y": 54,
+        "width": 281,
+        "height": 26
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.phone.dark.png",
+      "scene": "case-review",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 57,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 157,
+        "y": 220,
+        "width": 233,
+        "height": 118,
+        "share": 8.4
+      },
+      "text": {
+        "lines": [
+          "- option \"Amtsgericht Hamburg · 003 F 426/25 (26)\" [selected]",
+          "+ option \"Amtsgericht Hamburg · 003 F 426/25 (27)\" [selected]",
+          "- heading \"Case spine 26 1 new\" [level=2]",
+          "+ heading \"Case spine 27 1 new\" [level=2]",
+          "+ listitem:",
+          "+ button \"Begleitschreiben AG Hamburg — Klageerwiderung 30 Sept '26\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "combobox \"Proceeding\" (select.rounded-md)",
+        "x": 155,
+        "y": 211,
+        "width": 235,
+        "height": 26
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.phone.light.png",
+      "scene": "case-review",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 61,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 157,
+        "y": 220,
+        "width": 233,
+        "height": 118,
+        "share": 8.4
+      },
+      "text": {
+        "lines": [
+          "- option \"Amtsgericht Hamburg · 003 F 426/25 (26)\" [selected]",
+          "+ option \"Amtsgericht Hamburg · 003 F 426/25 (27)\" [selected]",
+          "- heading \"Case spine 26 1 new\" [level=2]",
+          "+ heading \"Case spine 27 1 new\" [level=2]",
+          "+ listitem:",
+          "+ button \"Begleitschreiben AG Hamburg — Klageerwiderung 30 Sept '26\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "combobox \"Proceeding\" (select.rounded-md)",
+        "x": 155,
+        "y": 211,
+        "width": 235,
+        "height": 26
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.desktop.dark.png",
+      "scene": "document",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 45,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 1185,
+        "y": 23,
+        "width": 34,
+        "height": 7,
+        "share": 0
+      },
+      "text": {
+        "lines": [
+          "- /url: /document/2",
+          "- text: 3 / 26",
+          "+ /url: /document/3",
+          "+ text: 4 / 27"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.font-mono in navigation \"Document navigation\"",
+        "x": 1184,
+        "y": 19,
+        "width": 36,
+        "height": 15
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.desktop.light.png",
+      "scene": "document",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 47,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 1185,
+        "y": 22,
+        "width": 34,
+        "height": 8,
+        "share": 0
+      },
+      "text": {
+        "lines": [
+          "- /url: /document/2",
+          "- text: 3 / 26",
+          "+ /url: /document/3",
+          "+ text: 4 / 27"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.font-mono in navigation \"Document navigation\"",
+        "x": 1184,
+        "y": 19,
+        "width": 36,
+        "height": 15
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.phone.dark.png",
+      "scene": "document",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 45,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 311,
+        "y": 30,
+        "width": 34,
+        "height": 7,
+        "share": 0.1
+      },
+      "text": {
+        "lines": [
+          "- /url: /document/2",
+          "- text: 3 / 26",
+          "+ /url: /document/3",
+          "+ text: 4 / 27"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.font-mono in navigation \"Document navigation\"",
+        "x": 310,
+        "y": 26,
+        "width": 36,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.phone.light.png",
+      "scene": "document",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 47,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 311,
+        "y": 29,
+        "width": 34,
+        "height": 8,
+        "share": 0.1
+      },
+      "text": {
+        "lines": [
+          "- /url: /document/2",
+          "- text: 3 / 26",
+          "+ /url: /document/3",
+          "+ text: 4 / 27"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.font-mono in navigation \"Document navigation\"",
+        "x": 310,
+        "y": 26,
+        "width": 36,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.desktop.dark.png",
+      "scene": "home",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.desktop.light.png",
+      "scene": "home",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.phone.dark.png",
+      "scene": "home",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.phone.light.png",
+      "scene": "home",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-filter.desktop.dark.png",
+      "scene": "triage-filter",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          384,
+          174
+        ],
+        "head": [
+          384,
+          174
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-filter.desktop.light.png",
+      "scene": "triage-filter",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          384,
+          174
+        ],
+        "head": [
+          384,
+          174
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.desktop.dark.png",
+      "scene": "triage",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 1290,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 1125,
+        "y": 406,
+        "width": 129,
+        "height": 44,
+        "share": 0.4
+      },
+      "text": {
+        "lines": [
+          "- text: 3 docs · 0 pp 3/3 [SEED] Kanzlei Müller — Klageerwiderung + Anlagen (teilweise bestätigt) 3 open items high ADV…",
+          "+ text: 3 docs · 0 pp 3/3 [SEED] Kanzlei Müller — Klageerwiderung + Anlagen (teilweise bestätigt) 3 open items high ADV…"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.min-w-0 in listitem \"mail ib-0002 30 Sept '26 · email 3 docs…\"",
+        "x": 1125,
+        "y": 406,
+        "width": 170,
+        "height": 46
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.desktop.light.png",
+      "scene": "triage",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 886,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 1126,
+        "y": 410,
+        "width": 128,
+        "height": 40,
+        "share": 0.4
+      },
+      "text": {
+        "lines": [
+          "- text: 3 docs · 0 pp 3/3 [SEED] Kanzlei Müller — Klageerwiderung + Anlagen (teilweise bestätigt) 3 open items high ADV…",
+          "+ text: 3 docs · 0 pp 3/3 [SEED] Kanzlei Müller — Klageerwiderung + Anlagen (teilweise bestätigt) 3 open items high ADV…"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.min-w-0 in listitem \"mail ib-0002 30 Sept '26 · email 3 docs…\"",
+        "x": 1125,
+        "y": 406,
+        "width": 170,
+        "height": 46
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.phone.dark.png",
+      "scene": "triage",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.phone.light.png",
+      "scene": "triage",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}

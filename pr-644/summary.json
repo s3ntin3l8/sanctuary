@@ -1,0 +1,1181 @@
+{
+  "total": 32,
+  "changed": 16,
+  "new": 0,
+  "removed": 0,
+  "same": 16,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "case-calendar.desktop.dark.png",
+      "scene": "case-calendar",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 18017,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 185,
+        "width": 1385,
+        "height": 715,
+        "share": 76.4
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- text: 55 / 55",
+          "+ text: 57 / 57",
+          "- paragraph: · 17 quiet days ·",
+          "+ button \"12 Mar '26 Anhörungstermin AG Hamburg ⚑ OVERDUE Persönliche Anhörung der Eltern, Saal 127.\"",
+          "+ listitem:",
+          "+ listitem:",
+          "+ button \"20 Apr '26 Erwiderung auf die Klageerwiderung ⚑ OVERDUE Stellungnahme zu den bestrittenen Tatsachen.\"",
+          "- button \"01 Jun '26 Schriftsätze und Beweismittel bis 01.06.2026 einreichen ⚑ OVERDUE Duplik, Anlage K3, SV-Gutachten …",
+          "+ button \"01 Jun '26 Schriftsätze und Beweismittel bis 01.06.2026 einreichen Duplik, Anlage K3, SV-Gutachten fristgerec…",
+          "- heading \"Deadlines 7 mine\" [level=3]:"
+        ],
+        "more": 36
+      },
+      "element": {
+        "label": "list in complementary \"Case brief\"",
+        "x": 1185,
+        "y": 231,
+        "width": 241,
+        "height": 463
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-calendar.desktop.light.png",
+      "scene": "case-calendar",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 51709,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 185,
+        "width": 1385,
+        "height": 715,
+        "share": 76.4
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- text: 55 / 55",
+          "+ text: 57 / 57",
+          "- paragraph: · 17 quiet days ·",
+          "+ button \"12 Mar '26 Anhörungstermin AG Hamburg ⚑ OVERDUE Persönliche Anhörung der Eltern, Saal 127.\"",
+          "+ listitem:",
+          "+ listitem:",
+          "+ button \"20 Apr '26 Erwiderung auf die Klageerwiderung ⚑ OVERDUE Stellungnahme zu den bestrittenen Tatsachen.\"",
+          "- button \"01 Jun '26 Schriftsätze und Beweismittel bis 01.06.2026 einreichen ⚑ OVERDUE Duplik, Anlage K3, SV-Gutachten …",
+          "+ button \"01 Jun '26 Schriftsätze und Beweismittel bis 01.06.2026 einreichen Duplik, Anlage K3, SV-Gutachten fristgerec…",
+          "- heading \"Deadlines 7 mine\" [level=3]:"
+        ],
+        "more": 36
+      },
+      "element": {
+        "label": "list in complementary \"Case brief\"",
+        "x": 1185,
+        "y": 231,
+        "width": 241,
+        "height": 463
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-calendar.phone.dark.png",
+      "scene": "case-calendar",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 879,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 439,
+        "width": 329,
+        "height": 273,
+        "share": 27.3
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- text: 55 / 55",
+          "+ text: 57 / 57",
+          "- paragraph: · 17 quiet days ·",
+          "+ button \"12 Mar '26 Anhörungstermin AG Hamburg ⚑ OVERDUE Persönliche Anhörung der Eltern, Saal 127.\"",
+          "+ listitem:",
+          "+ listitem:",
+          "+ button \"20 Apr '26 Erwiderung auf die Klageerwiderung ⚑ OVERDUE Stellungnahme zu den bestrittenen Tatsachen.\"",
+          "- button \"01 Jun '26 Schriftsätze und Beweismittel bis 01.06.2026 einreichen ⚑ OVERDUE Duplik, Anlage K3, SV-Gutachten …",
+          "+ button \"01 Jun '26 Schriftsätze und Beweismittel bis 01.06.2026 einreichen Duplik, Anlage K3, SV-Gutachten fristgerec…"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "list \"Months\" (ol.flex)",
+        "x": 76,
+        "y": 467,
+        "width": 294,
+        "height": 73
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-calendar.phone.light.png",
+      "scene": "case-calendar",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 856,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 439,
+        "width": 329,
+        "height": 273,
+        "share": 27.3
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- text: 55 / 55",
+          "+ text: 57 / 57",
+          "- paragraph: · 17 quiet days ·",
+          "+ button \"12 Mar '26 Anhörungstermin AG Hamburg ⚑ OVERDUE Persönliche Anhörung der Eltern, Saal 127.\"",
+          "+ listitem:",
+          "+ listitem:",
+          "+ button \"20 Apr '26 Erwiderung auf die Klageerwiderung ⚑ OVERDUE Stellungnahme zu den bestrittenen Tatsachen.\"",
+          "- button \"01 Jun '26 Schriftsätze und Beweismittel bis 01.06.2026 einreichen ⚑ OVERDUE Duplik, Anlage K3, SV-Gutachten …",
+          "+ button \"01 Jun '26 Schriftsätze und Beweismittel bis 01.06.2026 einreichen Duplik, Anlage K3, SV-Gutachten fristgerec…"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "list \"Months\" (ol.flex)",
+        "x": 76,
+        "y": 467,
+        "width": 294,
+        "height": 73
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-costs.desktop.dark.png",
+      "scene": "case-costs",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 16373,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 214,
+        "width": 1385,
+        "height": 686,
+        "share": 73.3
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- heading \"Deadlines 7 mine\" [level=3]:",
+          "- text: Deadlines 7",
+          "+ heading \"Deadlines 8 mine\" [level=3]:",
+          "+ text: Deadlines 8",
+          "- text: 122d late 01 Jun '26",
+          "- button \"Mark Schriftsätze und Beweismittel bis 01.06.2026 einreichen done\"",
+          "- button \"Dismiss Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- button \"Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- listitem:",
+          "- text: 108d late 15 Jun '26"
+        ],
+        "more": 27
+      },
+      "element": {
+        "label": "list in complementary \"Case brief\"",
+        "x": 1185,
+        "y": 231,
+        "width": 241,
+        "height": 463
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-costs.desktop.light.png",
+      "scene": "case-costs",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 50092,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 214,
+        "width": 1385,
+        "height": 686,
+        "share": 73.3
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- heading \"Deadlines 7 mine\" [level=3]:",
+          "- text: Deadlines 7",
+          "+ heading \"Deadlines 8 mine\" [level=3]:",
+          "+ text: Deadlines 8",
+          "- text: 122d late 01 Jun '26",
+          "- button \"Mark Schriftsätze und Beweismittel bis 01.06.2026 einreichen done\"",
+          "- button \"Dismiss Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- button \"Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- listitem:",
+          "- text: 108d late 15 Jun '26"
+        ],
+        "more": 27
+      },
+      "element": {
+        "label": "list in complementary \"Case brief\"",
+        "x": 1185,
+        "y": 231,
+        "width": 241,
+        "height": 463
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-costs.phone.dark.png",
+      "scene": "case-costs",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 16,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-costs.phone.light.png",
+      "scene": "case-costs",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 15,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-graph.desktop.dark.png",
+      "scene": "case-graph",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 16373,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 214,
+        "width": 1385,
+        "height": 686,
+        "share": 73.3
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- heading \"Deadlines 7 mine\" [level=3]:",
+          "- text: Deadlines 7",
+          "+ heading \"Deadlines 8 mine\" [level=3]:",
+          "+ text: Deadlines 8",
+          "- text: 122d late 01 Jun '26",
+          "- button \"Mark Schriftsätze und Beweismittel bis 01.06.2026 einreichen done\"",
+          "- button \"Dismiss Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- button \"Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- listitem:",
+          "- text: 108d late 15 Jun '26"
+        ],
+        "more": 27
+      },
+      "element": {
+        "label": "list in complementary \"Case brief\"",
+        "x": 1185,
+        "y": 231,
+        "width": 241,
+        "height": 463
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-graph.desktop.light.png",
+      "scene": "case-graph",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 50092,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 214,
+        "width": 1385,
+        "height": 686,
+        "share": 73.3
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- heading \"Deadlines 7 mine\" [level=3]:",
+          "- text: Deadlines 7",
+          "+ heading \"Deadlines 8 mine\" [level=3]:",
+          "+ text: Deadlines 8",
+          "- text: 122d late 01 Jun '26",
+          "- button \"Mark Schriftsätze und Beweismittel bis 01.06.2026 einreichen done\"",
+          "- button \"Dismiss Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- button \"Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- listitem:",
+          "- text: 108d late 15 Jun '26"
+        ],
+        "more": 27
+      },
+      "element": {
+        "label": "list in complementary \"Case brief\"",
+        "x": 1185,
+        "y": 231,
+        "width": 241,
+        "height": 463
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-graph.phone.dark.png",
+      "scene": "case-graph",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 16,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-graph.phone.light.png",
+      "scene": "case-graph",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 15,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.desktop.dark.png",
+      "scene": "case-review",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 16373,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 214,
+        "width": 1385,
+        "height": 686,
+        "share": 73.3
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- heading \"Deadlines 7 mine\" [level=3]:",
+          "- text: Deadlines 7",
+          "+ heading \"Deadlines 8 mine\" [level=3]:",
+          "+ text: Deadlines 8",
+          "- text: 122d late 01 Jun '26",
+          "- button \"Mark Schriftsätze und Beweismittel bis 01.06.2026 einreichen done\"",
+          "- button \"Dismiss Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- button \"Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- listitem:",
+          "- text: 108d late 15 Jun '26"
+        ],
+        "more": 27
+      },
+      "element": {
+        "label": "list in complementary \"Case brief\"",
+        "x": 1185,
+        "y": 231,
+        "width": 241,
+        "height": 463
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.desktop.light.png",
+      "scene": "case-review",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 50092,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 214,
+        "width": 1385,
+        "height": 686,
+        "share": 73.3
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- heading \"Deadlines 7 mine\" [level=3]:",
+          "- text: Deadlines 7",
+          "+ heading \"Deadlines 8 mine\" [level=3]:",
+          "+ text: Deadlines 8",
+          "- text: 122d late 01 Jun '26",
+          "- button \"Mark Schriftsätze und Beweismittel bis 01.06.2026 einreichen done\"",
+          "- button \"Dismiss Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- button \"Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- listitem:",
+          "- text: 108d late 15 Jun '26"
+        ],
+        "more": 27
+      },
+      "element": {
+        "label": "list in complementary \"Case brief\"",
+        "x": 1185,
+        "y": 231,
+        "width": 241,
+        "height": 463
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.phone.dark.png",
+      "scene": "case-review",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 16,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.phone.light.png",
+      "scene": "case-review",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 15,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-truth.desktop.dark.png",
+      "scene": "case-truth",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 16373,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 214,
+        "width": 1385,
+        "height": 686,
+        "share": 73.3
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- heading \"Deadlines 7 mine\" [level=3]:",
+          "- text: Deadlines 7",
+          "+ heading \"Deadlines 8 mine\" [level=3]:",
+          "+ text: Deadlines 8",
+          "- text: 122d late 01 Jun '26",
+          "- button \"Mark Schriftsätze und Beweismittel bis 01.06.2026 einreichen done\"",
+          "- button \"Dismiss Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- button \"Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- listitem:",
+          "- text: 108d late 15 Jun '26"
+        ],
+        "more": 27
+      },
+      "element": {
+        "label": "list in complementary \"Case brief\"",
+        "x": 1185,
+        "y": 231,
+        "width": 241,
+        "height": 463
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-truth.desktop.light.png",
+      "scene": "case-truth",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 50092,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 214,
+        "width": 1385,
+        "height": 686,
+        "share": 73.3
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- heading \"Deadlines 7 mine\" [level=3]:",
+          "- text: Deadlines 7",
+          "+ heading \"Deadlines 8 mine\" [level=3]:",
+          "+ text: Deadlines 8",
+          "- text: 122d late 01 Jun '26",
+          "- button \"Mark Schriftsätze und Beweismittel bis 01.06.2026 einreichen done\"",
+          "- button \"Dismiss Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- button \"Schriftsätze und Beweismittel bis 01.06.2026 einreichen\"",
+          "- listitem:",
+          "- text: 108d late 15 Jun '26"
+        ],
+        "more": 27
+      },
+      "element": {
+        "label": "list in complementary \"Case brief\"",
+        "x": 1185,
+        "y": 231,
+        "width": 241,
+        "height": 463
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-truth.phone.dark.png",
+      "scene": "case-truth",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 16,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-truth.phone.light.png",
+      "scene": "case-truth",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 15,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.desktop.dark.png",
+      "scene": "document",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 16,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.desktop.light.png",
+      "scene": "document",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 15,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.phone.dark.png",
+      "scene": "document",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 16,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.phone.light.png",
+      "scene": "document",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 15,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.desktop.dark.png",
+      "scene": "home",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 21744,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 328,
+        "width": 816,
+        "height": 555,
+        "share": 34.9
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- text: Deadlines 9 Triage 10 Processing 1 Active cases 3 Exposure €28.5k",
+          "+ text: Deadlines 10 Triage 10 Processing 1 Active cases 3 Exposure €28.5k",
+          "- text: 9 items",
+          "+ text: 10 items",
+          "+ link \"Anhörungstermin AG Hamburg Persönliche Anhörung der Eltern, Saal 127. ADV-024-A · Vane v. Vane — Elternsorge AG…",
+          "+ /url: /cases/ADV-024-A",
+          "+ listitem:",
+          "- link \"Stellungnahme zum VB-Bericht Verfahrensbeistand empfiehlt Wechselmodell — unsere Position darlegen. ADV-024-A ·…",
+          "+ link \"Erwiderung auf die Klageerwiderung Stellungnahme zu den bestrittenen Tatsachen. ADV-024-A · Vane v. Vane — Elte…",
+          "- link \"Schriftsätze und Beweismittel bis 01.06.2026 einreichen Duplik, Anlage K3, SV-Gutachten fristgerecht einreichen…"
+        ],
+        "more": 3
+      },
+      "element": {
+        "label": "list (ul.divide-y) in region \"Needs you\"",
+        "x": 97,
+        "y": 431,
+        "width": 761,
+        "height": 469
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.desktop.light.png",
+      "scene": "home",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 21703,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 328,
+        "width": 816,
+        "height": 555,
+        "share": 34.9
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- text: Deadlines 9 Triage 10 Processing 1 Active cases 3 Exposure €28.5k",
+          "+ text: Deadlines 10 Triage 10 Processing 1 Active cases 3 Exposure €28.5k",
+          "- text: 9 items",
+          "+ text: 10 items",
+          "+ link \"Anhörungstermin AG Hamburg Persönliche Anhörung der Eltern, Saal 127. ADV-024-A · Vane v. Vane — Elternsorge AG…",
+          "+ /url: /cases/ADV-024-A",
+          "+ listitem:",
+          "- link \"Stellungnahme zum VB-Bericht Verfahrensbeistand empfiehlt Wechselmodell — unsere Position darlegen. ADV-024-A ·…",
+          "+ link \"Erwiderung auf die Klageerwiderung Stellungnahme zu den bestrittenen Tatsachen. ADV-024-A · Vane v. Vane — Elte…",
+          "- link \"Schriftsätze und Beweismittel bis 01.06.2026 einreichen Duplik, Anlage K3, SV-Gutachten fristgerecht einreichen…"
+        ],
+        "more": 3
+      },
+      "element": {
+        "label": "list (ul.divide-y) in region \"Needs you\"",
+        "x": 97,
+        "y": 431,
+        "width": 761,
+        "height": 469
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.phone.dark.png",
+      "scene": "home",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 251,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 568,
+        "width": 300,
+        "height": 276,
+        "share": 25.2
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- text: Deadlines 9 Triage 10 Processing 1 Active cases 3 Exposure €28.5k",
+          "+ text: Deadlines 10 Triage 10 Processing 1 Active cases 3 Exposure €28.5k",
+          "- text: 9 items",
+          "+ text: 10 items",
+          "+ link \"Anhörungstermin AG Hamburg Persönliche Anhörung der Eltern, Saal 127. ADV-024-A · Vane v. Vane — Elternsorge AG…",
+          "+ /url: /cases/ADV-024-A",
+          "+ listitem:",
+          "- link \"Stellungnahme zum VB-Bericht Verfahrensbeistand empfiehlt Wechselmodell — unsere Position darlegen. ADV-024-A ·…",
+          "+ link \"Erwiderung auf die Klageerwiderung Stellungnahme zu den bestrittenen Tatsachen. ADV-024-A · Vane v. Vane — Elte…",
+          "- link \"Schriftsätze und Beweismittel bis 01.06.2026 einreichen Duplik, Anlage K3, SV-Gutachten fristgerecht einreichen…"
+        ],
+        "more": 3
+      },
+      "element": {
+        "label": "div.space-y-4",
+        "x": 56,
+        "y": 163,
+        "width": 334,
+        "height": 681
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.phone.light.png",
+      "scene": "home",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 251,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 568,
+        "width": 300,
+        "height": 276,
+        "share": 25.2
+      },
+      "text": {
+        "lines": [
+          "- button \"Notifications, 17\": \"17\"",
+          "+ button \"Notifications, 18\": \"18\"",
+          "- text: Deadlines 9 Triage 10 Processing 1 Active cases 3 Exposure €28.5k",
+          "+ text: Deadlines 10 Triage 10 Processing 1 Active cases 3 Exposure €28.5k",
+          "- text: 9 items",
+          "+ text: 10 items",
+          "+ link \"Anhörungstermin AG Hamburg Persönliche Anhörung der Eltern, Saal 127. ADV-024-A · Vane v. Vane — Elternsorge AG…",
+          "+ /url: /cases/ADV-024-A",
+          "+ listitem:",
+          "- link \"Stellungnahme zum VB-Bericht Verfahrensbeistand empfiehlt Wechselmodell — unsere Position darlegen. ADV-024-A ·…",
+          "+ link \"Erwiderung auf die Klageerwiderung Stellungnahme zu den bestrittenen Tatsachen. ADV-024-A · Vane v. Vane — Elte…",
+          "- link \"Schriftsätze und Beweismittel bis 01.06.2026 einreichen Duplik, Anlage K3, SV-Gutachten fristgerecht einreichen…"
+        ],
+        "more": 3
+      },
+      "element": {
+        "label": "div.space-y-4",
+        "x": 56,
+        "y": 163,
+        "width": 334,
+        "height": 681
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.desktop.dark.png",
+      "scene": "triage",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 16,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.desktop.light.png",
+      "scene": "triage",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 15,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.phone.dark.png",
+      "scene": "triage",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 16,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.phone.light.png",
+      "scene": "triage",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 15,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}

@@ -1,0 +1,435 @@
+{
+  "total": 16,
+  "changed": 4,
+  "new": 0,
+  "removed": 0,
+  "same": 12,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "case-review.desktop.dark.png",
+      "scene": "case-review",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.desktop.light.png",
+      "scene": "case-review",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.phone.dark.png",
+      "scene": "case-review",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.phone.light.png",
+      "scene": "case-review",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.desktop.dark.png",
+      "scene": "document",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.desktop.light.png",
+      "scene": "document",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.phone.dark.png",
+      "scene": "document",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.phone.light.png",
+      "scene": "document",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.desktop.dark.png",
+      "scene": "home",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 54,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 640,
+        "y": 329,
+        "width": 10,
+        "height": 12,
+        "share": 0
+      },
+      "text": {
+        "lines": [
+          "- text: Deadlines 10 Triage 10 Processing 1 Active cases 3 Exposure €28.5k",
+          "+ text: Deadlines 10 Triage 10 Processing 2 Active cases 3 Exposure €28.5k"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.mt-1",
+        "x": 638,
+        "y": 320,
+        "width": 220,
+        "height": 33
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.desktop.light.png",
+      "scene": "home",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 54,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 640,
+        "y": 329,
+        "width": 9,
+        "height": 12,
+        "share": 0
+      },
+      "text": {
+        "lines": [
+          "- text: Deadlines 10 Triage 10 Processing 1 Active cases 3 Exposure €28.5k",
+          "+ text: Deadlines 10 Triage 10 Processing 2 Active cases 3 Exposure €28.5k"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.mt-1",
+        "x": 638,
+        "y": 320,
+        "width": 220,
+        "height": 33
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.phone.dark.png",
+      "scene": "home",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 24,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 302,
+        "y": 569,
+        "width": 7,
+        "height": 12,
+        "share": 0
+      },
+      "text": {
+        "lines": [
+          "- text: Deadlines 10 Triage 10 Processing 1 Active cases 3 Exposure €28.5k",
+          "+ text: Deadlines 10 Triage 10 Processing 2 Active cases 3 Exposure €28.5k"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.mt-1",
+        "x": 298,
+        "y": 560,
+        "width": 51,
+        "height": 33
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.phone.light.png",
+      "scene": "home",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 25,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 302,
+        "y": 569,
+        "width": 7,
+        "height": 12,
+        "share": 0
+      },
+      "text": {
+        "lines": [
+          "- text: Deadlines 10 Triage 10 Processing 1 Active cases 3 Exposure €28.5k",
+          "+ text: Deadlines 10 Triage 10 Processing 2 Active cases 3 Exposure €28.5k"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.mt-1",
+        "x": 298,
+        "y": 560,
+        "width": 51,
+        "height": 33
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.desktop.dark.png",
+      "scene": "triage",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.desktop.light.png",
+      "scene": "triage",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.phone.dark.png",
+      "scene": "triage",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.phone.light.png",
+      "scene": "triage",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}

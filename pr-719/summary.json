@@ -1,0 +1,3321 @@
+{
+  "total": 74,
+  "changed": 68,
+  "new": 4,
+  "removed": 0,
+  "same": 2,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "case-brief-stale.desktop.dark.png",
+      "scene": "case-brief-stale",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-brief-stale.desktop.light.png",
+      "scene": "case-brief-stale",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-brief-stale.phone.dark.png",
+      "scene": "case-brief-stale",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-brief-stale.phone.light.png",
+      "scene": "case-brief-stale",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-calendar.desktop.dark.png",
+      "scene": "case-calendar",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 303,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 1107,
+        "height": 657,
+        "share": 56.1
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- text: 57 / 57",
+          "+ text: 58 / 58",
+          "+ listitem:",
+          "+ button \"30 Sept '26 Terminsmitteilung\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "link \"Sep 2026\" (a.font-mono)",
+        "x": 476,
+        "y": 232,
+        "width": 36,
+        "height": 27
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-calendar.desktop.light.png",
+      "scene": "case-calendar",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 302,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 1107,
+        "height": 657,
+        "share": 56.1
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- text: 57 / 57",
+          "+ text: 58 / 58",
+          "+ listitem:",
+          "+ button \"30 Sept '26 Terminsmitteilung\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "link \"Sep 2026\" (a.font-mono)",
+        "x": 476,
+        "y": 232,
+        "width": 36,
+        "height": 27
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-calendar.phone.dark.png",
+      "scene": "case-calendar",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 62,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 327,
+        "height": 601,
+        "share": 59.7
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- text: 57 / 57",
+          "+ text: 58 / 58",
+          "+ listitem:",
+          "+ button \"30 Sept '26 Terminsmitteilung\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.ml-auto",
+        "x": 321,
+        "y": 434,
+        "width": 49,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-calendar.phone.light.png",
+      "scene": "case-calendar",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 64,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 327,
+        "height": 601,
+        "share": 59.7
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- text: 57 / 57",
+          "+ text: 58 / 58",
+          "+ listitem:",
+          "+ button \"30 Sept '26 Terminsmitteilung\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.ml-auto",
+        "x": 321,
+        "y": 434,
+        "width": 49,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-costs.desktop.dark.png",
+      "scene": "case-costs",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-costs.desktop.light.png",
+      "scene": "case-costs",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-costs.phone.dark.png",
+      "scene": "case-costs",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-costs.phone.light.png",
+      "scene": "case-costs",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-graph.desktop.dark.png",
+      "scene": "case-graph",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-graph.desktop.light.png",
+      "scene": "case-graph",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-graph.phone.dark.png",
+      "scene": "case-graph",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-graph.phone.light.png",
+      "scene": "case-graph",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.desktop.dark.png",
+      "scene": "case-review",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.desktop.light.png",
+      "scene": "case-review",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.phone.dark.png",
+      "scene": "case-review",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.phone.light.png",
+      "scene": "case-review",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-truth.desktop.dark.png",
+      "scene": "case-truth",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-truth.desktop.light.png",
+      "scene": "case-truth",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-truth.phone.dark.png",
+      "scene": "case-truth",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-truth.phone.light.png",
+      "scene": "case-truth",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "cases.desktop.dark.png",
+      "scene": "cases",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 60,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 1295,
+        "height": 657,
+        "share": 65.6
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- link \"ADV-024-A Vane v. Vane — Elternsorge AG Hamburg Björn Hansen vs. M. Müller, RA Dr. Schneider Amtsgericht Hambur…",
+          "+ link \"ADV-024-A Vane v. Vane — Elternsorge AG Hamburg Björn Hansen vs. M. Müller, RA Dr. Schneider Amtsgericht Hambur…"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.text-right in link \"ADV-024-A Vane v. Vane — Elternsorge AG…\"",
+        "x": 1307,
+        "y": 184,
+        "width": 60,
+        "height": 18
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "cases.desktop.light.png",
+      "scene": "cases",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 59,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 1295,
+        "height": 657,
+        "share": 65.6
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- link \"ADV-024-A Vane v. Vane — Elternsorge AG Hamburg Björn Hansen vs. M. Müller, RA Dr. Schneider Amtsgericht Hambur…",
+          "+ link \"ADV-024-A Vane v. Vane — Elternsorge AG Hamburg Björn Hansen vs. M. Müller, RA Dr. Schneider Amtsgericht Hambur…"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "navigation \"Primary\" (nav.flex)",
+        "x": 0,
+        "y": 0,
+        "width": 56,
+        "height": 900
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "cases.phone.dark.png",
+      "scene": "cases",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- link \"ADV-024-A Vane v. Vane — Elternsorge AG Hamburg Björn Hansen vs. M. Müller, RA Dr. Schneider Amtsgericht Hambur…",
+          "+ link \"ADV-024-A Vane v. Vane — Elternsorge AG Hamburg Björn Hansen vs. M. Müller, RA Dr. Schneider Amtsgericht Hambur…"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "cases.phone.light.png",
+      "scene": "cases",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- link \"ADV-024-A Vane v. Vane — Elternsorge AG Hamburg Björn Hansen vs. M. Müller, RA Dr. Schneider Amtsgericht Hambur…",
+          "+ link \"ADV-024-A Vane v. Vane — Elternsorge AG Hamburg Björn Hansen vs. M. Müller, RA Dr. Schneider Amtsgericht Hambur…"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "costs.desktop.dark.png",
+      "scene": "costs",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "costs.desktop.light.png",
+      "scene": "costs",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "costs.phone.dark.png",
+      "scene": "costs",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "costs.phone.light.png",
+      "scene": "costs",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-booked-cost.desktop.dark.png",
+      "scene": "document-booked-cost",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-booked-cost.desktop.light.png",
+      "scene": "document-booked-cost",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-booked-cost.phone.dark.png",
+      "scene": "document-booked-cost",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-booked-cost.phone.light.png",
+      "scene": "document-booked-cost",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-second-opinion.desktop.dark.png",
+      "scene": "document-second-opinion",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-second-opinion.desktop.light.png",
+      "scene": "document-second-opinion",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-second-opinion.phone.dark.png",
+      "scene": "document-second-opinion",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-second-opinion.phone.light.png",
+      "scene": "document-second-opinion",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.desktop.dark.png",
+      "scene": "document",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.desktop.light.png",
+      "scene": "document",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.phone.dark.png",
+      "scene": "document",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.phone.light.png",
+      "scene": "document",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.desktop.dark.png",
+      "scene": "home",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 150,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 352,
+        "height": 657,
+        "share": 17.8
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- text: Deadlines 10 Triage 10 Processing 2 Active cases 3 Exposure €28.5k",
+          "+ text: Deadlines 10 Triage 11 Processing 2 Active cases 3 Exposure €28.5k",
+          "- text: 10 bundles",
+          "+ text: 11 bundles",
+          "+ listitem:",
+          "+ link \"Open [SEED] Terminsmitteilung — bereits ADV-024-A zugeordnet in triage\":"
+        ],
+        "more": 4
+      },
+      "element": {
+        "label": "div.mt-1",
+        "x": 367,
+        "y": 320,
+        "width": 221,
+        "height": 33
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.desktop.light.png",
+      "scene": "home",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 146,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 351,
+        "height": 657,
+        "share": 17.8
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- text: Deadlines 10 Triage 10 Processing 2 Active cases 3 Exposure €28.5k",
+          "+ text: Deadlines 10 Triage 11 Processing 2 Active cases 3 Exposure €28.5k",
+          "- text: 10 bundles",
+          "+ text: 11 bundles",
+          "+ listitem:",
+          "+ link \"Open [SEED] Terminsmitteilung — bereits ADV-024-A zugeordnet in triage\":"
+        ],
+        "more": 4
+      },
+      "element": {
+        "label": "div.mt-1",
+        "x": 367,
+        "y": 320,
+        "width": 221,
+        "height": 33
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.phone.dark.png",
+      "scene": "home",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 93,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 182,
+        "height": 601,
+        "share": 33.2
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- text: Deadlines 10 Triage 10 Processing 2 Active cases 3 Exposure €28.5k",
+          "+ text: Deadlines 10 Triage 11 Processing 2 Active cases 3 Exposure €28.5k",
+          "- text: 10 bundles",
+          "+ text: 11 bundles",
+          "+ listitem:",
+          "+ link \"Open [SEED] Terminsmitteilung — bereits ADV-024-A zugeordnet in triage\":"
+        ],
+        "more": 4
+      },
+      "element": {
+        "label": "div.mt-1",
+        "x": 198,
+        "y": 560,
+        "width": 50,
+        "height": 33
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.phone.light.png",
+      "scene": "home",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 97,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 182,
+        "height": 601,
+        "share": 33.2
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- text: Deadlines 10 Triage 10 Processing 2 Active cases 3 Exposure €28.5k",
+          "+ text: Deadlines 10 Triage 11 Processing 2 Active cases 3 Exposure €28.5k",
+          "- text: 10 bundles",
+          "+ text: 11 bundles",
+          "+ listitem:",
+          "+ link \"Open [SEED] Terminsmitteilung — bereits ADV-024-A zugeordnet in triage\":"
+        ],
+        "more": 4
+      },
+      "element": {
+        "label": "div.mt-1",
+        "x": 198,
+        "y": 560,
+        "width": 50,
+        "height": 33
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "search.desktop.dark.png",
+      "scene": "search",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "search.desktop.light.png",
+      "scene": "search",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "search.phone.dark.png",
+      "scene": "search",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "search.phone.light.png",
+      "scene": "search",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-account.desktop.dark.png",
+      "scene": "settings-account",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-account.desktop.light.png",
+      "scene": "settings-account",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-account.phone.dark.png",
+      "scene": "settings-account",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-account.phone.light.png",
+      "scene": "settings-account",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ai.desktop.dark.png",
+      "scene": "settings-ai",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ai.desktop.light.png",
+      "scene": "settings-ai",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 657,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 758,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ai.phone.dark.png",
+      "scene": "settings-ai",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ai.phone.light.png",
+      "scene": "settings-ai",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 30,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 111,
+        "width": 5,
+        "height": 601,
+        "share": 0.9
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.absolute in button \"Notifications, 19\"",
+        "x": 32,
+        "y": 702,
+        "width": 18,
+        "height": 16
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-confirm-routed.desktop.dark.png",
+      "scene": "triage-confirm-routed",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "new",
+      "pixels": 0,
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-confirm-routed.desktop.light.png",
+      "scene": "triage-confirm-routed",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "new",
+      "pixels": 0,
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-confirm-routed.phone.dark.png",
+      "scene": "triage-confirm-routed",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "new",
+      "pixels": 0,
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-confirm-routed.phone.light.png",
+      "scene": "triage-confirm-routed",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "new",
+      "pixels": 0,
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-filter.desktop.dark.png",
+      "scene": "triage-filter",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          384,
+          174
+        ],
+        "head": [
+          384,
+          174
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-filter.desktop.light.png",
+      "scene": "triage-filter",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          384,
+          174
+        ],
+        "head": [
+          384,
+          174
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-split.desktop.dark.png",
+      "scene": "triage-split",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 65,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 54,
+        "width": 358,
+        "height": 714,
+        "share": 19.7
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- paragraph: 11 pending · 1 failed",
+          "+ paragraph: 12 pending · 1 failed",
+          "- button \"All 11\" [pressed]",
+          "+ button \"All 12\" [pressed]",
+          "- button \"Needs review 2\"",
+          "+ button \"Needs review 3\""
+        ],
+        "more": 6
+      },
+      "element": {
+        "label": "main (main.min-w-0)",
+        "x": 56,
+        "y": 0,
+        "width": 1384,
+        "height": 900
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-split.desktop.light.png",
+      "scene": "triage-split",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 65,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 54,
+        "width": 357,
+        "height": 714,
+        "share": 19.7
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- paragraph: 11 pending · 1 failed",
+          "+ paragraph: 12 pending · 1 failed",
+          "- button \"All 11\" [pressed]",
+          "+ button \"All 12\" [pressed]",
+          "- button \"Needs review 2\"",
+          "+ button \"Needs review 3\""
+        ],
+        "more": 6
+      },
+      "element": {
+        "label": "main (main.min-w-0)",
+        "x": 56,
+        "y": 0,
+        "width": 1384,
+        "height": 900
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-split.phone.dark.png",
+      "scene": "triage-split",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 59,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 54,
+        "width": 138,
+        "height": 658,
+        "share": 27.6
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- paragraph: 11 pending · 1 failed",
+          "+ paragraph: 12 pending · 1 failed",
+          "- button \"All 11\" [pressed]",
+          "+ button \"All 12\" [pressed]",
+          "- button \"Needs review 2\"",
+          "+ button \"Needs review 3\""
+        ],
+        "more": 6
+      },
+      "element": {
+        "label": "navigation \"Primary\" (nav.flex)",
+        "x": 0,
+        "y": 0,
+        "width": 56,
+        "height": 844
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-split.phone.light.png",
+      "scene": "triage-split",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 57,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 54,
+        "width": 138,
+        "height": 658,
+        "share": 27.6
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- paragraph: 11 pending · 1 failed",
+          "+ paragraph: 12 pending · 1 failed",
+          "- button \"All 11\" [pressed]",
+          "+ button \"All 12\" [pressed]",
+          "- button \"Needs review 2\"",
+          "+ button \"Needs review 3\""
+        ],
+        "more": 6
+      },
+      "element": {
+        "label": "navigation \"Primary\" (nav.flex)",
+        "x": 0,
+        "y": 0,
+        "width": 56,
+        "height": 844
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.desktop.dark.png",
+      "scene": "triage",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 593,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 54,
+        "width": 1329,
+        "height": 846,
+        "share": 86.8
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- paragraph: 11 pending · 1 failed",
+          "+ paragraph: 12 pending · 1 failed",
+          "- button \"All 11\" [pressed]",
+          "+ button \"All 12\" [pressed]",
+          "- button \"Needs review 2\"",
+          "+ button \"Needs review 3\""
+        ],
+        "more": 6
+      },
+      "element": {
+        "label": "listitem \"mail ib-0013 01 Oct '26 · email 1 doc ·…\" (li.border-l-2)",
+        "x": 81,
+        "y": 880,
+        "width": 1334,
+        "height": 20
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.desktop.light.png",
+      "scene": "triage",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 557,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 54,
+        "width": 1329,
+        "height": 846,
+        "share": 86.8
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- paragraph: 11 pending · 1 failed",
+          "+ paragraph: 12 pending · 1 failed",
+          "- button \"All 11\" [pressed]",
+          "+ button \"All 12\" [pressed]",
+          "- button \"Needs review 2\"",
+          "+ button \"Needs review 3\""
+        ],
+        "more": 6
+      },
+      "element": {
+        "label": "listitem \"mail ib-0013 01 Oct '26 · email 1 doc ·…\" (li.border-l-2)",
+        "x": 81,
+        "y": 880,
+        "width": 1334,
+        "height": 20
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.phone.dark.png",
+      "scene": "triage",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 59,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 54,
+        "width": 138,
+        "height": 658,
+        "share": 27.6
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- paragraph: 11 pending · 1 failed",
+          "+ paragraph: 12 pending · 1 failed",
+          "- button \"All 11\" [pressed]",
+          "+ button \"All 12\" [pressed]",
+          "- button \"Needs review 2\"",
+          "+ button \"Needs review 3\""
+        ],
+        "more": 6
+      },
+      "element": {
+        "label": "navigation \"Primary\" (nav.flex)",
+        "x": 0,
+        "y": 0,
+        "width": 56,
+        "height": 844
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.phone.light.png",
+      "scene": "triage",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 57,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 41,
+        "y": 54,
+        "width": 138,
+        "height": 658,
+        "share": 27.6
+      },
+      "text": {
+        "lines": [
+          "- link \"Triage, 11\":",
+          "+ link \"Triage, 12\":",
+          "- text: \"11\"",
+          "+ text: \"12\"",
+          "- button \"Notifications, 18\": \"18\"",
+          "+ button \"Notifications, 19\": \"19\"",
+          "- paragraph: 11 pending · 1 failed",
+          "+ paragraph: 12 pending · 1 failed",
+          "- button \"All 11\" [pressed]",
+          "+ button \"All 12\" [pressed]",
+          "- button \"Needs review 2\"",
+          "+ button \"Needs review 3\""
+        ],
+        "more": 6
+      },
+      "element": {
+        "label": "navigation \"Primary\" (nav.flex)",
+        "x": 0,
+        "y": 0,
+        "width": 56,
+        "height": 844
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}

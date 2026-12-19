@@ -1,0 +1,493 @@
+{
+  "total": 20,
+  "changed": 2,
+  "new": 0,
+  "removed": 0,
+  "same": 18,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "case-review.desktop.dark.png",
+      "scene": "case-review",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.desktop.light.png",
+      "scene": "case-review",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.phone.dark.png",
+      "scene": "case-review",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.phone.light.png",
+      "scene": "case-review",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "costs.desktop.dark.png",
+      "scene": "costs",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 19844,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 592,
+        "y": 316,
+        "width": 667,
+        "height": 506,
+        "share": 26
+      },
+      "text": {
+        "lines": [
+          "+ button \"Remove Verfahrensgebühr, Nr. 3100 VV RVG\"",
+          "+ button \"Remove Gerichtskostenvorschuss LG (KV 1210 GKG)\"",
+          "+ button \"Remove Post- und Telekommunikationspauschale, Nr. 7002 VV RVG\"",
+          "+ button \"Remove Terminsgebühr, Nr. 3104 VV RVG\"",
+          "+ button \"Remove Verfahrensgebühr 2. Instanz, Nr. 3200 VV RVG\"",
+          "+ button \"Remove Kostenerstattung gegnerische Anwaltskosten (§ 91 ZPO)\"",
+          "+ button \"Remove Sachverständigenvergütung Dr. Bauer (JVEG)\"",
+          "+ button \"Remove Gerichtskostenvorschuss OLG (KV 1220 GKG)\"",
+          "+ button \"Remove Verfahrensgebühr, Nr. 3100 VV RVG\"",
+          "+ button \"Remove Gerichtskostenvorschuss AG (KV 1110 GKG)\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "region \"Costs for Vane v. Vane — Elternsorge AG…\" (div.overflow-x-auto)",
+        "x": 235,
+        "y": 467,
+        "width": 1026,
+        "height": 367
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "costs.desktop.light.png",
+      "scene": "costs",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 19084,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 592,
+        "y": 314,
+        "width": 667,
+        "height": 510,
+        "share": 26.2
+      },
+      "text": {
+        "lines": [
+          "+ button \"Remove Verfahrensgebühr, Nr. 3100 VV RVG\"",
+          "+ button \"Remove Gerichtskostenvorschuss LG (KV 1210 GKG)\"",
+          "+ button \"Remove Post- und Telekommunikationspauschale, Nr. 7002 VV RVG\"",
+          "+ button \"Remove Terminsgebühr, Nr. 3104 VV RVG\"",
+          "+ button \"Remove Verfahrensgebühr 2. Instanz, Nr. 3200 VV RVG\"",
+          "+ button \"Remove Kostenerstattung gegnerische Anwaltskosten (§ 91 ZPO)\"",
+          "+ button \"Remove Sachverständigenvergütung Dr. Bauer (JVEG)\"",
+          "+ button \"Remove Gerichtskostenvorschuss OLG (KV 1220 GKG)\"",
+          "+ button \"Remove Verfahrensgebühr, Nr. 3100 VV RVG\"",
+          "+ button \"Remove Gerichtskostenvorschuss AG (KV 1110 GKG)\""
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "region \"Costs for Vane v. Vane — Elternsorge AG…\" (div.overflow-x-auto)",
+        "x": 235,
+        "y": 467,
+        "width": 1026,
+        "height": 367
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "costs.phone.dark.png",
+      "scene": "costs",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "costs.phone.light.png",
+      "scene": "costs",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.desktop.dark.png",
+      "scene": "document",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.desktop.light.png",
+      "scene": "document",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.phone.dark.png",
+      "scene": "document",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.phone.light.png",
+      "scene": "document",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.desktop.dark.png",
+      "scene": "home",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.desktop.light.png",
+      "scene": "home",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.phone.dark.png",
+      "scene": "home",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.phone.light.png",
+      "scene": "home",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.desktop.dark.png",
+      "scene": "triage",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.desktop.light.png",
+      "scene": "triage",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.phone.dark.png",
+      "scene": "triage",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.phone.light.png",
+      "scene": "triage",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}

@@ -1,0 +1,2005 @@
+{
+  "total": 70,
+  "changed": 24,
+  "new": 0,
+  "removed": 0,
+  "same": 46,
+  "health": {
+    "ok": true,
+    "console": 0,
+    "axe": 0,
+    "entries": []
+  },
+  "entries": [
+    {
+      "file": "case-brief-stale.desktop.dark.png",
+      "scene": "case-brief-stale",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 346,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 393,
+        "y": 186,
+        "width": 135,
+        "height": 7,
+        "share": 0.1
+      },
+      "text": {
+        "lines": [
+          "- text: \"#d-65 · own · statement significant\"",
+          "+ text: d-65 · own · statement significant"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.font-mono",
+        "x": 392,
+        "y": 182,
+        "width": 570,
+        "height": 15
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-brief-stale.desktop.light.png",
+      "scene": "case-brief-stale",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 330,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 393,
+        "y": 186,
+        "width": 135,
+        "height": 7,
+        "share": 0.1
+      },
+      "text": {
+        "lines": [
+          "- text: \"#d-65 · own · statement significant\"",
+          "+ text: d-65 · own · statement significant"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.font-mono",
+        "x": 392,
+        "y": 182,
+        "width": 570,
+        "height": 15
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-brief-stale.phone.dark.png",
+      "scene": "case-brief-stale",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 99,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 113,
+        "y": 594,
+        "width": 64,
+        "height": 7,
+        "share": 0.1
+      },
+      "text": {
+        "lines": [
+          "- text: \"#d-65 · own · statement significant\"",
+          "+ text: d-65 · own · statement significant"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.font-mono",
+        "x": 112,
+        "y": 590,
+        "width": 70,
+        "height": 30
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-brief-stale.phone.light.png",
+      "scene": "case-brief-stale",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 97,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 113,
+        "y": 594,
+        "width": 64,
+        "height": 7,
+        "share": 0.1
+      },
+      "text": {
+        "lines": [
+          "- text: \"#d-65 · own · statement significant\"",
+          "+ text: d-65 · own · statement significant"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.font-mono",
+        "x": 112,
+        "y": 590,
+        "width": 70,
+        "height": 30
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-calendar.desktop.dark.png",
+      "scene": "case-calendar",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-calendar.desktop.light.png",
+      "scene": "case-calendar",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-calendar.phone.dark.png",
+      "scene": "case-calendar",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-calendar.phone.light.png",
+      "scene": "case-calendar",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-costs.desktop.dark.png",
+      "scene": "case-costs",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-costs.desktop.light.png",
+      "scene": "case-costs",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-costs.phone.dark.png",
+      "scene": "case-costs",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-costs.phone.light.png",
+      "scene": "case-costs",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-graph.desktop.dark.png",
+      "scene": "case-graph",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-graph.desktop.light.png",
+      "scene": "case-graph",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-graph.phone.dark.png",
+      "scene": "case-graph",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-graph.phone.light.png",
+      "scene": "case-graph",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.desktop.dark.png",
+      "scene": "case-review",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 359,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 393,
+        "y": 185,
+        "width": 184,
+        "height": 10,
+        "share": 0.1
+      },
+      "text": {
+        "lines": [
+          "- text: \"#d-68 · opposing · annex · 4 pp informational\"",
+          "+ text: d-68 · opposing · annex · 4 pp informational"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.font-mono",
+        "x": 392,
+        "y": 182,
+        "width": 475,
+        "height": 15
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.desktop.light.png",
+      "scene": "case-review",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 332,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 393,
+        "y": 185,
+        "width": 184,
+        "height": 10,
+        "share": 0.1
+      },
+      "text": {
+        "lines": [
+          "- text: \"#d-68 · opposing · annex · 4 pp informational\"",
+          "+ text: d-68 · opposing · annex · 4 pp informational"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.font-mono",
+        "x": 392,
+        "y": 182,
+        "width": 475,
+        "height": 15
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.phone.dark.png",
+      "scene": "case-review",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 28,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 113,
+        "y": 636,
+        "width": 15,
+        "height": 7,
+        "share": 0
+      },
+      "text": {
+        "lines": [
+          "- text: \"#d-68 · opposing · annex · 4 pp informational\"",
+          "+ text: d-68 · opposing · annex · 4 pp informational"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.block in button \"Bericht Verfahrensbeistand 08 Apr '26 o…\"",
+        "x": 92,
+        "y": 626,
+        "width": 278,
+        "height": 18
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-review.phone.light.png",
+      "scene": "case-review",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 27,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 113,
+        "y": 636,
+        "width": 15,
+        "height": 6,
+        "share": 0
+      },
+      "text": {
+        "lines": [
+          "- text: \"#d-68 · opposing · annex · 4 pp informational\"",
+          "+ text: d-68 · opposing · annex · 4 pp informational"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.block in button \"Bericht Verfahrensbeistand 08 Apr '26 o…\"",
+        "x": 92,
+        "y": 626,
+        "width": 278,
+        "height": 18
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-truth.desktop.dark.png",
+      "scene": "case-truth",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-truth.desktop.light.png",
+      "scene": "case-truth",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-truth.phone.dark.png",
+      "scene": "case-truth",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "case-truth.phone.light.png",
+      "scene": "case-truth",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "cases.desktop.dark.png",
+      "scene": "cases",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "cases.desktop.light.png",
+      "scene": "cases",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "cases.phone.dark.png",
+      "scene": "cases",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "cases.phone.light.png",
+      "scene": "cases",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "costs.desktop.dark.png",
+      "scene": "costs",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "costs.desktop.light.png",
+      "scene": "costs",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "costs.phone.dark.png",
+      "scene": "costs",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "costs.phone.light.png",
+      "scene": "costs",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-booked-cost.desktop.dark.png",
+      "scene": "document-booked-cost",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 67,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 389,
+        "y": 11,
+        "width": 33,
+        "height": 8,
+        "share": 0
+      },
+      "text": {
+        "lines": [
+          "- text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25",
+          "+ text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25 · d-50"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.whitespace-nowrap",
+        "x": 386,
+        "y": 8,
+        "width": 36,
+        "height": 14
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-booked-cost.desktop.light.png",
+      "scene": "document-booked-cost",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 66,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 389,
+        "y": 11,
+        "width": 33,
+        "height": 8,
+        "share": 0
+      },
+      "text": {
+        "lines": [
+          "- text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25",
+          "+ text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25 · d-50"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.whitespace-nowrap",
+        "x": 386,
+        "y": 8,
+        "width": 36,
+        "height": 14
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-booked-cost.phone.dark.png",
+      "scene": "document-booked-cost",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 1297,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 101,
+        "y": 11,
+        "width": 137,
+        "height": 41,
+        "share": 1.7
+      },
+      "text": {
+        "lines": [
+          "- text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25",
+          "+ text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25 · d-50"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.font-mono",
+        "x": 100,
+        "y": 8,
+        "width": 164,
+        "height": 47
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-booked-cost.phone.light.png",
+      "scene": "document-booked-cost",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 1275,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 101,
+        "y": 11,
+        "width": 138,
+        "height": 41,
+        "share": 1.7
+      },
+      "text": {
+        "lines": [
+          "- text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25",
+          "+ text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25 · d-50"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.font-mono",
+        "x": 100,
+        "y": 8,
+        "width": 164,
+        "height": 47
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-second-opinion.desktop.dark.png",
+      "scene": "document-second-opinion",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 45,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 377,
+        "y": 11,
+        "width": 32,
+        "height": 8,
+        "share": 0
+      },
+      "text": {
+        "lines": [
+          "- text: ADV-031-B › Landgericht Berlin · 14 O 123/25",
+          "+ text: ADV-031-B › Landgericht Berlin · 14 O 123/25 · d-63"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.whitespace-nowrap",
+        "x": 374,
+        "y": 8,
+        "width": 36,
+        "height": 14
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-second-opinion.desktop.light.png",
+      "scene": "document-second-opinion",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 46,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 377,
+        "y": 11,
+        "width": 32,
+        "height": 8,
+        "share": 0
+      },
+      "text": {
+        "lines": [
+          "- text: ADV-031-B › Landgericht Berlin · 14 O 123/25",
+          "+ text: ADV-031-B › Landgericht Berlin · 14 O 123/25 · d-63"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.whitespace-nowrap",
+        "x": 374,
+        "y": 8,
+        "width": 36,
+        "height": 14
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-second-opinion.phone.dark.png",
+      "scene": "document-second-opinion",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 879,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 101,
+        "y": 11,
+        "width": 172,
+        "height": 25,
+        "share": 1.3
+      },
+      "text": {
+        "lines": [
+          "- text: ADV-031-B › Landgericht Berlin · 14 O 123/25",
+          "+ text: ADV-031-B › Landgericht Berlin · 14 O 123/25 · d-63"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.font-mono",
+        "x": 100,
+        "y": 8,
+        "width": 176,
+        "height": 32
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document-second-opinion.phone.light.png",
+      "scene": "document-second-opinion",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 850,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 101,
+        "y": 11,
+        "width": 172,
+        "height": 25,
+        "share": 1.3
+      },
+      "text": {
+        "lines": [
+          "- text: ADV-031-B › Landgericht Berlin · 14 O 123/25",
+          "+ text: ADV-031-B › Landgericht Berlin · 14 O 123/25 · d-63"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.font-mono",
+        "x": 100,
+        "y": 8,
+        "width": 176,
+        "height": 32
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.desktop.dark.png",
+      "scene": "document",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 64,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 389,
+        "y": 11,
+        "width": 33,
+        "height": 8,
+        "share": 0
+      },
+      "text": {
+        "lines": [
+          "- text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25",
+          "+ text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25 · d-30"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.whitespace-nowrap",
+        "x": 386,
+        "y": 8,
+        "width": 36,
+        "height": 14
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.desktop.light.png",
+      "scene": "document",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 64,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 389,
+        "y": 11,
+        "width": 33,
+        "height": 8,
+        "share": 0
+      },
+      "text": {
+        "lines": [
+          "- text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25",
+          "+ text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25 · d-30"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "span.whitespace-nowrap",
+        "x": 386,
+        "y": 8,
+        "width": 36,
+        "height": 14
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.phone.dark.png",
+      "scene": "document",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 30448,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 76,
+        "y": 11,
+        "width": 287,
+        "height": 442,
+        "share": 38.5
+      },
+      "text": {
+        "lines": [
+          "- text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25",
+          "+ text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25 · d-30"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.reader",
+        "x": 88,
+        "y": 177,
+        "width": 270,
+        "height": 225
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "document.phone.light.png",
+      "scene": "document",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 23698,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 56,
+        "y": 11,
+        "width": 334,
+        "height": 442,
+        "share": 44.8
+      },
+      "text": {
+        "lines": [
+          "- text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25",
+          "+ text: ADV-024-A › Amtsgericht Hamburg · 003 F 426/25 · d-30"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.reader",
+        "x": 88,
+        "y": 177,
+        "width": 270,
+        "height": 225
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.desktop.dark.png",
+      "scene": "home",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.desktop.light.png",
+      "scene": "home",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.phone.dark.png",
+      "scene": "home",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "home.phone.light.png",
+      "scene": "home",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "search.desktop.dark.png",
+      "scene": "search",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "search.desktop.light.png",
+      "scene": "search",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "search.phone.dark.png",
+      "scene": "search",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "search.phone.light.png",
+      "scene": "search",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-account.desktop.dark.png",
+      "scene": "settings-account",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-account.desktop.light.png",
+      "scene": "settings-account",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-account.phone.dark.png",
+      "scene": "settings-account",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-account.phone.light.png",
+      "scene": "settings-account",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ai.desktop.dark.png",
+      "scene": "settings-ai",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ai.desktop.light.png",
+      "scene": "settings-ai",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ai.phone.dark.png",
+      "scene": "settings-ai",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "settings-ai.phone.light.png",
+      "scene": "settings-ai",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-filter.desktop.dark.png",
+      "scene": "triage-filter",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          384,
+          174
+        ],
+        "head": [
+          384,
+          174
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-filter.desktop.light.png",
+      "scene": "triage-filter",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          384,
+          174
+        ],
+        "head": [
+          384,
+          174
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-split.desktop.dark.png",
+      "scene": "triage-split",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 21230,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 97,
+        "y": 318,
+        "width": 507,
+        "height": 265,
+        "share": 10.4
+      },
+      "text": {
+        "lines": [
+          "- button \"Schriftsatz-Konvolut Teil 1 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 1 awaiting split 4 pp",
+          "+ button \"Schriftsatz-Konvolut Teil 1 d-69 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 1 d-69 awaiting…",
+          "- button \"Schriftsatz-Konvolut Teil 2 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 2 awaiting split 4 pp",
+          "+ button \"Schriftsatz-Konvolut Teil 2 d-70 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 2 d-70 awaiting…",
+          "- text: \"#d-69 · opposing · annex · 4 pp informational\"",
+          "+ text: d-69 · opposing · annex · 4 pp informational"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.flex in listitem \"mail ib-0012 01 Oct '26 · email 2 docs …\"",
+        "x": 97,
+        "y": 294,
+        "width": 271,
+        "height": 292
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-split.desktop.light.png",
+      "scene": "triage-split",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 20484,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "region": {
+        "x": 97,
+        "y": 318,
+        "width": 507,
+        "height": 265,
+        "share": 10.4
+      },
+      "text": {
+        "lines": [
+          "- button \"Schriftsatz-Konvolut Teil 1 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 1 awaiting split 4 pp",
+          "+ button \"Schriftsatz-Konvolut Teil 1 d-69 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 1 d-69 awaiting…",
+          "- button \"Schriftsatz-Konvolut Teil 2 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 2 awaiting split 4 pp",
+          "+ button \"Schriftsatz-Konvolut Teil 2 d-70 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 2 d-70 awaiting…",
+          "- text: \"#d-69 · opposing · annex · 4 pp informational\"",
+          "+ text: d-69 · opposing · annex · 4 pp informational"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.flex in listitem \"mail ib-0012 01 Oct '26 · email 2 docs …\"",
+        "x": 97,
+        "y": 294,
+        "width": 271,
+        "height": 292
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-split.phone.dark.png",
+      "scene": "triage-split",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "changed",
+      "pixels": 133,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 81,
+        "y": 434,
+        "width": 115,
+        "height": 10,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- button \"Schriftsatz-Konvolut Teil 1 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 1 awaiting split 4 pp",
+          "+ button \"Schriftsatz-Konvolut Teil 1 d-69 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 1 d-69 awaiting…",
+          "- button \"Schriftsatz-Konvolut Teil 2 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 2 awaiting split 4 pp",
+          "+ button \"Schriftsatz-Konvolut Teil 2 d-70 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 2 d-70 awaiting…",
+          "- text: \"#d-69 · opposing · annex · 4 pp informational\"",
+          "+ text: d-69 · opposing · annex · 4 pp informational"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.font-mono in listitem \"mail ib-0012 01 Oct '26 · email 2 docs …\"",
+        "x": 11,
+        "y": 431,
+        "width": 379,
+        "height": 15
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage-split.phone.light.png",
+      "scene": "triage-split",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "changed",
+      "pixels": 129,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "region": {
+        "x": 81,
+        "y": 434,
+        "width": 115,
+        "height": 10,
+        "share": 0.3
+      },
+      "text": {
+        "lines": [
+          "- button \"Schriftsatz-Konvolut Teil 1 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 1 awaiting split 4 pp",
+          "+ button \"Schriftsatz-Konvolut Teil 1 d-69 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 1 d-69 awaiting…",
+          "- button \"Schriftsatz-Konvolut Teil 2 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 2 awaiting split 4 pp",
+          "+ button \"Schriftsatz-Konvolut Teil 2 d-70 awaiting split needs review 4 pp\": Schriftsatz-Konvolut Teil 2 d-70 awaiting…",
+          "- text: \"#d-69 · opposing · annex · 4 pp informational\"",
+          "+ text: d-69 · opposing · annex · 4 pp informational"
+        ],
+        "more": 0
+      },
+      "element": {
+        "label": "div.font-mono in listitem \"mail ib-0012 01 Oct '26 · email 2 docs …\"",
+        "x": 11,
+        "y": 431,
+        "width": 379,
+        "height": 15
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.desktop.dark.png",
+      "scene": "triage",
+      "vp": "desktop",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.desktop.light.png",
+      "scene": "triage",
+      "vp": "desktop",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          1440,
+          900
+        ],
+        "head": [
+          1440,
+          900
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.phone.dark.png",
+      "scene": "triage",
+      "vp": "phone",
+      "scheme": "dark",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    },
+    {
+      "file": "triage.phone.light.png",
+      "scene": "triage",
+      "vp": "phone",
+      "scheme": "light",
+      "result": "same",
+      "pixels": 0,
+      "resized": false,
+      "size": {
+        "base": [
+          390,
+          844
+        ],
+        "head": [
+          390,
+          844
+        ]
+      },
+      "health": [],
+      "gate": []
+    }
+  ]
+}
