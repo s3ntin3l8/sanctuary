@@ -464,6 +464,7 @@ export function useAcknowledgeSourceIssues(batchId: number) {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['triage'] })
+      queryClient.invalidateQueries({ queryKey: ['email-sources', batchId] })
     },
   })
 }

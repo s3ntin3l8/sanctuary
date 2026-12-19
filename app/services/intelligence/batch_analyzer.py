@@ -994,6 +994,9 @@ def _analyze_email_sources(batch, docs, db, model):
             for doc_id, group in fresh_membership.items()
         ):
             unresolved = True
+        # Under the batch row lock, so a user's settle_source_group that
+        # commits meanwhile is read, not overwritten.
+        write_db.refresh(fresh, with_for_update=True)
         reasons = set(fresh.source_review_reasons or [])
         reasons.discard("unresolved_source_group")
         if (unresolved or fresh_blocked) and not _has_user_structure(

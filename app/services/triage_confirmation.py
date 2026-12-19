@@ -269,6 +269,7 @@ def confirm_bundle(
         fill_proceeding_from_az,
         sync_batch_proceeding,
     )
+    from app.services.triage_subgroups import settle_source_group
 
     batch_repo = IngestBatchRepository(db)
     batch = batch_repo.get(batch_id)
@@ -314,6 +315,11 @@ def confirm_bundle(
     # instead of re-applying the cascade. Redoing the assignments on each
     # attempt keeps every retry idempotent and correct.
     def _apply_and_commit() -> None:
+        if finalize:
+            # The user has seen the grouping and accepted it. The batch row
+            # first, before any document is written (the order the
+            # sub-group writers use).
+            settle_source_group(db, batch_id)
         if case and case.is_draft:
             case.is_draft = False
         if proc and proc.is_draft:
@@ -387,10 +393,6 @@ def confirm_bundle(
             sync_batch_proceeding(db, batch)
         if finalize:
             batch.status = IngestBatchStatus.CONFIRMED
-            # The user has seen the grouping and accepted it.
-            from app.services.triage_subgroups import settle_source_group
-
-            settle_source_group(db, batch.id)
 
         db.commit()
 

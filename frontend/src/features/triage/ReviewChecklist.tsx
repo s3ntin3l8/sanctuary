@@ -157,15 +157,18 @@ export function ReviewChecklist({ review, bundle }: { review: Review; bundle?: T
           <span>
             Ready to confirm <kbd className="font-mono text-[10px] text-muted">⌘↵</kbd>
           </span>
-        ) : grouping && siblings.length === 0 ? (
-          grouping
         ) : (
-          <span>
-            This document is clear, but{' '}
-            {plural(siblings.length, 'other document', 'other documents')} in the bundle{' '}
-            {siblings.length === 1 ? 'has' : 'have'} open items:{' '}
-            {siblings.map((d) => d.title).join(', ')}
-          </span>
+          <div className="flex-1">
+            {siblings.length > 0 && (
+              <span>
+                This document is clear, but{' '}
+                {plural(siblings.length, 'other document', 'other documents')} in the bundle{' '}
+                {siblings.length === 1 ? 'has' : 'have'} open items:{' '}
+                {siblings.map((d) => d.title).join(', ')}
+              </span>
+            )}
+            {grouping}
+          </div>
         )}
       </section>
     )

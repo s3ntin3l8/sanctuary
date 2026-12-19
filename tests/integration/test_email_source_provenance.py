@@ -9,8 +9,13 @@ import pytest
 
 from app.dependencies import get_current_user
 from app.main import app
-from app.models.database import Document, IngestBatch, User
-from app.models.enums import DocumentRole, OriginatorType
+from app.models.database import Document, DocumentRelationship, IngestBatch, User
+from app.models.enums import (
+    DocumentRole,
+    OriginatorType,
+    RelationshipConfidence,
+    RelationshipType,
+)
 from app.services import gmail_cache, gmail_replay
 from app.services.ingestion.batch_orchestrator import ingest_raw_email
 from app.services.ingestion.email_parser import _parse_attachment_manifest, parse_rfc822
@@ -442,6 +447,61 @@ def test_analysis_leaves_the_source_group_reason_off_after_a_manual_grouping(
         .all()
     )
     docs[2].extraction_confidence = {"role": "user_set"}
+    for doc in docs:
+        doc.content = "Court document content with enough text for analysis"
+    db_session.commit()
+    result = {
+        "bundles": [
+            {
+                "cover_letter_doc_id": docs[0].id,
+                "enclosed": [{"enclosed_doc_id": docs[1].id}],
+            }
+        ]
+    }
+    with (
+        patch("app.config.SessionLocal", db_session_factory),
+        patch("app.services.ai_provider.chat_provider.reload_from_db"),
+        patch(
+            "app.services.intelligence.batch_analyzer._call_batch_analyzer_sync",
+            return_value=result,
+        ),
+    ):
+        assert analyze(batch.id)
+    db_session.expire_all()
+    assert "unresolved_source_group" not in (batch.source_review_reasons or [])
+
+
+def test_analysis_leaves_the_source_group_reason_off_after_a_user_created_enclosure(
+    db_session, db_session_factory
+):
+    from app.services.intelligence.batch_analyzer import analyze
+
+    msg = message()
+    msg.set_content(
+        "\n".join(f'{name}.PDF: 26.05.2026 08:24 - "Court"' for name in ["A", "B", "C"])
+    )
+    for name in ["A", "B", "C"]:
+        msg.add_attachment(
+            f"%PDF {name}".encode(),
+            maintype="application",
+            subtype="pdf",
+            filename=f"{name}.PDF",
+        )
+    batch = ingest(db_session, msg)
+    docs = (
+        db_session.query(Document)
+        .filter(Document.ingest_batch_id == batch.id)
+        .order_by(Document.id)
+        .all()
+    )
+    db_session.add(
+        DocumentRelationship(
+            from_document_id=docs[0].id,
+            to_document_id=docs[2].id,
+            relationship_type=RelationshipType.ENCLOSES,
+            confidence=RelationshipConfidence.USER_CREATED,
+        )
+    )
     for doc in docs:
         doc.content = "Court document content with enough text for analysis"
     db_session.commit()

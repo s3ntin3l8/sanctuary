@@ -1285,3 +1285,28 @@ def test_confirming_the_bundle_drops_the_source_group_reason(db_session, sample_
     assert resp.status_code == 200, resp.text
     db_session.expire_all()
     assert db_session.get(IngestBatch, batch.id).source_review_reasons == []
+
+
+def test_a_pure_reorder_inside_a_group_drops_the_source_group_reason(db_session):
+    batch, docs = _packet(db_session, n=3)
+    groups = client.post(f"/api/v1/triage/bundles/{batch.id}/groups").json()[
+        "sub_groups"
+    ]
+    first = next(g for g in groups if g["doc_ids"])
+    batch.source_review_reasons = [
+        "unresolved_source_group",
+        "mailbox_arrival_unavailable",
+    ]
+    db_session.commit()
+
+    ids = list(reversed(first["doc_ids"]))
+    r = client.put(
+        f"/api/v1/triage/bundles/{batch.id}/groups/{first['sub_group_id']}/order",
+        json={"doc_ids": ids},
+    )
+    assert r.status_code == 200, r.text
+
+    db_session.expire_all()
+    assert db_session.get(IngestBatch, batch.id).source_review_reasons == [
+        "mailbox_arrival_unavailable"
+    ]
