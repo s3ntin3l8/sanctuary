@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { useOpenDocument } from '../features/documents/useOpenDocument'
 
 import { useSearch } from '../api/shell'
 import { Button } from '../ui/Button'
@@ -22,6 +23,7 @@ export function CommandPalette({ open, onClose }: Props) {
 
 function PaletteDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
+  const openDocument = useOpenDocument()
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
   const [cursor, setCursor] = useState(0)
@@ -103,7 +105,10 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
         ]
           .filter(Boolean)
           .join(' · '),
-        run: () => go(`/document/${d.id}`, true),
+        run: () => {
+          onClose()
+          openDocument(d.id)
+        },
       })),
     }
     const bundles: Group = {
@@ -149,6 +154,7 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
     results.error,
     go,
     onClose,
+    openDocument,
     toggleTheme,
   ])
 

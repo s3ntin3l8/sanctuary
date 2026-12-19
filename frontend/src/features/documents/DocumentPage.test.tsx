@@ -623,12 +623,14 @@ function Where() {
 }
 
 const inTriage = { ...documentReader, batch_id: 42, triage_key: 'batch-42' }
+const filed = { ...documentReader, batch_id: 42 }
 const BUNDLE = '/triage?bundle=batch-42&doc=2211'
 
 test.each([
   ['a document in triage', inTriage, undefined, BUNDLE],
   ['a filed document', { ...documentReader, batch_id: 42 }, undefined, '/cases/ADV-024-A'],
   ['a recorded origin', inTriage, { from: '/search?q=x' }, '/search?q=x'],
+  ['a filed document opened from triage', filed, { from: BUNDLE }, BUNDLE],
 ])('back and Esc from %s', async (_name, body, state, target) => {
   stub({ 'GET /api/v1/documents/2211/reader': { body } })
   const user = userEvent.setup()
@@ -656,4 +658,24 @@ test('the bundle number of a filed document is plain text', async () => {
   page()
   expect(await screen.findByText('ib-0042')).toBeVisible()
   expect(screen.queryByRole('link', { name: 'ib-0042' })).toBeNull()
+})
+
+test('a related document goes back to the document, and from there to the triage bundle', async () => {
+  stub({
+    'GET /api/v1/documents/2211/reader': { body: filed },
+    'GET /api/v1/documents/1500/reader': { body: { ...filed, id: 1500, title: 'Antragsschrift' } },
+  })
+  const user = userEvent.setup()
+  renderAt(
+    { pathname: '/document/2211', state: { from: BUNDLE } },
+    <Routes>
+      <Route path="/document/:id" element={<DocumentPage />} />
+      <Route path="*" element={<Where />} />
+    </Routes>,
+  )
+  await user.click(await screen.findByRole('link', { name: 'Antragsschrift' }))
+  await user.click(await screen.findByTitle('Back (Esc)'))
+  await screen.findByRole('heading', { name: 'Klageerwiderung.pdf' })
+  await user.click(await screen.findByTitle('Back (Esc)'))
+  expect(screen.getByTestId('where')).toHaveTextContent(BUNDLE)
 })

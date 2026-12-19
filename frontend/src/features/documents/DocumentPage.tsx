@@ -270,7 +270,7 @@ function Hud({ reader }: { reader: Reader }) {
           if (find.isOpen) find.close()
           else if (chatOpen) setChatOpen(false)
           else if (focusMode) setFocusMode(false)
-          else navigate(backHref)
+          else navigate(backHref, { state: origin?.back })
           break
       }
     }
@@ -291,6 +291,7 @@ function Hud({ reader }: { reader: Reader }) {
       <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line bg-panel px-4 py-2 text-[12px]">
         <Link
           to={backHref}
+          state={origin?.back}
           className="flex items-center gap-1 text-muted hover:text-ink"
           title="Back (Esc)"
         >

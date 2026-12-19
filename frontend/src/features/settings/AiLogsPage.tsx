@@ -1,5 +1,6 @@
 import { Fragment, useDeferredValue, useState } from 'react'
 import { Link } from 'react-router'
+import { DocumentLink } from '../documents/DocumentLink'
 
 import { type AiLogFilters, useAiLogs, useAiLogView, useSetDebugCapture } from '../../api/settings'
 import type { Schemas } from '../../api/client'
@@ -249,9 +250,9 @@ function CallDetail({ row }: { row: Row }) {
           <span key={String(m)}>{m}</span>
         ))}
         {row.doc_id != null && (
-          <Link to={`/document/${row.doc_id}`} className="text-tealink hover:underline">
+          <DocumentLink id={row.doc_id} className="text-tealink hover:underline">
             Document #{row.doc_id}
-          </Link>
+          </DocumentLink>
         )}
         {row.batch_id != null && (
           <Link

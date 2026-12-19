@@ -1,4 +1,7 @@
-import { Link } from 'react-router'
+import type { ReactNode } from 'react'
+import { Link, useLocation } from 'react-router'
+
+import type { HudOrigin } from '../documents/useOpenDocument'
 
 import type { Schemas } from '../../api/client'
 import { formatAgo } from '../../time'
@@ -31,6 +34,31 @@ const LABEL: Record<Event['kind'], string> = {
   case_shared: 'shared',
 }
 
+const DOCUMENT_LINK = /^\/document\/(\d+)$/
+
+/** A document link remembers Home as its way back; any other link is plain. */
+function ActivityLink({
+  link,
+  row,
+  className,
+  children,
+}: {
+  link: string
+  row?: Record<string, ''>
+  className: string
+  children: ReactNode
+}) {
+  const { pathname, search } = useLocation()
+  const state: HudOrigin | undefined = DOCUMENT_LINK.test(link)
+    ? { from: pathname + search }
+    : undefined
+  return (
+    <Link to={link} state={state} {...row} className={className}>
+      {children}
+    </Link>
+  )
+}
+
 /**
  * The Home end of the vision's "Activity Log": a bounded strip of what the
  * pipeline and the user did across the visible cases, newest first.
@@ -44,9 +72,9 @@ export function ActivityPanel({ events, row }: { events: Event[]; row?: Record<s
         <ul className="divide-y divide-line2">
           {events.map((e) => (
             <li key={`${e.kind}-${e.link}-${e.occurred_at}`}>
-              <Link
-                to={e.link}
-                {...row}
+              <ActivityLink
+                link={e.link}
+                row={row}
                 className="flex items-start gap-2 py-2 text-[12px] hover:bg-accent/5 focus-visible:bg-accent/10 focus-visible:outline-none"
               >
                 <Icon name={KIND[e.kind].icon} size={16} className={KIND[e.kind].tone} />
@@ -62,7 +90,7 @@ export function ActivityPanel({ events, row }: { events: Event[]; row?: Record<s
                 <span className="shrink-0 font-mono text-[10px] text-muted">
                   {formatAgo(e.occurred_at)}
                 </span>
-              </Link>
+              </ActivityLink>
             </li>
           ))}
         </ul>

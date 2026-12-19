@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { DocumentLink } from '../documents/DocumentLink'
 
 import { useContact } from '../../api/costs'
 import { initials } from '../../format'
@@ -75,10 +76,7 @@ export function ContactPage() {
       <ol className="divide-y divide-line2">
         {c.documents.map((d) => (
           <li key={d.id}>
-            <Link
-              to={`/document/${d.id}`}
-              className="flex items-start gap-3 py-2.5 hover:bg-accent/5"
-            >
+            <DocumentLink id={d.id} className="flex items-start gap-3 py-2.5 hover:bg-accent/5">
               <span
                 className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${ORIGINATOR_COLOR[d.originator_type]}`}
               />
@@ -101,7 +99,7 @@ export function ContactPage() {
                 )}
               </span>
               <Icon name="chevron_right" size={16} className="text-muted" />
-            </Link>
+            </DocumentLink>
           </li>
         ))}
       </ol>

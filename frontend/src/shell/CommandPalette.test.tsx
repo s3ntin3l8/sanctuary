@@ -108,7 +108,7 @@ test('an ib- search lists the bundle before the documents', async () => {
   )
 })
 
-test('opening a document from the palette passes no origin', async () => {
+test('opening a document from the palette remembers the view it was opened over', async () => {
   function Page() {
     const location = useLocation()
     return (
@@ -128,10 +128,10 @@ test('opening a document from the palette passes no origin', async () => {
       },
     },
   })
-  renderAt('/', <Page />)
+  renderAt('/triage?bundle=batch-1', <Page />)
   const user = userEvent.setup()
   await user.type(screen.getByLabelText('Search'), 'd-126')
   await user.click(await screen.findByRole('button', { name: /Klage/ }))
   expect(screen.getByTestId('at')).toHaveTextContent('/document/126')
-  expect(screen.getByTestId('state')).toHaveTextContent('null')
+  expect(screen.getByTestId('state')).toHaveTextContent('{"from":"/triage?bundle=batch-1"}')
 })

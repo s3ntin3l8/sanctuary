@@ -1,4 +1,4 @@
-import { Link } from 'react-router'
+import { DocumentLink } from '../../documents/DocumentLink'
 
 import { type CaseDetail, useFinancials, useSignalRole } from '../../../api/caseDetail'
 import type { Schemas } from '../../../api/client'
@@ -118,12 +118,12 @@ export function CostsTab({ detail }: { detail: CaseDetail }) {
           {fin.signal_docs.map((s) => (
             <li key={s.signal_id} className="flex items-center gap-2">
               <Badge>{s.signal_type.replace('_', ' ')}</Badge>
-              <Link
-                to={`/document/${s.id}`}
+              <DocumentLink
+                id={s.id}
                 className="min-w-0 flex-1 truncate text-tealink hover:underline"
               >
                 {s.title}
-              </Link>
+              </DocumentLink>
               <span className="font-mono text-[10.5px] text-muted">
                 {formatShortDate(s.issued_date)}
               </span>
@@ -231,9 +231,9 @@ function Rows({
         >
           <span className="truncate">
             {r.source_document_id ? (
-              <Link to={`/document/${r.source_document_id}`} className="hover:underline">
+              <DocumentLink id={r.source_document_id} className="hover:underline">
                 {r.title}
-              </Link>
+              </DocumentLink>
             ) : (
               r.title
             )}
